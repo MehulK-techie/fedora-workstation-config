@@ -117,7 +117,7 @@ if ! command -v howdy &>/dev/null; then
     warn "Howdy isn't installed" "Run: sudo ./setup.sh"
 else
     for pam in /etc/pam.d/gdm-password /etc/pam.d/sudo; do
-        if grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
+        if grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
             ok "Enabled for $(basename "$pam")"
         else
             warn "Not enabled for $(basename "$pam")" "Run: mk face"

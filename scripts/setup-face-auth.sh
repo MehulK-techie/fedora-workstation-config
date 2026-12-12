@@ -43,7 +43,7 @@ backup() {
     local f=$1 b="$1.bak"
     [[ -e "$f" ]] || return 0
     [[ -e "$b" ]] && b="$f.bak-$(date +%Y%m%d-%H%M%S)"
-    cp -a "$f" "$b"
+    cp -a --dereference "$f" "$b"       # (the file's content, even where it is a link)
     echo "    backup: $b"
 }
 
@@ -53,11 +53,23 @@ add_line() {           # FILE: the face line before the first auth line, once
         echo "  [=] $f already uses face"
         return
     fi
-    backup "$f"
-    awk -v line="$PAM_LINE" '!done && /^[[:space:]]*-?auth[[:space:]]/ { print line; done=1 } { print }' "$f" > "$f.mk-tmp"
-    cat "$f.mk-tmp" > "$f"
-    rm -f "$f.mk-tmp"
-    echo "  [+] $f: face first, then the password"
+    # Build the new stack beside the old one and swap it in only if it is the old file plus
+    # exactly our line: a full disk or a failed awk can never leave a truncated PAM file.
+    local real tmp
+    real=$(readlink -f "$f")
+    tmp=$(mktemp "$real.mk-tmp.XXXXXX")
+    if awk -v line="$PAM_LINE" '!done && /^[[:space:]]*-?auth[[:space:]]/ { print line; done=1 } { print }' "$real" > "$tmp" &&
+        [[ $(grep -cvF "mk-face --pam" "$tmp") -eq $(grep -c "" "$real") ]] &&
+        [[ $(grep -cF "mk-face --pam" "$tmp") -eq 1 ]] &&
+        chmod --reference="$real" "$tmp" && chown --reference="$real" "$tmp"; then
+        chcon --reference="$real" "$tmp" 2> /dev/null || true
+        backup "$f"
+        mv -f "$tmp" "$real"
+        echo "  [+] $f: face first, then the password"
+    else
+        rm -f "$tmp"
+        echo "  [!] $f left unchanged (no auth line found, or the edit didn't check out)" >&2
+    fi
 }
 
 remove_line() {

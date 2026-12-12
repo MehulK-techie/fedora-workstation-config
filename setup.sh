@@ -119,7 +119,10 @@ else
     echo "==> Installing Howdy face authentication..."
     # The COPR may lag behind new Fedora releases; report it instead of aborting setup.
     if ! { dnf copr enable -y principis/howdy && dnf install -y howdy; }; then
-        WARNINGS+=("Howdy could not be installed (COPR principis/howdy may not support Fedora ${FEDORA_VER} yet)")
+        WARNINGS+=("Howdy could not be installed (COPR principis/howdy may not support Fedora ${FEDORA_VER} yet); sudo ./register-face.sh sets up MK's own face engine instead")
+        # A COPR with no build for this release would make every later dnf run fail to
+        # fetch its metadata: switch it off again unless Howdy did get installed.
+        rpm -q howdy &> /dev/null || dnf copr disable -y principis/howdy &> /dev/null || true
     fi
 fi
 
@@ -127,7 +130,10 @@ fi
 if [[ -f "$SCRIPT_DIR/apps/dnf-packages.txt" ]]; then
     echo "==> Installing packages from apps/dnf-packages.txt..."
     mapfile -t PACKAGES < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/dnf-packages.txt" || true)
-    (( ${#PACKAGES[@]} )) && dnf install -y --skip-unavailable "${PACKAGES[@]}"
+    # One conflicting package mustn't stop the rest of setup: it's reported below instead.
+    if (( ${#PACKAGES[@]} )); then
+        dnf install -y --skip-unavailable "${PACKAGES[@]}" || WARNINGS+=("dnf couldn't install the package list in one go; see the log")
+    fi
     for pkg in "${PACKAGES[@]}"; do
         rpm -q --whatprovides "$pkg" >/dev/null 2>&1 || WARNINGS+=("DNF package not installed: $pkg")
     done

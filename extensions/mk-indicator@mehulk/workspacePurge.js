@@ -13,6 +13,7 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import { addKey, removeKey } from './keys.js';
 
 const GRACE_S = 5;
 
@@ -106,10 +107,10 @@ export class WorkspacePurge {
 }
 
 export function bindWorkspacePurge(extension, purge) {
-    Main.wm.addKeybinding('workspace-purge', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+    addKey('workspace-purge', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
         Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => purge.purge());
 }
 
 export function unbindWorkspacePurge() {
-    Main.wm.removeKeybinding('workspace-purge');
+    removeKey('workspace-purge');
 }

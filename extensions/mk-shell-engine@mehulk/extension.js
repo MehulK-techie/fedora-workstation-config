@@ -136,7 +136,8 @@ export default class MKShellEngine extends Extension {
         this._start('workspace flow', () => new WorkspaceFlow());
         this._start('dynamic island', () => new Island());
         this._start('deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
-        this._start('d-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper));
+        this._start('d-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
+            () => ({started: this._started ?? [], failed: this._failed ?? []})));
         this._start('focus ring', () => new FocusRing(this._settings));
         this._start('show desktop', () => new ShowDesktop());
         this._start('color picker', () => (this._picker = new ColorPicker()));

@@ -1,0 +1,14 @@
+# Developer tools: installed only by `sudo ./setup.sh --dev` (not part of --all).
+# Everything MK itself needs (VS Code, gcc, make, Node, distrobox...) is in dnf-packages.txt.
+# One Fedora package per line; a missing one is skipped, not fatal.
+
+# what `just check` / scripts/lint.sh uses to check this repo
+ShellCheck
+ruff
+nodejs22
+# GitHub from the terminal, large files in git
+gh
+git-lfs
+# containers
+podman-compose
+toolbox

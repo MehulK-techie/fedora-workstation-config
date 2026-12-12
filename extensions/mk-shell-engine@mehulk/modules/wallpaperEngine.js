@@ -23,6 +23,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import { WallpaperGrid } from './wallpaperGrid.js';
+import { addKey, removeKey } from './keys.js';
 
 const HELPER = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-wallpaper']);
 const STAGE1 = 300, STAGE2 = 380, HOLD = 700, OUT = 300;
@@ -35,11 +36,21 @@ const WallpaperButton = GObject.registerClass(class MkWallpaperButton extends Pa
         this.add_child(new St.Icon({icon_name: 'preferences-desktop-wallpaper-symbolic', style_class: 'system-status-icon'}));
         this.connect('button-press-event', () => Clutter.EVENT_STOP);
         this.connect('button-release-event', () => {
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                onClick();
-                return GLib.SOURCE_REMOVE;
-            });
+            if (!this._clickId) {
+                this._clickId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._clickId = 0;
+                    onClick();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
             return Clutter.EVENT_STOP;
+        });
+        // (a click still pending when the button goes, as the screen locks, is dropped: it would
+        // otherwise start the overlay on a module that has already stopped)
+        this.connect('destroy', () => {
+            if (this._clickId)
+                GLib.source_remove(this._clickId);
+            this._clickId = 0;
         });
     }
 });
@@ -55,7 +66,7 @@ export class WallpaperEngine {
         // logged "Trying to remove non-existent keybinding")
         this._hasWallpaperBinding = false;
         try {
-            const action = Main.wm.addKeybinding('wallpaper-shuffle', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            const action = addKey('wallpaper-shuffle', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openCarousel());
             this._hasWallpaperBinding = action !== Meta.KeyBindingAction.NONE;
             if (!this._hasWallpaperBinding)
@@ -104,10 +115,12 @@ export class WallpaperEngine {
 
     // (MK Control Center's button, through the D-Bus bridge)
     openGrid() {
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        const id = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._timers.delete(id);
             this._openCarousel();
             return GLib.SOURCE_REMOVE;
         });
+        this._timers.add(id);
     }
 
     _openCarousel() {
@@ -284,7 +297,7 @@ export class WallpaperEngine {
         this._clear();
         this._busy = false;
         if (this._hasWallpaperBinding)
-            Main.wm.removeKeybinding('wallpaper-shuffle');
+            removeKey('wallpaper-shuffle');
         this._hasWallpaperBinding = false;
         this._settings.disconnectObject(this);
     }

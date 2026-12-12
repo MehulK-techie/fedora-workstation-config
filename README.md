@@ -74,7 +74,7 @@ cd ~/fedora-workstation-config && git pull && ./sync.sh
 | Add a reminder from anywhere | `Super+Alt+A` |
 | Clipboard history (colour swatches, Open link, Paste as plain text, Edit) · emoji | `Super+V` · `Super+.` |
 | Pick a colour from the screen | the eyedropper in the top bar |
-| Command palette: windows, actions, math, `?` S.P.I.D.E.Y | `Super+Space` (keyboard layouts: `Super+Alt+Space`) |
+| Command palette: apps, windows, actions, math, `?` S.P.I.D.E.Y | `Super+Space` (keyboard layouts: `Super+Alt+Space`) |
 | Wallpaper grid (search, shuffle, auto-rotate, Open Folder; drop pictures into Pictures/Wallpapers) | `Super+W`, or the wallpaper button in the top bar |
 | Photo Booth | `Super+C` |
 | Switch apps · all windows | `Super+Tab` · `Alt+Tab` |
@@ -164,7 +164,7 @@ Most Fedora post-install scripts ([fedorable](https://github.com/chetripley/fedo
 - IR cameras are picked automatically. On a regular webcam it keeps strict matching and asks before enabling face unlock for `sudo`
 
 **Tools and upkeep**
-- `mk doctor`: one-screen health check covering updates, codecs, GPU decoding, broken extensions, shortcut conflicts, failed services, disk space and face unlock
+- `mk doctor`: one-screen health check covering updates, codecs, GPU decoding and the NVIDIA driver, broken extensions, MK Shell Engine's modules and the Dynamic Island, screen brightness permissions, Lenovo battery and power-mode switches, every MK app launcher, missing packages and Flatpaks, shortcut conflicts, failed services, disk space and face unlock (`mk doctor --strict` exits 1 when anything needs a look)
 - A settings snapshot before every sync, undone with `mk restore`
 - Daily background check that tells you when a new version of this repo is available
 - **Shortcuts window (Super+/):** every shortcut and gesture, live, each marked working, clashing, unset or broken; click to change keys, + to add your own commands, Reset to go back
@@ -212,6 +212,26 @@ Log out and back in, then optionally set up face unlock:
 ```bash
 mk face
 ```
+
+### Only some parts, or again after a Fedora upgrade
+
+`setup.sh` with no options does everything (`--all`). Name parts to do only those; each is safe to run again, and every system file it edits is backed up once first:
+
+| Option | What it does |
+| :--- | :--- |
+| `--core` | DNF settings, RPM Fusion, the package list, codecs, hardware detection, memory and shutdown tuning |
+| `--apps` | Flatpaks, MK's system helpers (polkit), face unlock |
+| `--shell` | the desktop: extensions, settings, shortcuts, MK's apps (runs `sync.sh` as you) |
+| `--legion` | Lenovo Legion: brightness (and external monitors over DDC/CI), power modes, battery conservation, Fn Lock, the NVIDIA driver. Part of `--all`, where it only acts on a Legion |
+| `--dev` | developer tools from [`apps/dev-packages.txt`](apps/dev-packages.txt) (not part of `--all`) |
+
+```bash
+sudo ./setup.sh --core --shell     # e.g. after upgrading Fedora: packages and the desktop again
+sudo ./setup.sh --legion           # just the laptop part
+mk doctor                          # then check: a pass/fail line for every part
+```
+
+On a Legion, `mk legion status` shows the model, backlight, power mode, battery and GPU; `mk legion mode quiet|balanced|performance`, `mk legion conservation on` (charging stops at about 80 %) and `mk legion fnlock on` change them, as does MK Control Center's **Hardware** page. With Secure Boot on, the NVIDIA driver needs its key enrolled once: setup prints the exact `mokutil` command.
 
 Skip face unlock entirely with `sudo ./setup.sh --no-face`. Face unlock only ever adds a `sufficient` line in front of the password (backed up first), so the password always keeps working; where Howdy has no build for your Fedora release, `mk face` sets up MK's own OpenCV face engine instead. New to Linux? Follow the [step-by-step guide](docs/GUIDE.md).
 
@@ -263,7 +283,7 @@ Edit [`apps/flatpaks.txt`](apps/flatpaks.txt) and [`apps/dnf-packages.txt`](apps
 | `mk rename "Name" TAG` | | Rename MK's windows, notifications and top-bar tag |
 | `mk uninstall` | | Remove MK's tools, shortcuts and helpers from your account |
 | | `just setup` | Full system setup (`sudo ./setup.sh`) |
-| | `just check` | Lint every script (same as CI) |
+| | `just check` | Lint every script (same as CI): `bash -n` and ShellCheck, Python syntax and ruff's error rules, and a syntax check of every extension's JavaScript |
 
 ## Keyboard shortcuts
 
@@ -354,7 +374,7 @@ Every screenshot is saved to `~/Pictures/Screenshots` and copied to the clipboar
 │   ├── extension-settings/      One saved .dconf per extension
 │   └── *.dconf                  Reference snapshots written by mk export
 ├── extensions/           MK's own three: mk-shell-engine, mk-indicator, wack-sonoma-lockscreen (the Suite)
-├── scripts/              update-repo.sh (mk export), lint.sh
+├── scripts/              update-repo.sh (mk export), lint.sh, setup-legion.sh (Lenovo Legion), setup-face-auth.sh
 ├── docs/                 GUIDE, HARDWARE, CUSTOMIZING, ARCHITECTURE, REFERENCE, FACE-UNLOCK, EXTENSIONS, BUGS
 │   ├── MK-Workstation-Overview.pdf   14-slide overview; overview/ rebuilds it
 │   └── assets/screens/           Screenshots (Fedora wallpaper)

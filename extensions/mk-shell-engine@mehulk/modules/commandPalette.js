@@ -17,6 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { evaluate, format } from './calc.js';
 import { openModal } from './modal.js';
 import { launchApp, launchCommand, searchApps } from './launch.js';
+import { addKey, removeKey } from './keys.js';
 
 const WIDTH = 560, MAX_ROWS = 8;
 const BIN = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin']);
@@ -39,7 +40,7 @@ export class CommandPalette {
     // actions: {shuffle(), pickColor()} from the engine's other parts
     constructor(settings, actions) {
         this._actions = actions;
-        Main.wm.addKeybinding('command-palette', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+        addKey('command-palette', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.open());
     }
 
@@ -227,6 +228,6 @@ export class CommandPalette {
             GLib.source_remove(this._runId);
         this._runId = 0;
         this.close();
-        Main.wm.removeKeybinding('command-palette');
+        removeKey('command-palette');
     }
 }

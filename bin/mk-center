@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MK Command Centre (MK Control Center): the MK tools in one window.
 
-  mk-center [home | studio | topbar | actions | lock | security]
+  mk-center [home | studio | topbar | actions | lock | security | hardware]
         (also: mk-control-center, mk center, the app grid; mk hub opens Actions)
 
 Studio: the Wallpaper & Sonoma Lockscreen Studio (a live 16:9 preview; desktop
@@ -16,6 +16,9 @@ Home: quick actions (vault, speed test, the wallpaper studio, scratchpad,
 distraction-free mode, system health), App Nap and the desktop tools. MK Lock: lock apps with a switch, lock
 and open folders and the vault, lock notebooks of MK Notes. Security: run the
 security check and apply its fixes.
+
+Hardware: the screen's brightness (and external monitors' over DDC/CI), the
+power mode, battery conservation and Fn Lock on Lenovo laptops (mk-legion).
 
 Everything here calls the same tools as the mk command (mk-lock, mk-security,
 mk power...), so the terminal and this window always agree.
@@ -95,6 +98,14 @@ def tool(name):
         if candidate.exists():
             return str(candidate)
     return name
+
+
+def system_bus():
+    """The system D-Bus, or None where it can't be reached (never raises)."""
+    try:
+        return Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error:
+        return None
 
 
 def run_bg(argv, done=None):
@@ -205,6 +216,7 @@ class Center(Adw.ApplicationWindow):
         self.stack.add_titled_with_icon(self._actions(), "actions", "Actions", "view-grid-symbolic")
         self.stack.add_titled_with_icon(self._lock(), "lock", "MK Lock", "changes-prevent-symbolic")
         self.stack.add_titled_with_icon(self._security(), "security", "Security", "security-high-symbolic")
+        self.stack.add_titled_with_icon(self._hardware(), "hardware", "Hardware", "computer-symbolic")
         head.set_title_widget(Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE))
         view.add_top_bar(head)
         self.toast.set_child(self.stack)
@@ -214,6 +226,114 @@ class Center(Adw.ApplicationWindow):
 
     def say(self, text):
         self.toast.add_toast(Adw.Toast(title=text, timeout=3))
+
+    # ---------------------------------------------------------------- hardware
+    def _hardware(self):
+        """Brightness, power mode and the Lenovo switches: every change goes through brightnessctl,
+        ddcutil or mk-legion, debounced so dragging a slider never queues up dozens of writes."""
+        page = Adw.PreferencesPage()
+        self._hw_pending = {}
+
+        def debounced(key, ms, fn):
+            if self._hw_pending.get(key):
+                GLib.source_remove(self._hw_pending[key])
+
+            def fire():
+                self._hw_pending[key] = 0
+                fn()
+                return False
+            self._hw_pending[key] = GLib.timeout_add(ms, fire)
+
+        display = Adw.PreferencesGroup(title="Display")
+        backlights = sorted(Path("/sys/class/backlight").glob("*")) if Path("/sys/class/backlight").is_dir() else []
+        if backlights and shutil.which("brightnessctl"):
+            row = Adw.ActionRow(title="Built-in screen", subtitle=backlights[0].name)
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 1)
+            scale.set_hexpand(True)
+            scale.set_size_request(260, -1)
+            scale.set_draw_value(True)
+            scale.set_value_pos(Gtk.PositionType.RIGHT)
+            try:
+                cur = int(backlights[0].joinpath("brightness").read_text())
+                top = int(backlights[0].joinpath("max_brightness").read_text()) or 1
+                scale.set_value(max(1, round(cur * 100 / top)))
+            except (OSError, ValueError):
+                scale.set_value(50)
+
+            def set_internal(_s):
+                pct = int(scale.get_value())
+                debounced("internal", 60, lambda: run_bg(["brightnessctl", "--class=backlight", "--quiet", "set", f"{pct}%"],
+                                                         lambda c, o: c and self.say("Brightness: " + (o.strip().splitlines() or ["not allowed"])[-1])))
+            scale.connect("value-changed", set_internal)
+            row.add_suffix(scale)
+            display.add(row)
+        else:
+            display.add(Adw.ActionRow(title="Built-in screen", subtitle="No backlight control found: mk legion status explains why"))
+        if shutil.which("ddcutil"):
+            ext = Adw.ActionRow(title="External monitors", subtitle="Over DDC/CI (turn it on in the monitor's own menu)")
+            escale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+            escale.set_hexpand(True)
+            escale.set_size_request(260, -1)
+            escale.set_value(70)
+
+            def set_external(_s):
+                pct = int(escale.get_value())
+                # ddcutil takes ~0.2 s per monitor: only the value where the drag stops is sent
+                debounced("external", 400, lambda: run_bg([tool("mk-legion"), "external", str(pct)],
+                                                          lambda c, o: c and self.say((o.strip().splitlines() or ["No monitor answered"])[-1])))
+            escale.connect("value-changed", set_external)
+            ext.add_suffix(escale)
+            display.add(ext)
+        page.add(display)
+
+        power = Adw.PreferencesGroup(title="Battery and keyboard")
+        # (the power mode itself is on Home › Quick settings, and Fn+Q)
+
+        def ideapad(attr):
+            found = sorted(Path("/sys/bus/platform/drivers/ideapad_acpi").glob(f"VPC2004:*/{attr}"))
+            return found[0] if found else None
+
+        def switch_row(title, subtitle, attr, verb):
+            path = ideapad(attr)
+            if not path:
+                return None
+            row = Adw.SwitchRow(title=title, subtitle=subtitle)
+            try:
+                row.set_active(path.read_text().strip() == "1")
+            except OSError:
+                pass
+
+            def toggled(r, _p):
+                want = "on" if r.get_active() else "off"
+
+                def done(code, out):
+                    if code:
+                        self.say((out.strip().splitlines() or ["Not changed"])[-1])
+                        r.handler_block_by_func(toggled)
+                        r.set_active(not r.get_active())       # (back as it really is)
+                        r.handler_unblock_by_func(toggled)
+                    else:
+                        self.say(f"{title}: {want}")
+                run_bg([tool("mk-legion"), verb, want], done)
+            row.connect("notify::active", toggled)
+            return row
+
+        for args in (("Battery conservation", "Charging stops at about 80 %: for long days on the charger",
+                      "conservation_mode", "conservation"),
+                     ("Fn Lock", "F1-F12 without holding Fn", "fn_lock", "fnlock")):
+            row = switch_row(*args)
+            if row:
+                power.add(row)
+        page.add(power)
+
+        about = Adw.PreferencesGroup(title="This laptop")
+        info = Adw.ActionRow(title="Hardware report", subtitle="Model, backlight, GPU driver, video decoding",
+                             activatable=True)
+        info.add_suffix(Gtk.Image(icon_name="utilities-terminal-symbolic"))
+        info.connect("activated", lambda *_: run_bg(terminal(f"{shlex.quote(tool('mk-legion'))} status; {shlex.quote(tool('mk'))} doctor")))
+        about.add(info)
+        page.add(about)
+        return page
 
     # ---------------------------------------------------------------- home
     def _home(self):
@@ -345,8 +465,11 @@ class Center(Adw.ApplicationWindow):
                 states = (r.wifi_on(), r.bt_on(), r.airplane(), r.bus.adapter() is not None)
             except GLib.Error:
                 states = None
-            out = subprocess.run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"],
-                                 capture_output=True, text=True).stdout
+            try:
+                out = subprocess.run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"],
+                                     capture_output=True, text=True, timeout=5).stdout
+            except (OSError, subprocess.SubprocessError):
+                out = ""                         # (NetworkManager missing or stuck: no connection name)
             GLib.idle_add(done, states, out)
 
         def done(states, out):
@@ -400,7 +523,12 @@ class Center(Adw.ApplicationWindow):
             if value in self.POWER:
                 self.power_row.set_selected(self.POWER.index(value))
             self._power_sync = False
-        Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
+        bus = system_bus()
+        if bus is None:                        # (no system bus: a container or a broken session)
+            self.power_row.set_sensitive(False)
+            self.power_row.set_subtitle("The system bus isn't reachable")
+            return
+        bus.call("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
                              "org.freedesktop.DBus.Properties", "Get",
                              GLib.Variant("(ss)", ("org.freedesktop.UPower.PowerProfiles", "ActiveProfile")),
                              GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, -1, None, got)
@@ -417,7 +545,11 @@ class Center(Adw.ApplicationWindow):
             except GLib.Error as e:
                 self.say(f"Couldn't change the power mode: {e.message}")
                 self._load_power()
-        Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
+        bus = system_bus()
+        if bus is None:
+            self.say("Couldn't change the power mode: the system bus isn't reachable")
+            return
+        bus.call("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
                              "org.freedesktop.DBus.Properties", "Set",
                              GLib.Variant("(ssv)", ("org.freedesktop.UPower.PowerProfiles", "ActiveProfile",
                                                     GLib.Variant("s", mode))),
@@ -1324,7 +1456,7 @@ class FingerRing(Gtk.DrawingArea):
 class CenterApp(Adw.Application):
     """One window; mk-center PAGE (or mk hub) switches it to that page."""
 
-    PAGES = ("home", "studio", "topbar", "actions", "lock", "security")
+    PAGES = ("home", "studio", "topbar", "actions", "lock", "security", "hardware")
 
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)

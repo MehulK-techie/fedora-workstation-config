@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# mk-legion: Lenovo Legion (and other Lenovo ideapad-driver laptops) from the terminal.
+#
+#   mk-legion status                       model, screens, power mode, battery, GPU, in one page
+#   mk-legion mode quiet|balanced|performance   the power mode (Fn+Q's three; GNOME's Power Mode)
+#   mk-legion conservation on|off          charging stops at ~80 % (for desk days on the charger)
+#   mk-legion charge-limit 50-100          a precise cap, where the battery driver has one
+#   mk-legion fnlock on|off                F1-F12 without holding Fn
+#   mk-legion brightness [N% | +N% | N%-]  the built-in screen (brightnessctl, no sudo)
+#   mk-legion external [N]                 external monitors over DDC/CI (ddcutil), 0-100
+#
+# Power modes go through the PowerProfiles D-Bus API (tuned-ppd or power-profiles-daemon), which
+# sets the firmware's platform profile: the same as Fn+Q and GNOME's Quick Settings. The battery
+# and Fn Lock switches go through mk-legion-helper (pkexec; no password at the computer), which
+# `sudo ./scripts/setup-legion.sh` installs.
+set -euo pipefail
+
+HELPER=/usr/local/libexec/mk-legion-helper
+
+ideapad() {               # ATTR: its value, or nothing
+    local f
+    for f in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:*/"$1"; do
+        [[ -r "$f" ]] && { cat "$f" 2> /dev/null; return 0; }
+    done
+    return 0
+}
+
+ppd() {                   # get | set PROFILE
+    local dest=org.freedesktop.UPower.PowerProfiles path=/org/freedesktop/UPower/PowerProfiles
+    if [[ $1 == get ]]; then
+        gdbus call --system --dest "$dest" --object-path "$path" --method org.freedesktop.DBus.Properties.Get \
+            "$dest" ActiveProfile 2> /dev/null | grep -oE "'[a-z-]+'" | tr -d "'"
+    else
+        gdbus call --system --dest "$dest" --object-path "$path" --method org.freedesktop.DBus.Properties.Set \
+            "$dest" ActiveProfile "<'$2'>" > /dev/null
+    fi
+}
+
+helper() {
+    if [[ ! -x "$HELPER" ]]; then
+        echo "[-] Not set up yet: run sudo ./scripts/setup-legion.sh once (or sudo ./setup.sh --legion)." >&2
+        exit 1
+    fi
+    pkexec "$HELPER" "$@"
+}
+
+status() {
+    local vendor model
+    vendor=$(cat /sys/class/dmi/id/sys_vendor 2> /dev/null || echo "?")
+    model=$(cat /sys/class/dmi/id/product_version 2> /dev/null || echo "?")
+    echo "Laptop       $vendor $model ($(cat /sys/class/dmi/id/product_name 2> /dev/null || echo "?"))"
+    echo "Power mode   $(ppd get || echo "no PowerProfiles service")  (platform profile: $(cat /sys/firmware/acpi/platform_profile 2> /dev/null || echo none))"
+    local cons fn limits="" f
+    cons=$(ideapad conservation_mode)
+    fn=$(ideapad fn_lock)
+    for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
+        [[ -r $f ]] && limits+=", limit $(cat "$f") %"
+    done
+    case "$cons" in 1) cons=on ;; 0) cons=off ;; *) cons="not available" ;; esac
+    case "$fn" in 1) fn=on ;; 0) fn=off ;; *) fn="not available" ;; esac
+    echo "Battery      conservation $cons$limits; $(cat /sys/class/power_supply/BAT*/capacity 2> /dev/null | head -n 1 || echo "?") % now"
+    echo "Fn Lock      $fn"
+    local bl
+    for bl in /sys/class/backlight/*; do
+        [[ -e "$bl" ]] || { echo "Backlight    none found (see docs: acpi_backlight)"; break; }
+        printf 'Backlight    %s: %s/%s%s\n' "${bl##*/}" "$(cat "$bl/brightness")" "$(cat "$bl/max_brightness")" \
+            "$([[ -w $bl/brightness ]] && echo "" || echo " (brightnessctl goes through logind)")"
+    done
+    local gpus
+    gpus=$(lspci 2> /dev/null | grep -iE 'vga|3d|display' | sed -E 's/^[^:]+:[^:]+: //' | paste -sd ';' - || true)
+    echo "GPU          ${gpus:-?}"
+    if command -v nvidia-smi > /dev/null; then
+        echo "NVIDIA       driver $(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2> /dev/null || echo "not loaded")"
+    fi
+    if command -v vainfo > /dev/null; then
+        echo "VA-API       $(vainfo 2> /dev/null | grep -m1 -oE 'Driver version: .*' || echo "no working driver")"
+    fi
+    lsmod 2> /dev/null | grep -q '^legion_laptop' && echo "LenovoLegionLinux  legion_laptop loaded (fan curves: legion_gui / legion_cli)"
+    return 0
+}
+
+case "${1:-status}" in
+    status) status ;;
+    mode)
+        case "${2:-}" in
+            quiet|power-saver) ppd set power-saver && echo "✔ Quiet" ;;
+            balanced) ppd set balanced && echo "✔ Balanced" ;;
+            performance) ppd set performance && echo "✔ Performance (on battery the firmware may cap it)" ;;
+            *) echo "Usage: mk-legion mode quiet|balanced|performance (now: $(ppd get || echo "?"))" >&2; exit 2 ;;
+        esac
+        ;;
+    conservation) helper conservation "${2:-}" && echo "✔ Battery conservation ${2}" ;;
+    charge-limit) helper charge-limit "${2:-}" && echo "✔ Charge limit ${2} %" ;;
+    fnlock) helper fnlock "${2:-}" && echo "✔ Fn Lock ${2}" ;;
+    brightness)
+        command -v brightnessctl > /dev/null || { echo "[-] brightnessctl isn't installed (sudo dnf install brightnessctl)" >&2; exit 1; }
+        if [[ -n "${2:-}" ]]; then
+            brightnessctl --class=backlight --quiet set "$2"
+        fi
+        brightnessctl --class=backlight --machine-readable info | awk -F, '{print "Built-in screen: " $4}'
+        ;;
+    external)
+        command -v ddcutil > /dev/null || { echo "[-] ddcutil isn't installed (sudo ./scripts/setup-legion.sh)" >&2; exit 1; }
+        mapfile -t displays < <(ddcutil detect --brief 2> /dev/null | awk '/^Display [0-9]+/ {print $2}')
+        (( ${#displays[@]} )) || { echo "No external monitor answers DDC/CI (is it on in the monitor's menu?)" >&2; exit 1; }
+        for d in "${displays[@]}"; do
+            if [[ -n "${2:-}" ]]; then
+                if [[ ! "$2" =~ ^[0-9]+$ ]] || (( $2 > 100 )); then
+                    echo "external takes 0-100" >&2
+                    exit 2
+                fi
+                ddcutil --display "$d" --noverify setvcp 10 "$2"
+            fi
+            echo "Monitor $d: $(ddcutil --display "$d" getvcp 10 --brief 2> /dev/null | awk '{print $4 " of " $5}')"
+        done
+        ;;
+    -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "Unknown: $1 (mk-legion --help)" >&2; exit 2 ;;
+esac

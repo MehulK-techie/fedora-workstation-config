@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (branch `feat/shell-engine` to `main`)
+
+### Fixed
+- **CI:** ShellCheck is clean again (SC2043 single-item loops in `setup.sh` and `sync.sh`; SC2015 `A && B || C` in `sync.sh`, `bin/mk`, `scripts/setup-system-optimizations.sh`).
+- **Face unlock can't lock you out:** `setup-face-auth.sh` swaps a PAM file only once the new stack checks out (the old one plus exactly the face line); Howdy's line is `-auth sufficient pam_howdy.so`, so uninstalling Howdy leaves no faulty module behind.
+- **Setup keeps going:** a Howdy COPR with no build for this Fedora is disabled again, and a dnf conflict in the package list is a warning, not an abort.
+
 ## 2.0.0 (unreleased, branch `fix/dbus-pam-dnf`)
 
 ### Added

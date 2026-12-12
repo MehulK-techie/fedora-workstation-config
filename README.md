@@ -25,10 +25,10 @@ Coming from Windows or macOS? You'll feel at home in minutes: a Finder menu, a M
 **New install.** On a fresh Fedora Workstation, open the Terminal app and paste:
 
 ```bash
-sudo dnf install -y git && git clone https://github.com/MehulK-techie/fedora-workstation-config.git ~/fedora-workstation-config && cd ~/fedora-workstation-config && sudo ./setup.sh
+sudo dnf install -y git && { git clone https://github.com/MehulK-techie/fedora-workstation-config.git ~/fedora-workstation-config || git -C ~/fedora-workstation-config pull --ff-only; } && cd ~/fedora-workstation-config && sudo ./setup.sh
 ```
 
-Log out and back in when it finishes: that's it. (`setup.sh` installs the apps and drivers as root, then runs `sync.sh` as you to set up the desktop.)
+Run it from the Terminal inside your GNOME session (not a TTY or SSH), as your own user: `sudo` keeps you as the desktop user whose settings get applied. Pasting it a second time is safe: an existing clone is updated instead of cloned again, and `setup.sh` skips what's already done. Log out and back in when it finishes: that's it. (`setup.sh` installs the apps and drivers as root, then runs `sync.sh` as you to set up the desktop.)
 
 **Already using it? Upgrade** to the latest, any time:
 
@@ -205,13 +205,15 @@ cd ~/fedora-workstation-config
 sudo ./setup.sh
 ```
 
+(The same as the one-liner in [Start here](#start-here-3-minutes).)
+
 Log out and back in, then optionally set up face unlock:
 
 ```bash
 mk face
 ```
 
-Skip face unlock entirely with `sudo ./setup.sh --no-face`. New to Linux? Follow the [step-by-step guide](docs/GUIDE.md).
+Skip face unlock entirely with `sudo ./setup.sh --no-face`. Face unlock only ever adds a `sufficient` line in front of the password (backed up first), so the password always keeps working; where Howdy has no build for your Fedora release, `mk face` sets up MK's own OpenCV face engine instead. New to Linux? Follow the [step-by-step guide](docs/GUIDE.md).
 
 ---
 

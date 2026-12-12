@@ -12,6 +12,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { QuickToggle, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import { UNIFIED } from './conflicts.js';
+import { addKey, removeKey } from './keys.js';
 
 const MINUTES = 50;
 const TIMER = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-timer']);
@@ -33,7 +34,7 @@ export class DeepFocus {
         this._settings = settings;
         this._getDock = getDock;
         this._on = false;
-        Main.wm.addKeybinding('deep-focus', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+        addKey('deep-focus', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.toggle());
         try {
             this._indicator = new SystemIndicator();
@@ -141,7 +142,7 @@ export class DeepFocus {
         } else {
             this._end();
         }
-        Main.wm.removeKeybinding('deep-focus');
+        removeKey('deep-focus');
         if (this._indicator) {
             this._indicator.quickSettingsItems.forEach(item => item.destroy());
             this._indicator.destroy();

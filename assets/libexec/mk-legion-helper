@@ -1,0 +1,72 @@
+#!/bin/bash
+# mk-legion-helper: the root half of `mk-legion` and MK Control Center's Hardware page
+# (installed by scripts/setup-legion.sh to /usr/local/libexec, run through pkexec). Its polkit
+# action lets the person at the computer use it without a password. It writes only the three
+# firmware switches below, and only the values listed: nothing else can be passed through.
+#
+#   mk-legion-helper conservation on|off   battery conservation (charging stops at ~80 %)
+#   mk-legion-helper fnlock on|off         F1-F12 without holding Fn
+#   mk-legion-helper charge-limit 50-100   the charge cap, where the battery driver has one
+set -euo pipefail
+if [[ $EUID -ne 0 ]]; then
+    echo "mk-legion-helper runs as root (through pkexec, from mk-legion)" >&2
+    exit 1
+fi
+
+# ideapad-laptop (mainline; Legion models included) exposes the switches on the VPC2004 device
+ideapad_attr() {
+    local f
+    for f in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:*/"$1"; do
+        [[ -w "$f" ]] && { echo "$f"; return 0; }
+    done
+    return 1
+}
+
+onoff() {
+    case "$1" in
+        on) echo 1 ;;
+        off) echo 0 ;;
+        *) echo "expected on or off, got: $1" >&2; exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    conservation)
+        value=$(onoff "${2:-}")
+        if f=$(ideapad_attr conservation_mode); then
+            echo "$value" > "$f"
+        else
+            # (newer kernels: the generic power_supply charge type, Long_Life = conservation)
+            done_one=0
+            for f in /sys/class/power_supply/BAT*/charge_types; do
+                [[ -w "$f" ]] || continue
+                if [[ $value == 1 ]]; then echo Long_Life > "$f"; else echo Standard > "$f"; fi
+                done_one=1
+            done
+            (( done_one )) || { echo "This laptop has no battery conservation switch" >&2; exit 3; }
+        fi
+        ;;
+    fnlock)
+        value=$(onoff "${2:-}")
+        f=$(ideapad_attr fn_lock) || { echo "This laptop has no Fn Lock switch" >&2; exit 3; }
+        echo "$value" > "$f"
+        ;;
+    charge-limit)
+        limit=${2:-}
+        if [[ ! "$limit" =~ ^[0-9]+$ ]] || (( limit < 50 || limit > 100 )); then
+            echo "charge-limit takes a number from 50 to 100" >&2
+            exit 2
+        fi
+        done_one=0
+        for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
+            [[ -w "$f" ]] || continue
+            echo "$limit" > "$f"
+            done_one=1
+        done
+        (( done_one )) || { echo "This battery has no adjustable charge limit (use conservation on)" >&2; exit 3; }
+        ;;
+    *)
+        echo "usage: mk-legion-helper conservation on|off | fnlock on|off | charge-limit 50-100" >&2
+        exit 2
+        ;;
+esac

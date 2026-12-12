@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Health check for the MK Workstation (`mk doctor`). Read-only: changes nothing.
+# Health check for the MK Workstation (`mk doctor`). Read-only: changes nothing (the one
+# exception: a no-op brightness step, +0 %, to see that the screen's brightness can be set).
+#   mk doctor            the report
+#   mk doctor --strict   the same, and exit 1 when anything needs a look (for scripts)
 set -uo pipefail
+STRICT=0
+[[ "${1:-}" == --strict ]] && STRICT=1
 
 PASS=0
 WARN=0
@@ -113,11 +118,15 @@ else
 fi
 
 section "Face unlock"
-if ! command -v howdy &>/dev/null; then
-    warn "Howdy isn't installed" "Run: sudo ./setup.sh"
+if [[ -x /usr/local/libexec/mk-face ]]; then
+    # MK's own engine (where Howdy has no build): its PAM line names mk-face
+    used=$(grep -l "mk-face --pam" /etc/pam.d/* 2>/dev/null | xargs -r -n1 basename | paste -sd ' ' -)
+    if [[ -n "$used" ]]; then ok "MK face engine in: $used"; else warn "MK face engine installed but used nowhere" "Run: mk face"; fi
+elif ! command -v howdy &>/dev/null; then
+    warn "Face unlock isn't set up" "Run: mk face (Howdy, or MK's own engine where Howdy has no build)"
 else
     for pam in /etc/pam.d/gdm-password /etc/pam.d/sudo; do
-        if grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
+        if grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
             ok "Enabled for $(basename "$pam")"
         else
             warn "Not enabled for $(basename "$pam")" "Run: mk face"
@@ -140,6 +149,56 @@ if command -v fprintd-list &>/dev/null; then
             warn "Fingerprint login is off" "Run: sudo ./setup.sh"
         fi
     fi
+fi
+
+section "MK Shell Engine and Dynamic Island"
+for uuid in mk-shell-engine@mehulk mk-indicator@mehulk; do
+    state=$(gnome-extensions info "$uuid" 2>/dev/null | awk '/State:/ { print $2 }')
+    case "$state" in
+        ACTIVE) ok "$uuid is running" ;;
+        "") warn "$uuid isn't installed" "Run: mk sync" ;;
+        *) warn "$uuid: ${state}" "Log out and back in; if it stays, journalctl --user -b | grep $uuid" ;;
+    esac
+done
+status=$(gdbus call --session --dest org.gnome.Shell --object-path /org/mk/ShellEngine \
+    --method org.mk.ShellEngine.Status 2>/dev/null | sed -E "s/^\('(.*)',\)$/\1/")
+if [[ "$status" == \{* ]]; then
+    read -r started failed island < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(len(d["started"]), ",".join(d["failed"]) or "-", d["island"])' "$status" 2>/dev/null || echo "? - False")
+    if [[ "$failed" == "-" ]]; then ok "All $started engine modules started"; else warn "Engine modules that didn't start: $failed" "journalctl --user -b | grep mk-shell-engine"; fi
+    if [[ "$island" == True ]]; then ok "Dynamic Island is up (it handles the volume / brightness pop-ups)"; else warn "Dynamic Island isn't running" "journalctl --user -b | grep 'dynamic island'"; fi
+else
+    warn "The engine's status isn't reachable (locked, an older engine, or not running)" "Run: mk sync, then log out and in"
+fi
+
+section "Screen and graphics"
+if compgen -G "/sys/class/backlight/*" > /dev/null; then
+    if command -v brightnessctl &>/dev/null && brightnessctl --class=backlight --quiet set +0% &>/dev/null; then
+        backlights=(/sys/class/backlight/*)
+        ok "Screen brightness can be set without sudo (${backlights[0]##*/})"
+    else
+        warn "brightnessctl can't set the screen's brightness" "Run: sudo ./scripts/setup-legion.sh --force (udev rule, video group), then log in again"
+    fi
+else
+    warn "No backlight interface (the brightness keys won't work)" "On a Legion in dGPU mode: sudo ./scripts/setup-legion.sh"
+fi
+if lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then
+    if ver=$(modinfo -F version nvidia 2>/dev/null) && [[ -n "$ver" ]]; then
+        if lsmod 2>/dev/null | grep -q '^nvidia '; then ok "NVIDIA driver $ver loaded"; else warn "NVIDIA driver $ver built but not loaded" "Reboot; with Secure Boot, enroll the key: mokutil --import /etc/pki/akmods/certs/public_key.der"; fi
+    else
+        warn "NVIDIA GPU without its driver (nouveau or nothing)" "Run: sudo ./setup.sh --legion (or install akmod-nvidia)"
+    fi
+fi
+
+if [[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" == LENOVO ]]; then
+    section "Lenovo laptop"
+    if [[ -r /sys/firmware/acpi/platform_profile ]]; then ok "Power mode: $(cat /sys/firmware/acpi/platform_profile) (mk legion mode)"; else warn "No firmware power modes exposed" "Newer kernels add them; mk legion status"; fi
+    cons=$(cat /sys/bus/platform/drivers/ideapad_acpi/VPC2004:*/conservation_mode 2>/dev/null | head -n 1)
+    case "$cons" in
+        1) ok "Battery conservation on (charging stops at ~80 %)" ;;
+        0) ok "Battery conservation off (mk legion conservation on, for desk days)" ;;
+        *) warn "No battery conservation switch (ideapad_acpi)" "mk legion status" ;;
+    esac
+    if [[ -x /usr/local/libexec/mk-legion-helper ]]; then ok "mk legion helper installed"; else warn "mk legion helper isn't installed" "Run: sudo ./scripts/setup-legion.sh"; fi
 fi
 
 section "MK Workstation"
@@ -175,4 +234,31 @@ else
     warn "Only $shortcuts of 5 MK shortcuts registered" "Run: mk sync"
 fi
 
+section "Apps and packages"
+if [[ -d "$repo/assets/applications" ]]; then
+    missing_apps=()
+    n_apps=0
+    for f in "$repo"/assets/applications/*.desktop; do
+        id=$(basename "$f")
+        n_apps=$((n_apps + 1))
+        installed="$HOME/.local/share/applications/$id"
+        exe=$(grep -m1 '^Exec=' "$installed" 2>/dev/null | sed -E 's/^Exec=([^ ]+).*/\1/')
+        if [[ ! -f "$installed" ]] || [[ ! -x "$exe" ]]; then
+            missing_apps+=("${id%.desktop}")
+        elif command -v desktop-file-validate &>/dev/null && desktop-file-validate "$installed" 2>&1 | grep -q ': error:'; then
+            missing_apps+=("${id%.desktop} (invalid)")
+        fi
+    done
+    if (( ${#missing_apps[@]} )); then warn "App launchers missing or broken: ${missing_apps[*]}" "Run: mk sync"; else ok "All $n_apps MK app launchers installed"; fi
+    if deps=$("$repo/sync.sh" --check-deps 2>/dev/null | tail -n +2); then ok "${deps#"${deps%%[![:space:]]*}"}"; else warn "$(echo "${deps:-the package check did not run}" | head -n 1 | sed 's/^ *\[\*\] //')" "Run: sudo ./setup.sh"; fi
+    missing_fp=()
+    while IFS= read -r app; do
+        [[ -z "$app" || "$app" == \#* ]] && continue
+        flatpak info "$app" &>/dev/null || missing_fp+=("$app")
+    done < "$repo/apps/flatpaks.txt"
+    if (( ${#missing_fp[@]} )); then warn "Flatpaks not installed: ${missing_fp[*]}" "Run: sudo ./setup.sh --apps"; else ok "Every Flatpak in apps/flatpaks.txt is installed"; fi
+fi
+
 printf '\n%d passed, %d to look at.\n' "$PASS" "$WARN"
+(( STRICT && WARN )) && exit 1
+exit 0

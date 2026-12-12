@@ -120,7 +120,9 @@ if [[ -z "$HOWDY_CONF" ]]; then
 fi
 
 PAM_FILES=(/etc/pam.d/gdm-password /etc/pam.d/sudo /etc/pam.d/polkit-1)
-HOWDY_LINE="auth        sufficient    pam_howdy.so"
+# "-auth": if Howdy is ever removed, PAM skips the missing module instead of
+# logging "faulty module" on every login (the password keeps working either way).
+HOWDY_LINE="-auth       sufficient    pam_howdy.so"
 
 # Set one key in Howdy's config (keys are unique across its sections).
 set_howdy() {
@@ -288,7 +290,7 @@ fi
 # also removes it if an earlier run (or an IR camera) had enabled it.
 SUDO_FACE=1
 sudo_has_howdy() {
-    grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' /etc/pam.d/sudo 2>/dev/null
+    grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' /etc/pam.d/sudo 2>/dev/null
 }
 if [[ "$CAM_TYPE" == "rgb" ]] && { (( !TUNE_ONLY )) || sudo_has_howdy; }; then
     answer=""
@@ -296,9 +298,9 @@ if [[ "$CAM_TYPE" == "rgb" ]] && { (( !TUNE_ONLY )) || sudo_has_howdy; }; then
     if [[ ! "$answer" =~ ^[yY] ]]; then
         SUDO_FACE=0
         for pam in /etc/pam.d/sudo /etc/pam.d/polkit-1; do
-            if grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
+            if grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
                 [[ -f "$pam.bak" ]] || cp -a "$pam" "$pam.bak"
-                sed -i -E '/^[[:space:]]*auth[[:space:]].*pam_howdy\.so/d' "$pam"
+                sed -i -E '/^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so/d' "$pam"
                 echo "    [+] Removed face unlock from ${pam##*/}; it now asks for your password."
             fi
         done
@@ -407,7 +409,7 @@ else
         fi
 
         has_howdy=0 has_stale=0
-        grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" && has_howdy=1
+        grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" && has_howdy=1
         grep -qE '^[[:space:]]*auth[[:space:]].*pam_python\.so.*howdy' "$pam" && has_stale=1
 
         if (( has_howdy && !has_stale )); then
@@ -422,7 +424,7 @@ else
 
         if (( !has_howdy )); then
             # Insert before the first auth line so face auth is tried first.
-            sed -i "0,/^[[:space:]]*auth/s//${HOWDY_LINE}\n&/" "$pam"
+            sed -i -E "0,/^[[:space:]]*-?auth[[:space:]]/s//${HOWDY_LINE}\n&/" "$pam"
             echo "    [+] ${pam} updated with pam_howdy.so (backup: ${pam}.bak)."
         else
             echo "    [+] ${pam} cleaned of stale Howdy 2.x line (backup: ${pam}.bak)."

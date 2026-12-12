@@ -25,4 +25,23 @@ for f in "${PYTHON_FILES[@]}"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
 done
 
-echo "✔ All ${#SHELL_FILES[@]} shell and ${#PYTHON_FILES[@]} Python scripts passed."
+# Python: real errors only (undefined names, unused imports and variables, syntax), where ruff is
+# installed (CI installs it; locally: pipx install ruff).
+if command -v ruff > /dev/null; then
+    ruff check --no-cache --quiet --select F,E9 "${PYTHON_FILES[@]}"
+fi
+
+# GNOME Shell extensions: every .js file parses as an ES module (node --check; GJS's gi://
+# imports aren't resolved, only the syntax is checked). Skipped where node isn't installed.
+JS_COUNT=0
+if command -v node > /dev/null; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    while IFS= read -r -d '' f; do
+        cp "$f" "$tmp/check.mjs"
+        node --check "$tmp/check.mjs" 2> "$tmp/err" || { echo "$f:" >&2; cat "$tmp/err" >&2; exit 1; }
+        JS_COUNT=$((JS_COUNT + 1))
+    done < <(find extensions -name '*.js' -print0)
+fi
+
+echo "✔ All ${#SHELL_FILES[@]} shell, ${#PYTHON_FILES[@]} Python and $JS_COUNT JavaScript files passed."

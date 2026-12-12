@@ -334,6 +334,13 @@ class CheatSheet(Adw.ApplicationWindow):
 
 # The showcase: (icon, title, text, (button label, action) or None).
 # action: a command to start, "face" (try Face ID here), "next" or "done".
+# the cheat sheet's Commands group (every one is an mk subcommand; `mk` alone lists them all)
+COMMANDS = [("mk hub", "Every command as a card you can click and pin"), ("mk update", "Update everything"),
+            ("mk doctor", "Health check"), ("mk security", "Security score and fixes"),
+            ("mk face · mk fingerprint", "Face and fingerprint sign-in"), ("mk vault", "Your encrypted folder"),
+            ("mk optimize ram", "Free cached memory"), ("mk watchdog", "Leftover and runaway processes"),
+            ("mk notes today", "Today's note"), ("mk focus 25", "Focus timer")]
+
 SLIDES = [
     ("org.fedoraproject.AnacondaInstaller-symbolic", "Welcome to MehulK Workstation v20.0",
      "Top left, one frosted glass capsule: your round logo and Finder menu (About, MK Command Centre, Settings, "

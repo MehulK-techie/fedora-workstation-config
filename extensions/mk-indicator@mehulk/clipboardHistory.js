@@ -25,6 +25,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
+import { addKey, removeKey } from './keys.js';
 // a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
 function fullLabel(text) {
     const label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER});
@@ -109,7 +110,25 @@ export class ClipboardHistory {
         });
     }
 
+    // a one-shot timer that's removed if this is destroyed first (so nothing types or builds
+    // after the extension is off)
+    _later(ms, fn, priority = GLib.PRIORITY_DEFAULT) {
+        this._timers ??= new Set();
+        const id = ms < 0
+            ? GLib.idle_add(priority, () => (this._timers.delete(id), fn(), GLib.SOURCE_REMOVE))
+            : GLib.timeout_add(priority, ms, () => (this._timers.delete(id), fn(), GLib.SOURCE_REMOVE));
+        this._timers.add(id);
+        return id;
+    }
+
+    _clearTimers() {
+        for (const id of this._timers ?? [])
+            GLib.source_remove(id);
+        this._timers?.clear();
+    }
+
     destroy() {
+        this._clearTimers();
         if (this._ownerId)
             this._selection.disconnect(this._ownerId);
         this._ownerId = 0;
@@ -298,10 +317,7 @@ export class ClipboardHistory {
             const [w, h] = pngSize(bytes);
             const item = {id, image: path, sum, w, h};
             this._thumbQueue.push(item);
-            GLib.idle_add(GLib.PRIORITY_LOW, () => {
-                this._nextThumb();
-                return GLib.SOURCE_REMOVE;
-            });
+            this._later(-1, () => this._nextThumb(), GLib.PRIORITY_LOW);
             return item;
         });
     }
@@ -836,10 +852,10 @@ export class ClipboardHistory {
     // Enter: back to the window you came from, then Ctrl+V there
     // (Ctrl+Shift+V in a terminal).
     _pasteInto(target) {
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 160, () => {
+        this._later(160, () => {
             if (target && !target.has_focus())
                 Main.activateWindow(target);
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+            this._later(60, () => {
                 const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();   // (GNOME 51: no get_default_backend)
                 this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
                 const keys = TERMINALS.test(target?.get_wm_class() ?? '')
@@ -865,10 +881,10 @@ export class ClipboardHistory {
 }
 
 export function bindClipboardHistory(extension, history) {
-    Main.wm.addKeybinding('clipboard-history', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+    addKey('clipboard-history', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
         Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => history.open());
 }
 
 export function unbindClipboardHistory() {
-    Main.wm.removeKeybinding('clipboard-history');
+    removeKey('clipboard-history');
 }

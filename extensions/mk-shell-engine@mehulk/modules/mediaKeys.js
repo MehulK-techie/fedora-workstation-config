@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { addKey, removeKey } from './keys.js';
 
 const DEBOUNCE = 350;
 const PREFIX = 'org.mpris.MediaPlayer2.';
@@ -20,7 +21,7 @@ export class MediaKeys {
         this._last = 0;
         const modes = Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP;
         for (const [key, method] of [['media-previous', 'Previous'], ['media-next', 'Next']])
-            Main.wm.addKeybinding(key, settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => this._skip(method));
+            addKey(key, settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => this._skip(method));
     }
 
     _skip(method) {
@@ -73,7 +74,7 @@ export class MediaKeys {
     }
 
     destroy() {
-        Main.wm.removeKeybinding('media-previous');
-        Main.wm.removeKeybinding('media-next');
+        removeKey('media-previous');
+        removeKey('media-next');
     }
 }

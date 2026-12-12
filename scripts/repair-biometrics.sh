@@ -60,9 +60,9 @@ if [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]
     echo "    [ok] Howdy is installed; its PAM lines stay"
 else
     for pam in /etc/pam.d/sudo /etc/pam.d/polkit-1 /etc/pam.d/gdm-password /etc/pam.d/login; do
-        if [[ -f "$pam" ]] && grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam"; then
+        if [[ -f "$pam" ]] && grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam"; then
             backup "$pam"
-            sed -i -E '/^[[:space:]]*auth[[:space:]].*pam_howdy\.so/d' "$pam"
+            sed -i -E '/^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so/d' "$pam"
             echo "    [+] ${pam##*/}: removed pam_howdy.so (the module is gone)"
         fi
     done

@@ -18,6 +18,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { anchorDialog, caretRect } from './caret.js';
+import { addKey, removeKey } from './keys.js';
 
 const RECENT = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'emoji-recent.json']);
 const COLUMNS = 10, MAX_SHOWN = 240;
@@ -158,14 +159,10 @@ export class EmojiBoard {
         const target = this._target;
         this._dialog?.close();
         // Give focus back to the app, then type into it.
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+        this._later(180, () => {
             if (target && !target.has_focus())
                 Main.activateWindow(target);
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
-                this._type(ch, target);
-                return GLib.SOURCE_REMOVE;
-            });
-            return GLib.SOURCE_REMOVE;
+            this._later(60, () => this._type(ch, target));
         });
     }
 
@@ -185,7 +182,25 @@ export class EmojiBoard {
         [...keys].reverse().forEach(k => this._keyboard.notify_keyval(t, k, Clutter.KeyState.RELEASED));
     }
 
+    // a one-shot timer that's removed if this is destroyed first (so nothing types or builds
+    // after the extension is off)
+    _later(ms, fn, priority = GLib.PRIORITY_DEFAULT) {
+        this._timers ??= new Set();
+        const id = ms < 0
+            ? GLib.idle_add(priority, () => (this._timers.delete(id), fn(), GLib.SOURCE_REMOVE))
+            : GLib.timeout_add(priority, ms, () => (this._timers.delete(id), fn(), GLib.SOURCE_REMOVE));
+        this._timers.add(id);
+        return id;
+    }
+
+    _clearTimers() {
+        for (const id of this._timers ?? [])
+            GLib.source_remove(id);
+        this._timers?.clear();
+    }
+
     destroy() {
+        this._clearTimers();
         this._dialog?.close();
         this._keyboard?.run_dispose();
         this._keyboard = null;
@@ -193,10 +208,10 @@ export class EmojiBoard {
 }
 
 export function bindEmojiBoard(extension, board) {
-    Main.wm.addKeybinding('emoji-board', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+    addKey('emoji-board', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
         Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => board.open());
 }
 
 export function unbindEmojiBoard() {
-    Main.wm.removeKeybinding('emoji-board');
+    removeKey('emoji-board');
 }

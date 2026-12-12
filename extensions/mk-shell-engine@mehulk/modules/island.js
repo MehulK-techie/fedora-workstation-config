@@ -75,10 +75,12 @@ export class Island {
     show({icon = null, gicon = null, text = '', level = -1, over = false} = {}) {
         if (Main.sessionMode.isLocked)
             return;
+        // (no icon this time: none shown, rather than the last event's left behind)
         if (gicon)
             this._icon.gicon = gicon;
         else if (icon)
             this._icon.icon_name = icon;
+        this._icon.visible = Boolean(gicon || icon);
         this._label.text = text;
         this._label.visible = text !== '';
         this._track.visible = level >= 0;
@@ -112,10 +114,18 @@ export class Island {
                 this._fill.ease({width: Math.round(Math.min(1, level) * full), duration: opening ? 260 : 120,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD});
             };
-            if (this._track.width > 0)
+            if (this._fillId)
+                GLib.source_remove(this._fillId);
+            this._fillId = 0;
+            if (this._track.width > 0) {
                 fill();
-            else
-                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => (fill(), GLib.SOURCE_REMOVE));
+            } else {
+                this._fillId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._fillId = 0;
+                    fill();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
         }
         if (this._holdId)
             GLib.source_remove(this._holdId);
@@ -168,9 +178,9 @@ export class Island {
     }
 
     destroy() {
-        if (this._holdId)
-            GLib.source_remove(this._holdId);
-        this._holdId = 0;
+        for (const id of [this._holdId, this._fillId].filter(Boolean))
+            GLib.source_remove(id);
+        this._holdId = this._fillId = 0;
         if (this._osd.show !== this._savedShow) {
             delete this._osd.show;                   // (the class's own again)
             if (this._osd.show !== this._savedShow)

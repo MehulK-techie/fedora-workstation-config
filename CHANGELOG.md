@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased (branch `feat/shell-engine` to `main`)
+
+### Fixed
+- **CI:** ShellCheck is clean again (SC2043 single-item loops in `setup.sh` and `sync.sh`; SC2015 `A && B || C` in `sync.sh`, `bin/mk`, `scripts/setup-system-optimizations.sh`).
+- **Face unlock can't lock you out:** `setup-face-auth.sh` swaps a PAM file only once the new stack checks out (the old one plus exactly the face line); Howdy's line is `-auth sufficient pam_howdy.so`, so uninstalling Howdy leaves no faulty module behind.
+- **Setup keeps going:** a Howdy COPR with no build for this Fedora is disabled again, and a dnf conflict in the package list is a warning, not an abort.
+- **Super+Space finds apps:** the command palette lists installed apps (ranked like the overview's search) and starts them through GNOME's own launcher; it only knew open windows and actions before. Every launch in MK Shell Engine goes through one helper (`modules/launch.js`) with the shell's launch context.
+- **Nothing runs after an extension stops:** pending clicks on the eyedropper and wallpaper buttons, the island's level fill, clipboard history's and the emoji board's paste timers are removed on disable (they could start the picker overlay or type Ctrl+V after locking). Keybindings are removed only if they were registered: no more "Trying to remove non-existent keybinding".
+- **Dynamic Island:** an event without an icon no longer shows the previous one's.
+- **MK Tour's cheat sheet** opened to a crash (`COMMANDS` was lost in the carousel rewrite).
+- **MK Control Center** opens even when the system bus can't be reached; a missing `nmcli` no longer breaks the network row.
+- **Photo Booth's standalone install** lists numpy.
+
+### Added
+- **Lenovo Legion:** `scripts/setup-legion.sh` (`setup.sh --legion`, automatic on a Legion) and `mk legion`: brightness without sudo, external monitors over DDC/CI, power modes, battery conservation and charge limit, Fn Lock, the NVIDIA driver with VA-API and nvidia-powerd, `acpi_backlight` only when there's no backlight at all. MK Control Center has a **Hardware** page for the same.
+- **`setup.sh --core --apps --shell --legion --dev --all`.**
+- **`mk doctor`** checks the engine's modules and the Dynamic Island (new D-Bus `Status`), brightness, the NVIDIA driver, the Lenovo switches, app launchers, packages and Flatpaks; `--strict` for scripts.
+- **CI** also runs ruff's error rules on the Python and a syntax check on every extension's JavaScript.
+
 ## 2.0.0 (unreleased, branch `fix/dbus-pam-dnf`)
 
 ### Added

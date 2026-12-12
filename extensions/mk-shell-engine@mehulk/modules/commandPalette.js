@@ -1,6 +1,7 @@
 // MK Shell Engine: the command palette (Super+Space, `command-palette`): a 560 px frosted search bar.
 // Type, and it filters as you go; Up / Down pick, Enter runs, Esc closes:
 //   your open windows on every workspace (app icon, title, a workspace badge): Enter goes to it
+//   installed apps, ranked as the overview's search ranks them: Enter starts it (launch.js)
 //   the shell's actions: Shuffle Wallpaper, Pick Screen Color, Area Snip, OCR Text Snip, Free RAM
 //     Cache, Toggle Caffeine, Lock Screen
 //   math: 1450 * 1.18 shows the answer (calc.js, never eval); Enter copies it
@@ -15,18 +16,14 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { evaluate, format } from './calc.js';
 import { openModal } from './modal.js';
+import { launchApp, launchCommand, searchApps } from './launch.js';
+import { addKey, removeKey } from './keys.js';
 
 const WIDTH = 560, MAX_ROWS = 8;
 const BIN = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin']);
 
 function spawn(argv) {
-    try {
-        Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-        return true;
-    } catch (e) {
-        console.warn(`mk-shell-engine: palette: ${argv[0]}: ${e.message}`);
-        return false;
-    }
+    return launchCommand(argv);
 }
 
 function caffeine() {
@@ -43,7 +40,7 @@ export class CommandPalette {
     // actions: {shuffle(), pickColor()} from the engine's other parts
     constructor(settings, actions) {
         this._actions = actions;
-        Main.wm.addKeybinding('command-palette', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+        addKey('command-palette', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.open());
     }
 
@@ -78,7 +75,7 @@ export class CommandPalette {
             const app = tracker.get_window_app(win);
             const ws = win.get_workspace();
             return {title: win.get_title() || app?.get_name() || 'Window', sub: app?.get_name() ?? '',
-                gicon: app?.get_icon(), badge: ws ? `${ws.index() + 1}` : '', kind: 'window',
+                gicon: app?.get_icon(), badge: ws ? `${ws.index() + 1}` : '', kind: 'window', app,
                 run: () => Main.activateWindow(win)};
         });
     }
@@ -96,7 +93,7 @@ export class CommandPalette {
         });
         const card = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-palette',
             reactive: true, width: WIDTH});
-        this._entry = new St.Entry({hint_text: 'Windows, actions, 1450 * 1.18, or ? ask S.P.I.D.E.Y', can_focus: true,
+        this._entry = new St.Entry({hint_text: 'Apps, windows, actions, 1450 * 1.18, or ? ask S.P.I.D.E.Y', can_focus: true,
             style_class: 'mk-palette-entry', x_expand: true});
         this._entry.clutter_text.connect('text-changed', () => this._refresh());
         this._entry.clutter_text.connect('activate', () => this._run());
@@ -144,7 +141,13 @@ export class CommandPalette {
                     St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, String(Number(value.toPrecision(10))));
                     Main.panel._mkIsland?.show({icon: 'accessories-calculator-symbolic', text: `${format(value)} copied`});
                 }}] : [];
-            rows.push(...this._all.filter(r => !q || r.title.toLowerCase().includes(q) || r.sub?.toLowerCase().includes(q)));
+            const windows = this._all.filter(r => !q || r.title.toLowerCase().includes(q) || r.sub?.toLowerCase().includes(q));
+            // apps: those already open come first as their windows; the rest start fresh
+            const open = new Set(windows.map(r => r.app).filter(Boolean));
+            const apps = searchApps(q).filter(app => !open.has(app)).map(app => ({title: app.get_name(),
+                sub: app.get_app_info()?.get_description() ?? '', gicon: app.get_icon(), kind: 'app',
+                run: () => launchApp(app)}));
+            rows.push(...windows.filter(r => r.kind === 'window'), ...apps, ...windows.filter(r => r.kind !== 'window'));
         }
         this._rows = rows.slice(0, MAX_ROWS);
         this._list.destroy_all_children();
@@ -196,7 +199,10 @@ export class CommandPalette {
         if (!row)
             return;
         // after the palette is gone (an action that takes the screen, a snip, the picker, needs it closed)
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        if (this._runId)
+            GLib.source_remove(this._runId);
+        this._runId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._runId = 0;
             try {
                 row.run();
             } catch (e) {
@@ -218,7 +224,10 @@ export class CommandPalette {
     }
 
     destroy() {
+        if (this._runId)
+            GLib.source_remove(this._runId);
+        this._runId = 0;
         this.close();
-        Main.wm.removeKeybinding('command-palette');
+        removeKey('command-palette');
     }
 }

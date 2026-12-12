@@ -14,14 +14,13 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
+import { launchCommand } from './launch.js';
 
 const SHELL_PID = new Gio.Credentials().get_unix_pid();
 
 export function about(app) {
     const id = app.get_id()?.replace(/\.desktop$/, '');
-    try {
-        Gio.Subprocess.new(['gnome-software', `--details=${id}`], Gio.SubprocessFlags.NONE);
-    } catch {
+    if (!launchCommand(['gnome-software', `--details=${id}`])) {
         const info = app.get_app_info();
         Main.notify(app.get_name(), info?.get_description() || info?.get_generic_name() || id);
     }

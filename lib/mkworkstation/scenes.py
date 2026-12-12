@@ -586,7 +586,7 @@ def _stan_lee_cell(u, v, t):
     his signature features read from across the room: combed-back silver
     hair, dark aviator lenses in amber rims with the bridge and temples, a
     silver chevron moustache, a clear smile, the shirt collar."""
-    dx, dy = u - 0.5, v - 0.5
+    dx, _dy = u - 0.5, v - 0.5
     # aviator glasses: two lenses (dark inside, amber rim), bridge, temples
     for lx in (0.355, 0.645):
         ex, ey = (u - lx) / 0.125, (v - 0.47) / (0.085 + 0.02 * (v > 0.47))

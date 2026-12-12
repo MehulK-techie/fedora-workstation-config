@@ -11,6 +11,7 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Gettext from 'gettext';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { launchCommand } from './launch.js';
 
 const _ = s => Gettext.domain('gnome-shell').gettext(s);
 const ANNOTATORS = [['swappy', ['-f']], ['satty', ['--filename']]];
@@ -44,7 +45,7 @@ function newestShot() {
 }
 
 function launch(argv) {
-    Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
+    launchCommand(argv, {name: GLib.path_get_basename(argv[0])});
 }
 
 export class ScreenshotActions {

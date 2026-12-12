@@ -2773,10 +2773,10 @@ class VisualMindMapWindow(Adw.Window):
         books = [g for g in groups if g]
         ring = 90.0 + 70.0 * max(1, len(books))
         used = set()
-        for gi, folder in enumerate(books):
-            ang = 2 * math.pi * gi / max(1, len(books)) - math.pi / 2
+        for gidx, folder in enumerate(books):
+            ang = 2 * math.pi * gidx / max(1, len(books)) - math.pi / 2
             hx, hy = math.cos(ang) * ring, math.sin(ang) * ring
-            color = self.nb_colors.get(folder, PASTELS[gi % len(PASTELS)])
+            color = self.nb_colors.get(folder, PASTELS[gidx % len(PASTELS)])
             if color in used:  # two notebooks of one colour: tell them apart here
                 color = next((c for c in PASTELS if c not in used), color)
             used.add(color)

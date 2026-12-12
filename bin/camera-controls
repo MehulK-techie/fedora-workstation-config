@@ -44,7 +44,6 @@ clips its corners. Hardware controls use v4l2-ctl.
 """
 import datetime
 import glob
-import io
 import math
 import os
 import re

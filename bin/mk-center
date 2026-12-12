@@ -880,7 +880,7 @@ class Center(Adw.ApplicationWindow):
             manager = proxy("/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager")
             path = manager.call_sync("GetDefaultDevice", None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
             dev = proxy(path, "net.reactivated.Fprint.Device")
-        except GLib.Error as e:
+        except GLib.Error:
             self.enroll_text.set_label("No fingerprint reader detected. Face ID with your webcam works without "
                                        "one: Add a face.")
             return

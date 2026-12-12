@@ -27,6 +27,7 @@ import { partRect, place } from './tiling.js';
 import * as Actions from './appActions.js';
 import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
+import { launchCommand, launchDesktopId } from './launch.js';
 
 const ICONS = GLib.build_filenamev([GLib.path_get_dirname(GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0])),
     'icons']);
@@ -113,7 +114,7 @@ class ActiveApp {
         const menu = this.button.menu, app = this._app;
         menu.removeAll();
         if (!app) {
-            menu.addAction('Open Files', () => Gio.AppInfo.launch_default_for_uri(`file://${GLib.get_home_dir()}`, null));
+            menu.addAction('Open Files', () => Gio.AppInfo.launch_default_for_uri(`file://${GLib.get_home_dir()}`, global.create_app_launch_context(0, -1)));
             menu.addAction('Show Apps', () => Main.overview.showApps());
             return;
         }
@@ -217,17 +218,10 @@ class LogoButton {
     _fillMenu() {
         const menu = this.button.menu;
         const actions = SystemActions.getDefault();
-        const app = (...ids) => {
-            const found = ids.map(id => Shell.AppSystem.get_default().lookup_app(id)).find(Boolean);
-            return () => found?.activate();
-        };
-        const run = argv => () => {
-            try {
-                Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
-            } catch (e) {
-                Main.notify('System menu', e.message);
-            }
-        };
+        // (looked up when chosen, not now: an app installed after login is found too)
+        const app = (...ids) => () => launchDesktopId(...ids) ||
+            Main.panel._mkIsland?.show({icon: 'dialog-information-symbolic', text: 'That app isn\'t installed'});
+        const run = argv => () => launchCommand(argv, {name: argv[0]});
         menu.addAction('About This System', run(['gnome-control-center', 'system']));
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         menu.addAction('System Settings…', app('org.gnome.Settings.desktop'));

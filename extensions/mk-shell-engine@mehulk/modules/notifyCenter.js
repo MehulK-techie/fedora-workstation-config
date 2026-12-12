@@ -15,6 +15,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { UNIFIED } from './conflicts.js';
+import { launchCommand } from './launch.js';
 
 const CLIP_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const CLIP_STORE = GLib.build_filenamev([CLIP_DIR, 'history.json']);
@@ -347,10 +348,8 @@ export class NotifyCenter {
     }
 
     _openTimer() {
-        try {
-            Gio.Subprocess.new([GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-timer'])],
-                Gio.SubprocessFlags.NONE);
-        } catch {}
+        launchCommand([GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-timer'])],
+            {desktopId: 'mk-timer.desktop', name: 'Timer'});
     }
 
     // what the pill shows now: [label, fraction done (or -1), active]

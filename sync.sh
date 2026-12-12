@@ -212,17 +212,22 @@ declare -A ICON_NAMES=([companion]=MkCompanion [timer]=MkTimer [shortcuts]=MkSho
                        [camera]=MkCamera [ocr]=MkOcr [notes]=MkNotes [screensaver]=MkScreensaver
                        [tour]=MkTour [vault]=MkVault [speedtest]=MkSpeedtest
                        [center]=MkCenter)
-for short in "${!ICON_NAMES[@]}"; do
-    id="io.github.mehulk.${ICON_NAMES[$short]}"
+# Every launcher in assets/applications is installed (a new one needs no line here); the
+# map above only names the ones whose icon you can replace by a short name.
+declare -A SHORT_OF=()
+for short in "${!ICON_NAMES[@]}"; do SHORT_OF["io.github.mehulk.${ICON_NAMES[$short]}"]=$short; done
+for desktop in "$SCRIPT_DIR"/assets/applications/*.desktop; do
+    id=$(basename "$desktop" .desktop)
+    short=${SHORT_OF[$id]:-$id}
     rm -f "$ICON_DIR/scalable/apps/$id.svg" "$ICON_DIR/256x256/apps/$id.png"
     if [[ -f "$CUSTOM_ICONS/$short.svg" ]]; then
         cp -f "$CUSTOM_ICONS/$short.svg" "$ICON_DIR/scalable/apps/$id.svg"
     elif [[ -f "$CUSTOM_ICONS/$short.png" ]]; then
         cp -f "$CUSTOM_ICONS/$short.png" "$ICON_DIR/256x256/apps/$id.png"
     else
-        cp -f "$SCRIPT_DIR/assets/icons/$id.svg" "$ICON_DIR/scalable/apps/$id.svg"
+        [[ -f "$SCRIPT_DIR/assets/icons/$id.svg" ]] && cp -f "$SCRIPT_DIR/assets/icons/$id.svg" "$ICON_DIR/scalable/apps/$id.svg"
     fi
-    sed "s|@BIN@|$HOME/.local/bin|" "$SCRIPT_DIR/assets/applications/$id.desktop" > "$APP_DIR/$id.desktop"
+    sed "s|@BIN@|$HOME/.local/bin|" "$desktop" > "$APP_DIR/$id.desktop"
 done
 # Retired launchers (MK Commands Hub is the Actions page of MK Control Center now).
 rm -f "$APP_DIR/io.github.mehulk.MkCommands.desktop" "$ICON_DIR/scalable/apps/io.github.mehulk.MkCommands.svg"

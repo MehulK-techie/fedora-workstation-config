@@ -7,6 +7,8 @@
 //   ... --method org.mk.ShellEngine.Island 'emblem-ok-symbolic' 'Done'
 //   ... --method org.mk.ShellEngine.WallpaperGrid                 # Super+W's grid
 //   ... --method org.mk.ShellEngine.Screenshot false             # true: the focused window -> s
+//   ... --method org.mk.ShellEngine.Status                       # JSON: modules started / failed,
+//                                                                 # the Dynamic Island (mk doctor reads it)
 //
 // Screenshot: GNOME only lets its own allow-listed apps use org.gnome.Shell.Screenshot, so Spidey's
 // "See Screen" asks here. The picture always goes to $XDG_RUNTIME_DIR/spidey/screen.png (yours
@@ -24,6 +26,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import { UNIFIED } from './conflicts.js';
 
 const PATH = '/org/mk/ShellEngine';
@@ -46,6 +49,9 @@ const XML = `<node>
       <arg type="s" direction="out" name="path"/>
     </method>
     <method name="WallpaperGrid"/>
+    <method name="Status">
+      <arg type="s" direction="out" name="json"/>
+    </method>
     <method name="Island">
       <arg type="s" direction="in" name="icon"/>
       <arg type="s" direction="in" name="text"/>
@@ -54,8 +60,9 @@ const XML = `<node>
 </node>`;
 
 export class Bridge {
-    constructor(getDeepFocus, getWallpaper = () => null) {
+    constructor(getDeepFocus, getWallpaper = () => null, getStatus = () => ({})) {
         this._getDeepFocus = getDeepFocus;
+        this._getStatus = getStatus;
         this._getWallpaper = getWallpaper;
         this._dbus = Gio.DBusExportedObject.wrapJSObject(XML, this);
         this._dbus.export(Gio.DBus.session, PATH);
@@ -113,6 +120,13 @@ export class Bridge {
         if (!engine)
             throw new Error('the wallpaper grid is not running');
         engine.openGrid();
+    }
+
+    Status() {
+        const {started = [], failed = []} = this._getStatus();
+        const island = Main.panel._mkIsland;
+        return JSON.stringify({started, failed, island: Boolean(island?.actor), islandOpen: Boolean(island?._open),
+            locked: Main.sessionMode.isLocked, shell: Config.PACKAGE_VERSION});
     }
 
     Island(icon, text) {

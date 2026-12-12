@@ -349,7 +349,7 @@ export class NotifyCenter {
 
     _openTimer() {
         launchCommand([GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-timer'])],
-            {desktopId: 'mk-timer.desktop', name: 'Timer'});
+            {desktopId: 'io.github.mehulk.MkTimer.desktop', name: 'Timer'});
     }
 
     // what the pill shows now: [label, fraction done (or -1), active]

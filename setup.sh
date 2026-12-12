@@ -6,11 +6,22 @@ set -euo pipefail
 
 usage() {
     cat << 'EOF'
-Usage: ./setup.sh [--no-face]     (asks for your password; sudo ./setup.sh works too)
+Usage: ./setup.sh [PARTS...] [--no-face]   (asks for your password; sudo ./setup.sh works too)
 
 Installs packages, repositories, codecs and Flatpaks, then applies the MK
 desktop settings (sync.sh) for the user who ran sudo. Safe to run more than
-once. A log of every run is kept in /var/log/mk-workstation-setup.log.
+once, and again after a Fedora upgrade. A log of every run is kept in
+/var/log/mk-workstation-setup.log.
+
+With no PARTS it does everything (--all). Name parts to do only those:
+  --core      DNF settings, RPM Fusion, the package list, codecs, hardware, memory tuning
+  --apps      Flatpaks, MK's system helpers, face unlock (Howdy)
+  --shell     the desktop: extensions, settings, shortcuts, MK's apps (runs sync.sh as you)
+  --legion    Lenovo Legion: brightness, power modes, battery conservation, NVIDIA
+              (part of --all, where it does something only on a Legion; named, it runs on
+              any Lenovo with the ideapad driver)
+  --dev       developer tools (apps/dev-packages.txt); not part of --all
+  --all       --core --apps --shell --legion
 
   --no-face   Skip Howdy face unlock (it is also skipped when no camera exists)
   -h, --help  Show this help
@@ -18,13 +29,25 @@ EOF
 }
 
 INSTALL_FACE=1
+FORCE_LEGION=0
+PARTS=()
 for arg in "$@"; do
     case "$arg" in
         --no-face) INSTALL_FACE=0 ;;
+        --all) PARTS+=(core apps shell legion) ;;
+        --core|--apps|--shell|--dev) PARTS+=("${arg#--}") ;;
+        --legion) PARTS+=(legion); FORCE_LEGION=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "[-] Unknown option: $arg" >&2; usage >&2; exit 2 ;;
     esac
 done
+(( ${#PARTS[@]} )) || PARTS=(core apps shell legion)
+# want PART: true when this run includes it
+want() {
+    local p
+    for p in "${PARTS[@]}"; do [[ "$p" == "$1" ]] && return 0; done
+    return 1
+}
 
 # ./setup.sh works too: it asks for your password and runs itself with sudo,
 # keeping you as the desktop user whose settings get applied.
@@ -78,6 +101,7 @@ ensure_pkgs() {
 
 echo "[+] Initializing System Provisioning..."
 
+if want core; then
 # 1. Deduplicate & optimize DNF
 DNF_CONF="/etc/dnf/dnf.conf"
 if [[ -f "$DNF_CONF" ]]; then
@@ -110,6 +134,9 @@ gpgkey=https://packages.microsoft.com/keys/microsoft.asc
 EOF
 fi
 
+fi  # (core)
+
+if want apps; then
 # 3. Howdy face unlock (optional; needs a camera)
 if (( !INSTALL_FACE )); then
     echo "==> Skipping Howdy face unlock (--no-face)."
@@ -126,6 +153,9 @@ else
     fi
 fi
 
+fi  # (apps)
+
+if want core; then
 # 4. Batch Package Installation from Declarative Manifest
 if [[ -f "$SCRIPT_DIR/apps/dnf-packages.txt" ]]; then
     echo "==> Installing packages from apps/dnf-packages.txt..."
@@ -139,6 +169,9 @@ if [[ -f "$SCRIPT_DIR/apps/dnf-packages.txt" ]]; then
     done
 fi
 
+fi  # (core)
+
+if want apps; then
 # mk lock: the polkit action that asks "is it you?" (fingerprint or your
 # password) before a locked app starts or a locked folder opens.
 install -m 644 "$SCRIPT_DIR/assets/polkit/io.github.mehulk.mk-lock.policy" /usr/share/polkit-1/actions/
@@ -176,6 +209,9 @@ if [[ -x /usr/local/libexec/mk-face ]]; then
     systemctl try-restart mk-face.service &> /dev/null || true
 fi
 
+fi  # (apps)
+
+if want core; then
 # Apps MK replaced: gThumb (Loupe, GNOME's image viewer, opens images now). And every camera app
 # but GNOME's own Camera (snapshot): Kamoso (with the KDE/Qt libraries it pulls in, removed along
 # with it), Cheese, Guvcview, DroidCam and Camera Controls duplicated it in the app grid.
@@ -221,6 +257,9 @@ if grep -qiw nvidia <<< "$GPU_INFO"; then
     fi
 fi
 
+fi  # (core)
+
+if want apps; then
 # 6. Flathub Core Runtime
 echo "==> Configuring Flathub..."
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -238,6 +277,9 @@ if flatpak info --system "$app" &> /dev/null; then
 fi
 flatpak update --system -y --noninteractive || WARNINGS+=("Flatpak update failed")
 
+fi  # (apps)
+
+if want core; then
 # 7. Hardware / SELinux Permissions
 # Howdy, where it's installed, checks faces inside GDM's worker: its camera rule (register-face.sh).
 if [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]] &&
@@ -410,6 +452,27 @@ if command -v fwupdmgr &>/dev/null; then
     fi
 fi
 
+fi  # (core)
+
+# 8b. Lenovo Legion: brightness, power modes, battery conservation, Fn Lock, NVIDIA
+# (scripts/setup-legion.sh; it checks the model itself and does nothing on other laptops)
+# 8c. Developer tools (--dev only): apps/dev-packages.txt
+if want dev && [[ -f "$SCRIPT_DIR/apps/dev-packages.txt" ]]; then
+    echo "==> Installing developer tools from apps/dev-packages.txt..."
+    mapfile -t DEV_PACKAGES < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/dev-packages.txt" || true)
+    if (( ${#DEV_PACKAGES[@]} )); then
+        dnf install -y --skip-unavailable "${DEV_PACKAGES[@]}" || WARNINGS+=("Some developer tools didn't install; see the log")
+    fi
+fi
+
+if want legion; then
+    echo "==> Lenovo Legion..."
+    LEGION_ARGS=()
+    (( FORCE_LEGION )) && LEGION_ARGS+=(--force)
+    "$SCRIPT_DIR/scripts/setup-legion.sh" "${LEGION_ARGS[@]}" || WARNINGS+=("Legion setup incomplete (sudo ./scripts/setup-legion.sh)")
+fi
+
+if want shell; then
 # 9. Desktop settings, applied as the desktop user (sync.sh is the single source)
 if [[ "$REAL_USER" == "root" ]]; then
     WARNINGS+=("Run via sudo from your desktop user to apply GNOME settings")
@@ -419,6 +482,8 @@ else
     echo "==> Applying desktop settings for $REAL_USER..."
     as_user "$SCRIPT_DIR/sync.sh" || WARNINGS+=("Desktop settings failed; run ./sync.sh from your GNOME terminal")
 fi
+
+fi  # (shell)
 
 if (( ${#WARNINGS[@]} )); then
     echo "⚠ Completed with warnings:"

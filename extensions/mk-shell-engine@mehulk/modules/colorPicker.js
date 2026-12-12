@@ -39,11 +39,21 @@ const Eyedropper = GObject.registerClass(class MkEyedropper extends PanelMenu.Bu
         // button has let it go (taking it mid-click left the two fighting over it)
         this.connect('button-press-event', () => Clutter.EVENT_STOP);
         this.connect('button-release-event', () => {
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                onClick();
-                return GLib.SOURCE_REMOVE;
-            });
+            if (!this._clickId) {
+                this._clickId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._clickId = 0;
+                    onClick();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
             return Clutter.EVENT_STOP;
+        });
+        // (a click still pending when the button goes, as the screen locks, is dropped: it would
+        // otherwise start the overlay on a module that has already stopped)
+        this.connect('destroy', () => {
+            if (this._clickId)
+                GLib.source_remove(this._clickId);
+            this._clickId = 0;
         });
     }
 });

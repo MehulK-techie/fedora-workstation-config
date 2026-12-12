@@ -28,6 +28,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { accentRGB } from './colour.js';
 import { openModal } from './modal.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
+import { addKey, removeKey } from './keys.js';
 
 const GAP = 8;               // between tiles, and to the screen's edge
 const FADE = 90;             // the card's fade in, ms
@@ -574,11 +575,11 @@ export class HalfSwap {
 export function bindSnapLayouts(extension, snap) {
     const settings = extension.getSettings();
     const modes = Shell.ActionMode.NORMAL;
-    Main.wm.addKeybinding('snap-layouts', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.toggle());
-    Main.wm.addKeybinding('coder-desktop', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.coderDesktop());
+    addKey('snap-layouts', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.toggle());
+    addKey('coder-desktop', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.coderDesktop());
 }
 
 export function unbindSnapLayouts() {
-    Main.wm.removeKeybinding('snap-layouts');
-    Main.wm.removeKeybinding('coder-desktop');
+    removeKey('snap-layouts');
+    removeKey('coder-desktop');
 }

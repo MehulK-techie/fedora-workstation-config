@@ -27,6 +27,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { evaluate, format } from './calc.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
+import { addKey, removeKey } from './keys.js';
 
 const CAL_GLASS = {sigma: 48, brightness: 0.58};
 
@@ -173,7 +174,7 @@ export class CalendarDeck {
         // Super+Alt+A: the calendar, ready to type a reminder
         this._settings = settings;
         if (settings) {
-            Main.wm.addKeybinding('calendar-quick-add', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            addKey('calendar-quick-add', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.quickAdd());
         }
     }
@@ -520,7 +521,7 @@ export class CalendarDeck {
             GLib.source_remove(this._peekId);
         this._peekId = 0;
         if (this._settings)
-            Main.wm.removeKeybinding('calendar-quick-add');
+            removeKey('calendar-quick-add');
         for (const {item, ids, s, sid} of this._hidden ?? []) {
             ids.forEach(id => item.disconnect(id));
             s.disconnect(sid);

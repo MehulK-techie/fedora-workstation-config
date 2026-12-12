@@ -225,12 +225,11 @@ if [[ -f "$SCRIPT_DIR/apps/flatpaks.txt" ]]; then
     done < "$SCRIPT_DIR/apps/flatpaks.txt"
 fi
 # Camera Controls came as a Flatpak (an earlier apps/flatpaks.txt): gone too, as a duplicate camera app
-for app in hu.irl.cameractrls; do
-    if flatpak info --system "$app" &> /dev/null; then
-        echo "==> Removing $app (duplicate camera app)..."
-        flatpak uninstall --system -y --noninteractive "$app" || WARNINGS+=("Could not remove Flatpak $app")
-    fi
-done
+app=hu.irl.cameractrls
+if flatpak info --system "$app" &> /dev/null; then
+    echo "==> Removing $app (duplicate camera app)..."
+    flatpak uninstall --system -y --noninteractive "$app" || WARNINGS+=("Could not remove Flatpak $app")
+fi
 flatpak update --system -y --noninteractive || WARNINGS+=("Flatpak update failed")
 
 # 7. Hardware / SELinux Permissions

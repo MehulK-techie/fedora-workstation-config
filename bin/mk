@@ -56,8 +56,10 @@ enroll_stages() {
     local dev stages
     dev=$(gdbus call --system --dest net.reactivated.Fprint --object-path /net/reactivated/Fprint/Manager \
         --method net.reactivated.Fprint.Manager.GetDefaultDevice 2> /dev/null | grep -o "/net/[^']*") || true
-    [[ -n "$dev" ]] && stages=$(gdbus introspect --system --dest net.reactivated.Fprint --object-path "$dev" \
-        --only-properties 2> /dev/null | grep -oP 'num-enroll-stages = \K[0-9]+') || true
+    if [[ -n "$dev" ]]; then
+        stages=$(gdbus introspect --system --dest net.reactivated.Fprint --object-path "$dev" \
+            --only-properties 2> /dev/null | grep -oP 'num-enroll-stages = \K[0-9]+') || true
+    fi
     echo "${stages:-10}"
 }
 

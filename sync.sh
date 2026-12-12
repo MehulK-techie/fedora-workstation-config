@@ -591,7 +591,8 @@ done
 # moment). Keep the ones with nothing to show or type on the lock screen loaded:
 # gestures (they only act on the normal desktop). Not the text grabber: it
 # would work on the lock screen.
-for uuid in touchpad-gesture-customization@coooolapps.com; do
+KEEP_LOADED_WHILE_LOCKED=(touchpad-gesture-customization@coooolapps.com)
+for uuid in "${KEEP_LOADED_WHILE_LOCKED[@]}"; do
     meta="$USER_EXT_DIR/$uuid/metadata.json"
     [[ -f "$meta" ]] || continue
     python3 - "$meta" << 'PY' && echo "    [+] $uuid stays loaded while locked (after logging in again)"
@@ -979,7 +980,9 @@ RemainAfterExit=yes
 [Install]
 WantedBy=default.target
 UNIT
-systemctl --user daemon-reload 2> /dev/null && systemctl --user enable mk-audio-init.service &> /dev/null || true
+if systemctl --user daemon-reload 2> /dev/null; then
+    systemctl --user enable mk-audio-init.service &> /dev/null || true
+fi
 
 # 8b. Audio: only repaired when a service is down (a sync never cuts what's playing)
 if ! "$SCRIPT_DIR/scripts/repair-audio.sh" --check >/dev/null 2>&1; then

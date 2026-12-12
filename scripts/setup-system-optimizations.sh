@@ -86,5 +86,5 @@ if [[ -f "$dst" && ! -L "$dst" && ! -e "$dst.bak" ]]; then
 fi
 rm -f "$dst"          # (never write through a link someone left there)
 install -D -o gdm -g gdm -m 600 "$tmp" "$dst"
-command -v restorecon > /dev/null && restorecon "$dst" || true
+if command -v restorecon > /dev/null; then restorecon "$dst" || true; fi
 echo "GDM now uses your display settings ($dst). They apply from the next login screen."

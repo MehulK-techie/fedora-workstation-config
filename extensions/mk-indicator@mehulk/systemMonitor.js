@@ -5,6 +5,8 @@
 //
 // config/monitor.conf, yours in ~/.config/mk-workstation/monitor.conf:
 //   PANEL=cpu,temp     what the top bar shows: cpu, mem, temp, net, power
+//   COMPACT=pulse      MK Pulse: a small pill, "12% · 46°C", tinted green, amber
+//                      or crimson (yes: just the dot, opening on hover; no: PANEL)
 //   INTERVAL=2         seconds between readings
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -16,7 +18,6 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { accentRGB } from './accent.js';
-import { InternetSection } from './network.js';
 
 const USER_CONF = GLib.build_filenamev([GLib.get_user_config_dir(), 'mk-workstation', 'monitor.conf']);
 const DEFAULT_CONF = GLib.build_filenamev([GLib.get_user_data_dir(), 'mk-workstation', 'config', 'monitor.conf']);
@@ -37,7 +38,7 @@ const readInt = path => {
 };
 
 function conf() {
-    const out = {PANEL: 'cpu,temp', INTERVAL: '2'};
+    const out = {PANEL: 'cpu,temp', INTERVAL: '2', COMPACT: 'pulse'};
     for (const path of [DEFAULT_CONF, USER_CONF]) {
         for (const line of (read(path) || '').split('\n')) {
             const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
@@ -151,6 +152,16 @@ class Sampler {
         if (this.cpuHistory.length > HISTORY)
             this.cpuHistory.shift();
         s.cores = (stat.match(/^cpu\d+/gm) || []).length;
+        // each core's own load, for the menu's bars
+        const cores = [...stat.matchAll(/^cpu(\d+)\s+(.*)$/gm)].map(m => {
+            const f = m[2].trim().split(/\s+/).map(Number);
+            return [f.reduce((a, b) => a + b, 0), f[3] + (f[4] || 0)];
+        });
+        s.coreLoad = cores.map(([t, i], k) => {
+            const before = this._coresLast?.[k];
+            return before && t > before[0] ? Math.max(0, Math.min(100, 100 * (1 - (i - before[1]) / (t - before[0])))) : 0;
+        });
+        this._coresLast = cores;
         const freqs = [];
         for (let i = 0; i < s.cores; i++) {
             const f = readInt(`/sys/devices/system/cpu/cpu${i}/cpufreq/scaling_cur_freq`);
@@ -235,7 +246,7 @@ class Sampler {
             seen.set(pid, ticks);
             const before = this._procLast.get(pid);
             if (before !== undefined && dTotal > 0)
-                out.push({name, cpu: 100 * (ticks - before) / dTotal * (this._cores || 1)});
+                out.push({name, pid: +pid, cpu: 100 * (ticks - before) / dTotal * (this._cores || 1)});
         }
         this._procLast = seen;
         this._procTotal = total;
@@ -272,10 +283,32 @@ function paintSpark(area, data, max) {
     cr.$dispose();
 }
 
+// Can the menu's stop button be offered for this process? Only your own
+// programs: never another user's or the kernel's (kswapd0 and friends have
+// no program file), and never what the desktop itself runs on (stopping
+// gnome-shell would end the session).
+const ESSENTIAL = /^(gnome-shell|gnome-session.*|gdm.*|Xwayland|mutter.*|pipewire.*|wireplumber|systemd.*|dbus.*|at-spi.*|gsd-.*|xdg-.*|ibus.*|polkit.*|gvfs.*|evolution-.*|tracker.*|localsearch.*)$/;
+const myUid = (read('/proc/self/status') || '').match(/^Uid:\s+(\d+)/m)?.[1];
+
+function stoppable(pid, name) {
+    if (!pid || ESSENTIAL.test(name))
+        return false;
+    const uid = (read(`/proc/${pid}/status`) || '').match(/^Uid:\s+(\d+)/m)?.[1];
+    if (!uid || uid !== myUid)
+        return false;
+    try {
+        return GLib.file_test(`/proc/${pid}/exe`, GLib.FileTest.EXISTS) &&
+            Gio.File.new_for_path(`/proc/${pid}/exe`).query_info('standard::symlink-target',
+                Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null).get_symlink_target() !== null;
+    } catch {
+        return false;                // a kernel thread, or not ours to look at
+    }
+}
+
 class Row {
     constructor(menu, label, meter = false, spark = null) {
         this.item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'mk-monitor-row'});
-        const box = new St.BoxLayout({vertical: true, x_expand: true});
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
         const line = new St.BoxLayout({x_expand: true, style: 'spacing: 14px;'});
         this.label = new St.Label({text: label, style_class: 'mk-monitor-name', x_expand: true});
         this.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
@@ -332,6 +365,49 @@ class Row {
     }
 }
 
+const PILL_W = 118;        // the pill's width while it shows figures (fits 100% · 99°C whole)
+const READOUT_W = 80;      // (the readout's share before the theme is known)
+
+// One small glass tile of the card: a name, a figure, a thin bar.
+class Tile {
+    constructor(name, icon) {
+        this.box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-stats-tile', x_expand: true});
+        const head = new St.BoxLayout({style_class: 'mk-stats-head'});
+        head.add_child(new St.Icon({icon_name: icon, icon_size: 12, style_class: 'mk-stats-icon', y_align: Clutter.ActorAlign.CENTER}));
+        head.add_child(new St.Label({text: name, style_class: 'mk-stats-name', y_align: Clutter.ActorAlign.CENTER}));
+        this.box.add_child(head);
+        this.value = new St.Label({text: '…', style_class: 'mk-stats-value'});
+        this.box.add_child(this.value);
+        this.track = new St.Widget({style_class: 'mk-stats-track', x_expand: true});
+        this.fill = new St.Widget({style_class: 'mk-stats-fill'});
+        this.track.add_child(this.fill);
+        this.box.add_child(this.track);
+    }
+
+    set(text, fraction) {
+        this.value.text = text;
+        const f = Math.max(0, Math.min(1, fraction || 0));
+        const [r, g, b] = f > 0.85 ? [239, 68, 68] : f > 0.6 ? [245, 158, 11] : accentRGB();
+        this.fill.style = `background-color: rgb(${r}, ${g}, ${b});`;
+        this.fill.set_size(Math.max(2, Math.round((this.track.width || 112) * f)), 4);
+    }
+}
+
+// Is a wireless interface up (for the network pill's icon and name)?
+function wirelessUp() {
+    try {
+        const dir = Gio.File.new_for_path('/sys/class/net').enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        let info;
+        while ((info = dir.next_file(null))) {
+            const n = info.get_name();
+            if (GLib.file_test(`/sys/class/net/${n}/wireless`, GLib.FileTest.EXISTS) &&
+                (read(`/sys/class/net/${n}/operstate`) || '').trim() === 'up')
+                return true;
+        }
+    } catch {}
+    return false;
+}
+
 export class SystemMonitor {
     enable() {
         this._conf = conf();
@@ -342,34 +418,52 @@ export class SystemMonitor {
         this._spark = new St.DrawingArea({width: 30, height: 14, y_align: Clutter.ActorAlign.CENTER});
         this._spark.connect('repaint', area => this._paintSpark(area));
         this._text = new St.Label({style_class: 'mk-monitor-text', y_align: Clutter.ActorAlign.CENTER});
+        // compact: one health dot, quiet until you point at it; then the
+        // readout opens out beside it
+        this._dots = new St.BoxLayout({style_class: 'mk-monitor-dots', y_align: Clutter.ActorAlign.CENTER});
+        this._loadDot = new St.Widget({style_class: 'mk-monitor-dot', y_align: Clutter.ActorAlign.CENTER});
+        this._dots.add_child(this._loadDot);
+        this._readout = new St.Label({style_class: 'mk-monitor-readout', y_align: Clutter.ActorAlign.CENTER,
+            width: 0, opacity: 0, clip_to_allocation: true});
+        this._readout.clutter_text.ellipsize = 0;            // Pango.EllipsizeMode.NONE: never "72% · 55…"
+        this._dots.add_child(this._readout);
+        box.add_child(this._dots);
         box.add_child(this._spark);
         box.add_child(this._text);
         this._button.add_child(box);
+        this._button.track_hover = true;
+        this._button.connect('notify::hover', () => this._syncCompact());
 
         const menu = this._button.menu;
         menu.box.add_style_class_name('mk-monitor-menu');
-        this._rows = {
-            cpu: new Row(menu, 'Processor', true, 100),
-            mem: new Row(menu, 'Memory', true, 100),
-            swap: new Row(menu, 'Swap', true),
-            gpu: new Row(menu, 'Graphics', true),
-            disk: new Row(menu, 'Disk ( / )', true),
-            io: new Row(menu, 'Disk activity', false, 'auto'),
+        // the compact card: four tiles (processor, graphics, memory, disk), the network,
+        // then power modes and two buttons; 290 px wide, nothing scrolls
+        const card = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'mk-stats-card-item'});
+        const grid = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-stats-card', x_expand: true});
+        const pair = (...tiles) => {
+            const row = new St.BoxLayout({style_class: 'mk-stats-row', x_expand: true});
+            tiles.forEach(t => row.add_child(t.box));
+            grid.add_child(row);
         };
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._rows.temp = new Row(menu, 'Temperatures');
-        this._rows.power = new Row(menu, 'Battery');
-        this._internet = new InternetSection(menu);
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Busiest right now'));
-        this._procRows = [0, 1, 2].map(() => new Row(menu, ''));
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._tiles = {cpu: new Tile('CPU', 'cpu-symbolic'), gpu: new Tile('GPU', 'video-display-symbolic'),
+            mem: new Tile('RAM', 'drive-harddisk-solidstate-symbolic'), disk: new Tile('Disk', 'drive-harddisk-symbolic')};
+        pair(this._tiles.cpu, this._tiles.gpu);
+        pair(this._tiles.mem, this._tiles.disk);
+        this._net = new St.BoxLayout({style_class: 'mk-stats-net', x_expand: true});
+        this._netIcon = new St.Icon({icon_name: 'network-wireless-symbolic', icon_size: 14, y_align: Clutter.ActorAlign.CENTER});
+        this._netLabel = new St.Label({style_class: 'mk-stats-net-label', y_align: Clutter.ActorAlign.CENTER, x_expand: true});
+        this._net.add_child(this._netIcon);
+        this._net.add_child(this._netLabel);
+        grid.add_child(this._net);
+        card.add_child(grid);
+        menu.addMenuItem(card);
         // Free cached memory: no password (mk-drop-caches' polkit action);
         // the item shows how much came back for a few seconds. Power modes
         // live in GNOME's Quick Settings; the speed test is its own app.
         // One fixed footer row, two buttons side by side: always in view.
         const footer = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false,
             style_class: 'mk-monitor-footer'});
-        const freeLabel = new St.Label({text: 'Free cached memory'});
+        const freeLabel = new St.Label({text: 'Free RAM'});
         const free = new St.Button({child: freeLabel, style_class: 'mk-monitor-action', can_focus: true,
             x_expand: true});
         free.connect('clicked', () => this._freeMemory());
@@ -447,58 +541,99 @@ export class SystemMonitor {
                 parts.push(`${s.power.toFixed(1)} W`);
         }
         this._text.text = parts.join('  ');
-        this._spark.visible = this._conf.PANEL.includes('cpu');
+        // health: green under 40 % CPU and 55 °C, amber to 75, crimson above (the worse of the two)
+        const level = v => v > 75 ? 2 : v >= 40 ? 1 : 0;
+        const heat = t => t > 75 ? 2 : t >= 55 ? 1 : 0;
+        const worst = Math.max(level(s.cpu), s.cpuTemp ? heat(s.cpuTemp) : 0);
+        const colour = ['#10b981', '#f59e0b', '#ef4444'][worst];
+        this._loadDot.style = `background-color: ${colour}; box-shadow: 0 0 6px 1px ${colour}88;`;
+        this._readout.text = [`${Math.round(s.cpu)}%`, s.cpuTemp ? `${Math.round(s.cpuTemp)}°C` : null]
+            .filter(Boolean).join(' · ');
+        // MK Pulse: the pill takes the health colour, faintly
+        this._dots.style = this._conf.COMPACT === 'pulse' ? `background-color: ${colour}2e; border: 1px solid ${colour}66;` : '';
+        this._syncCompact();
         this._spark.queue_repaint();
-        this._internet?.feed(s.down, s.up);
-        this._rows.cpu.push(s.cpu);
-        this._rows.mem.push(s.memTotal ? 100 * s.memUsed / s.memTotal : 0);
-        this._rows.io.push(s.diskRead + s.diskWrite);
         if (open)
             this._fillMenu(s);
     }
 
+    // the readout's share of the 96 px pill: what's left after the dot, the gap and the padding
+    _readoutWidth() {
+        try {
+            const node = this._dots.get_theme_node();
+            const chrome = node.get_horizontal_padding() + node.get_border_width(St.Side.LEFT) +
+                node.get_border_width(St.Side.RIGHT) + node.get_length('spacing') +
+                this._loadDot.get_preferred_width(-1)[1];
+            // never cut short: a wider reading than the slot widens it (it doesn't ellipsize)
+            const natural = Math.ceil(this._readout.clutter_text.get_preferred_width(-1)[1]);
+            return Math.max(Math.round(PILL_W - chrome), natural);
+        } catch {
+            return READOUT_W;               // (not styled yet)
+        }
+    }
+
+    _syncCompact() {
+        const compact = this._conf.COMPACT !== 'no';
+        this._dots.visible = compact;
+        this._text.visible = !compact;
+        this._spark.visible = !compact && this._conf.PANEL.includes('cpu');
+        if (!compact)
+            return;
+        const open = this._conf.COMPACT === 'pulse' || this._button.hover || this._button.menu.isOpen;
+        this._dots.style_class = this._conf.COMPACT === 'pulse' ? 'mk-monitor-dots mk-pulse' : 'mk-monitor-dots';
+        // (measured from the text itself: once a width is set, the label reports that width as its own)
+        // a fixed width (the whole pill 118 px), the figures centred in tabular digits: 6 % or
+        // 100 %, nothing beside it moves, nothing is cut short
+        const natural = this._readoutWidth();
+        if (open === this._readoutOpen) {
+            if (open && !this._readout.get_transition('width'))
+                this._readout.width = natural;    // the numbers changed width
+            return;
+        }
+        this._readoutOpen = open;
+        this._readout.remove_all_transitions();
+        // the pill opens out to the readout and folds back to the dot (140 ms, ease-out cubic)
+        this._readout.ease({width: open ? natural : 0, opacity: open ? 255 : 0, duration: 140,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+    }
+
     _fillMenu(s) {
-        const r = this._rows;
-        r.cpu.set(`${Math.round(s.cpu)}%`, s.cpu / 100,
-            `Processor · ${s.cores} threads${s.freq ? ` · ${s.freq.toFixed(1)} GHz` : ''}`);
-        r.mem.set(`${fmtBytes(s.memUsed)} of ${fmtBytes(s.memTotal)}`, s.memTotal ? s.memUsed / s.memTotal : 0);
-        r.swap.hide(!s.swapTotal);
-        if (s.swapTotal)
-            r.swap.set(`${fmtBytes(s.swapUsed)} of ${fmtBytes(s.swapTotal)}`, s.swapUsed / s.swapTotal);
-        r.gpu.hide(s.gpu === null);
-        if (s.gpu !== null)
-            r.gpu.set(`${s.gpu}%`, s.gpu / 100);
+        const t = this._tiles;
+        const deg = v => (v ? ` · ${Math.round(v)}°C` : '');
+        t.cpu.set(`${Math.round(s.cpu)}%${deg(s.cpuTemp)}`, s.cpu / 100);
+        t.gpu.box.visible = s.gpu !== null || Boolean(s.gpuTemp);
+        t.gpu.set(`${s.gpu ?? 0}%${deg(s.gpuTemp)}`, (s.gpu ?? 0) / 100);
+        t.mem.set(`${(s.memUsed / 2 ** 30).toFixed(1)} / ${(s.memTotal / 2 ** 30).toFixed(1)} GB`,
+            s.memTotal ? s.memUsed / s.memTotal : 0);
         if (this._diskTick-- <= 0) {  // the disk barely changes: every 30 readings
             this._diskTick = 30;
             try {
                 const info = Gio.File.new_for_path('/').query_filesystem_info('filesystem::size,filesystem::free', null);
                 const size = info.get_attribute_uint64('filesystem::size'), free = info.get_attribute_uint64('filesystem::free');
-                r.disk.set(`${fmtBytes(size - free)} of ${fmtBytes(size)}`, size ? (size - free) / size : 0);
+                t.disk.set(`${fmtBytes(free)} free`, size ? (size - free) / size : 0);
             } catch (e) {
-                r.disk.hide(true);
+                t.disk.set('—', 0);
             }
         }
-        r.io.set(`R ${fmtRate(s.diskRead)} · W ${fmtRate(s.diskWrite)}`);
-        const temps = [['CPU', s.cpuTemp], ['GPU', s.gpuTemp], ['SSD', s.ssdTemp]].filter(t => t[1]);
-        r.temp.hide(!temps.length);
-        r.temp.set(temps.map(([n, t]) => `${n} ${Math.round(t)} °C`).join('   '));
-        r.power.hide(s.battery === undefined);
-        if (s.battery !== undefined) {
-            const draw = s.power ? ` · ${s.power.toFixed(1)} W` : '';
-            const left = s.timeLeft ? ` · ${fmtTime(s.timeLeft)} ${s.batteryStatus === 'Charging' ? 'to full' : 'left'}` : '';
-            r.power.set(`${s.battery}%${draw}${left}`, null, `Battery · ${s.batteryStatus.toLowerCase() || 'unknown'}`);
+        const wifi = wirelessUp();
+        this._netIcon.icon_name = wifi ? 'network-wireless-symbolic' : 'network-wired-symbolic';
+        this._netLabel.text = `${wifi ? 'Wi-Fi' : 'Network'}   ↓ ${fmtRate(s.down)}   ↑ ${fmtRate(s.up)}`;
+    }
+
+    _stop(pid, name) {
+        if (!stoppable(pid, name))
+            return;
+        try {
+            Gio.Subprocess.new(['kill', '-TERM', `${pid}`], Gio.SubprocessFlags.STDERR_SILENCE).wait_async(null, null);
+            Main.notify('System monitor', `Asked ${name} to quit`);
+        } catch (e) {
+            console.warn(`mk-indicator: stop ${pid}: ${e.message}`);
         }
-        const top = s.top || [];
-        this._procRows.forEach((row, i) => {
-            row.hide(!top[i]);
-            if (top[i])
-                row.set(`${top[i].cpu.toFixed(0)}%`, null, top[i].name);
-        });
     }
 
     _freeMemory() {
         const label = this._freeItem.label;
-        label.text = 'Freeing cached memory…';
+        label.text = 'Freeing…';
         try {
             const proc = Gio.Subprocess.new([`${GLib.get_home_dir()}/.local/bin/mk`, 'optimize', 'ram'],
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
@@ -515,12 +650,12 @@ export class SystemMonitor {
                     GLib.source_remove(this._freeReset);
                 this._freeReset = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 4, () => {
                     this._freeReset = 0;
-                    label.text = 'Free cached memory';
+                    label.text = 'Free RAM';
                     return GLib.SOURCE_REMOVE;
                 });
             });
         } catch (e) {
-            label.text = 'Free cached memory';
+            label.text = 'Free RAM';
             console.warn(`mk-indicator: mk optimize ram: ${e.message}`);
         }
     }
@@ -542,8 +677,6 @@ export class SystemMonitor {
         this._monitor = null;
         if (this._openId)
             this._button?.menu.disconnect(this._openId);
-        this._internet?.destroy();
-        this._internet = null;
         this._button?.destroy();
         this._button = null;
         this._sampler = null;

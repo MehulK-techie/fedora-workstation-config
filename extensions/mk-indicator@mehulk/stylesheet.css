@@ -190,7 +190,7 @@
 /* System monitor (systemMonitor.js): quiet in the top bar, clear in its menu. */
 .mk-monitor-panel { spacing: 6px; }
 .mk-monitor-text { font-feature-settings: "tnum"; font-size: 0.92em; font-weight: 600; color: rgba(255, 255, 255, 0.82); }
-.mk-monitor-menu { min-width: 380px; max-width: 380px; }
+.mk-monitor-menu { min-width: 290px; max-width: 290px; }
 .mk-monitor-row { padding: 3px 12px; margin: 0 8px 2px; border-radius: 8px; background-color: rgba(255, 255, 255, 0.035); }
 .mk-monitor-menu .popup-separator-menu-item { padding: 2px 12px; }
 .mk-monitor-footer { padding: 4px 8px 2px; }
@@ -238,7 +238,8 @@
 .mk-clip-search { border-radius: 12px; padding: 8px 12px; }
 .mk-clip-clear { padding: 7px 14px; border-radius: 12px; color: white; font-weight: 600; background-color: rgba(255, 255, 255, 0.10); }
 .mk-clip-clear:hover, .mk-clip-clear:focus { background-color: rgba(255, 92, 110, 0.35); }
-.mk-clip-scroll { min-width: 520px; max-width: 860px; max-height: 560px; min-height: 420px; }
+.mk-clip-scroll { min-width: 600px; max-width: 860px; max-height: 560px; min-height: 420px; }
+.mk-clip-swatch { width: 18px; height: 18px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.35); }
 .mk-clip-list { spacing: 8px; padding-right: 6px; }
 .mk-clip-card { spacing: 4px; padding: 4px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.06); }
 .mk-clip-card.pinned { background-color: rgba(255, 196, 64, 0.12); }
@@ -250,7 +251,13 @@
 .mk-clip-tools { spacing: 2px; }
 .mk-clip-tool { padding: 5px; border-radius: 8px; }
 .mk-clip-tool:hover, .mk-clip-tool:focus { background-color: rgba(255, 255, 255, 0.14); }
-.mk-clip-edit { min-height: 80px; border-radius: 10px; padding: 8px; }
+.mk-clip-edit { min-height: 140px; border-radius: 10px; padding: 10px 12px; background-color: rgba(14, 16, 22, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.10); color: #eef2f7; }
+/* edit mode: the list steps aside; the text in its own bounded viewport, the actions below it */
+.mk-clip-editor { spacing: 8px; }
+.mk-clip-edit-scroll { min-height: 180px; max-height: 260px; border-radius: 10px; background-color: rgba(14, 16, 22, 0.96); }
+.mk-clip-edit-bar { spacing: 8px; padding-top: 2px; }
+.mk-clip-edit-count { font-size: 9pt; color: rgba(255, 255, 255, 0.5); }
 .mk-clip-tabs { spacing: 4px; }
 .mk-clip-tab { padding: 5px 12px; border-radius: 99px; font-size: 0.9em; font-weight: 600; }
 .mk-clip-tab:checked, .mk-clip-tab:hover { background-color: rgba(255, 255, 255, 0.14); }
@@ -262,16 +269,14 @@
 .mk-clip-seg { padding: 4px 14px; border-radius: 99px; font-size: 0.85em; font-weight: 600; color: rgba(255, 255, 255, 0.7); }
 .mk-clip-seg:checked { color: white; background-color: rgba(255, 255, 255, 0.16); }
 .mk-clip-card.folded { padding: 2px 4px; }
-.mk-clip-card.folded .mk-clip-main { padding: 4px 10px; }
-.mk-clip-swatch { width: 44px; height: 24px; border-radius: 5px; background-size: cover; background-position: center;
+.mk-clip-card.folded .mk-clip-main { padding: 2px 10px; min-height: 40px; }
+.mk-clip-swatch { width: 64px; height: 36px; border-radius: 5px; background-size: cover; background-position: center;
     background-color: rgba(255, 255, 255, 0.08); }
 
 /* Task badge (taskBadge.js) */
-.mk-task-badge { font-size: 0.85em; font-weight: 700; padding: 1px 10px; margin: 5px 4px; border-radius: 99px;
+#panel .panel-button.mk-task-badge { -natural-hpadding: 0; -minimum-hpadding: 0; font-size: 0.85em; font-weight: 700; padding: 0 10px; margin: 4px 3px; border-radius: 99px; border-width: 0; box-shadow: none;
   color: #ffffff; background-color: rgba(255, 255, 255, 0.14); }
-.mk-task-badge:hover { background-color: rgba(255, 255, 255, 0.24); }
-.mk-task-badge-box { spacing: 6px; }
-.mk-task-badge-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #22d3ee; }
+#panel .panel-button.mk-task-badge:hover, #panel .panel-button.mk-task-badge:active, #panel .panel-button.mk-task-badge:checked { background-color: rgba(255, 255, 255, 0.24); }
 
 /* Track change pill (mediaTile.js) */
 .mk-track-pill { background-color: rgba(18, 20, 28, 0.88); border-radius: 99px; padding: 6px 16px 6px 6px;
@@ -279,3 +284,52 @@
 .mk-track-pill-art { border-radius: 99px; background-color: rgba(255, 255, 255, 0.12); }
 .mk-track-pill-title { font-size: 0.92em; font-weight: 700; color: #ffffff; }
 .mk-track-pill-artist { font-size: 0.82em; color: rgba(255, 255, 255, 0.65); }
+
+.mk-monitor-dots { spacing: 6px; padding: 0 12px; }
+.mk-monitor-dot { width: 8px; height: 8px; border-radius: 4px; }
+.mk-monitor-readout { font-size: 0.86em; font-weight: 700; font-feature-settings: "tnum"; text-align: center; color: rgba(255, 255, 255, 0.9); }
+.mk-pulse { border-radius: 9px; padding: 1px 8px; }
+.mk-monitor-stop { border-radius: 8px; padding: 3px; margin-left: 6px; color: rgba(255, 255, 255, 0.7); }
+.mk-monitor-stop:hover { background-color: rgba(239, 68, 68, 0.35); color: #ffffff; }
+.mk-monitor-modes { spacing: 6px; }
+.mk-monitor-mode { border-radius: 10px; padding: 6px 8px; background-color: rgba(255, 255, 255, 0.07); font-size: 0.88em; }
+.mk-monitor-mode:hover { background-color: rgba(255, 255, 255, 0.13); }
+.mk-monitor-mode:checked { background-color: rgba(99, 102, 241, 0.45); color: #ffffff; }
+.mk-agenda { min-width: 300px; }
+.mk-agenda-pill { font-size: 0.82em; font-weight: 700; padding: 1px 8px; border-radius: 8px; margin-left: 12px;
+  background-color: rgba(255, 255, 255, 0.10); }
+.mk-agenda-late { background-color: rgba(239, 68, 68, 0.30); color: #ffd4d4; }
+.mk-agenda-detail { font-size: 0.85em; color: rgba(255, 255, 255, 0.65); }
+.mk-agenda-check { width: 18px; height: 18px; border-radius: 99px; margin-right: 10px; color: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.45); }
+.mk-agenda-check:hover { border-color: #10b981; color: rgba(16, 185, 129, 0.8); }
+.mk-agenda-check.mk-agenda-checked { background-color: #10b981; border-color: #10b981; color: #ffffff; }
+#panel .panel-button.mk-task-badge.mk-task-done { background-color: rgba(16, 185, 129, 0.28); color: #d1fae5; }
+
+/* The stats card (systemMonitor.js): four tiles, the network, power modes */
+.mk-stats-card-item { padding: 4px 8px; }
+.mk-stats-card-item:hover { background-color: transparent; }
+.mk-stats-card { spacing: 6px; }
+.mk-stats-row { spacing: 6px; }
+.mk-stats-tile { padding: 8px 10px 9px; border-radius: 12px; spacing: 3px;
+  background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-stats-head { spacing: 5px; }
+.mk-stats-icon { color: rgba(255, 255, 255, 0.55); }
+.mk-stats-name { font-size: 0.78em; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
+.mk-stats-value { font-size: 0.92em; font-weight: 700; font-feature-settings: "tnum"; color: #ffffff; }
+.mk-stats-track { height: 4px; margin-top: 2px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.10); }
+.mk-stats-fill { height: 4px; border-radius: 2px; }
+.mk-stats-net { spacing: 8px; padding: 6px 12px; border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-stats-net-label { font-size: 0.86em; font-weight: 600; font-feature-settings: "tnum"; }
+
+/* the entry on the clipboard now: a glowing accent edge and a badge (entries never reorder) */
+.mk-clip-card.mk-clip-selected { background-color: st-transparentize(-st-accent-color, 0.86);
+  border: 1px solid st-transparentize(-st-accent-color, 0.55); border-left: 3px solid -st-accent-color;
+  box-shadow: 0 0 10px st-transparentize(-st-accent-color, 0.65); }
+.mk-clip-selected-column { spacing: 4px; }
+.mk-clip-card { border: 1px solid rgba(255, 255, 255, 0.06); border-top-color: rgba(255, 255, 255, 0.16); transition-duration: 140ms; }
+.mk-clip-card:hover { background-color: rgba(255, 255, 255, 0.09); }
+.mk-clip-main { padding-right: 8px; }
+.mk-clip-selected-badge { font-size: 0.72em; font-weight: 800; color: white; padding: 2px 8px; margin: 4px;
+  border-radius: 999px; background-color: -st-accent-color; }

@@ -1,0 +1,397 @@
+/* Snap layouts, Super+Z (modules/tiling.js) */
+.mk-snap-panel { border-radius: 22px; padding: 16px 18px; spacing: 12px; background-color: rgba(15, 16, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-top-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
+.mk-snap-heading { color: #f2f6ff; font-weight: 700; font-size: 1.05em; }
+.mk-snap-card { border-radius: 14px; padding: 10px; background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent; transition-duration: 90ms; }
+.mk-snap-card:hover, .mk-snap-card:checked { background-color: rgba(255, 255, 255, 0.10); border-color: rgba(255, 255, 255, 0.22); }
+.mk-snap-key { color: #f2f6ff; font-size: 0.75em; font-weight: 800; padding: 1px 7px; border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.16); }
+.mk-snap-name { color: rgba(242, 246, 255, 0.9); font-size: 0.85em; font-weight: 600; }
+.mk-snap-hint { color: rgba(242, 246, 255, 0.55); font-size: 0.78em; }
+/* Snap Assist: the picker over an empty part */
+.mk-assist-zone { border-radius: 18px; border: 2px solid; background-color: rgba(16, 18, 24, 0.5);
+  padding: 22px; spacing: 14px; }
+.mk-assist-heading { color: #f2f6ff; font-weight: 700; font-size: 1.05em; }
+.mk-assist-grid { spacing: 14px; }
+.mk-assist-row { spacing: 14px; }
+.mk-assist-card { border-radius: 14px; padding: 10px; background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-assist-card:hover, .mk-assist-card:focus { background-color: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.28); }
+.mk-assist-thumb { border-radius: 8px; background-color: rgba(0, 0, 0, 0.25); }
+.mk-assist-title { color: rgba(242, 246, 255, 0.92); font-size: 0.88em; font-weight: 600; }
+.mk-assist-hint { color: rgba(242, 246, 255, 0.55); font-size: 0.8em; }
+
+/* The MK dock (modules/dock.js): a frosted shelf, lit along its top edge like glass,
+   with dots under running apps */
+.mk-dock { background-color: rgba(18, 20, 30, 0.46); border: 1px solid rgba(255, 255, 255, 0.20);
+  border-top-color: rgba(255, 255, 255, 0.42); border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-radius: 22px; padding: 6px 10px; spacing: 2px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); }
+/* dock-style: the default above is obsidian-glass; the others (all keep the 22 px corners
+   the blur behind is cut to) */
+.mk-dock.mk-dock-cupertino-frost { background-color: rgba(255, 255, 255, 0.22); border: 1px solid rgba(255, 255, 255, 0.42);
+  border-top-color: rgba(255, 255, 255, 0.65); border-bottom-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.35); }
+.mk-dock-cupertino-frost .mk-dock-separator { background-color: rgba(20, 22, 30, 0.25); }
+.mk-dock-cupertino-frost .mk-dock-grid { color: rgba(20, 22, 30, 0.8); }
+.mk-dock.mk-dock-spider-glow { background-color: rgba(10, 10, 14, 0.80); border: 1px solid rgba(200, 16, 46, 0.85);
+  box-shadow: 0 0 20px 1px rgba(200, 16, 46, 0.5); }
+.mk-dock-spider-glow .mk-dock-separator { background-color: rgba(200, 16, 46, 0.6); }
+.mk-dock.mk-dock-minimal-flat { background-color: rgb(24, 25, 30); border: none; box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.5); }
+.mk-dock-item { padding: 3px 5px 1px; border-radius: 14px; }
+.mk-dock-item:focus { background-color: rgba(255, 255, 255, 0.10); }
+/* dock-icon-glass: each icon on a small pane of frosted glass (St draws one shadow per box:
+   the top edge is brighter instead of an inset highlight), and the running dots glow */
+.mk-dock-glass-icons .mk-dock-item { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.30); border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  margin: 0 2px; }
+.mk-dock-glass-icons .mk-dock-bar { box-shadow: 0 0 6px 1px st-transparentize(-st-accent-color, 0.35); }
+.mk-dock-bars { height: 4px; margin-top: 3px; spacing: 3px; }
+.mk-dock-bar { width: 5px; height: 5px; border-radius: 99px; }
+.mk-dock-bar.mk-dock-bar-wide-pill { width: 14px; height: 4px; border-radius: 2px; }
+.mk-dock-bar.mk-dock-bar-underline { width: 20px; height: 2px; border-radius: 1px; }
+/* the new looks (the tint and corners come from dock-opacity and dock-corner-radius) */
+.mk-dock.mk-dock-crystal-clear { border: 1px solid rgba(255, 255, 255, 0.34); border-top-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.30); }
+.mk-dock.mk-dock-tahoe-pill { padding: 6px 16px; border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.45); box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5); }
+.mk-dock.mk-dock-cyber-neon { border: 1px solid rgba(34, 211, 238, 0.85); box-shadow: 0 0 18px 1px rgba(217, 70, 239, 0.45); }
+.mk-dock.mk-dock-cyber-neon .mk-dock-separator { background-color: rgba(217, 70, 239, 0.7); }
+.mk-dock.mk-dock-floating-icons { background-color: transparent; border: none; box-shadow: none; }
+.mk-dock-separator { width: 1px; height: 32px; margin: 0 8px; border-radius: 1px; background-color: rgba(255, 255, 255, 0.20); }
+.mk-dock-grid { color: rgba(242, 246, 255, 0.88); }
+.mk-dock-tooltip { color: #f5f7fb; font-size: 0.86em; font-weight: 600; padding: 5px 12px; border-radius: 10px;
+  background-color: rgba(28, 30, 38, 0.92); border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+
+/* The Super+Tab app switcher (modules/appSwitcher.js) */
+.mk-appsw-panel { border-radius: 18px; background-color: rgba(16, 18, 24, 0.78); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top-color: rgba(255, 255, 255, 0.22); box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
+.mk-appsw-card { padding: 16px 10px 12px; spacing: 8px; border-radius: 14px; }
+.mk-appsw-title { color: #f2f6ff; font-weight: 700; font-size: 13pt; }
+.mk-appsw-tag { color: rgba(242, 246, 255, 0.7); font-size: 0.75em; font-weight: 700; padding: 1px 8px;
+  border-radius: 8px; background-color: rgba(255, 255, 255, 0.09); }
+
+/* The top bar (modules/panel.js): three floating glass islands, or one seamless glass bar */
+/* the bar itself paints nothing: each island is its own pane of glass */
+/* (only while Blur my Shell is off: with it on, its dynamic blur paints the bar's background) */
+#panel.mk-islands.mk-clear { background-color: transparent !important; box-shadow: none !important; border: none !important; }
+#panel.mk-edge { box-shadow: none !important; }
+/* the three capsules: 28 px tall (2 px off the 32 px bar), 12 px in at the sides, a 1 px
+   hairline edge and deep frosted glass */
+#panel.mk-islands #panelLeft, #panel.mk-islands #panelCenter, #panel.mk-islands #panelRight {
+  background-color: rgba(15, 18, 26, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px; margin: 2px 8px; padding: 0 12px; }
+/* (no drop shadow on the islands: it makes GNOME paint them larger than they are, and the glass's
+   rounded corners would no longer line up with the borders) */
+#panel.mk-edge { background-color: rgba(14, 16, 22, 0.74); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }
+#panel.mk-islands .panel-button { border-radius: 10px; transition-duration: 180ms; }
+#panel.mk-islands .panel-button:hover { background-color: rgba(255, 255, 255, 0.10); }
+#panel.mk-islands .panel-button:active, #panel.mk-islands .panel-button:checked { background-color: st-transparentize(-st-accent-color, 0.7); }
+.mk-active-app-box { spacing: 8px; }
+.mk-active-app-name { font-weight: 700; max-width: 240px; }   /* its natural width, "…" past 240 px */
+#panel .panel-button.mk-active-app { padding: 3px 10px 3px 6px; -natural-hpadding: 0; -minimum-hpadding: 0; }
+.mk-clock { font-weight: 600; font-feature-settings: "tnum"; }
+
+/* Quick Settings (modules/controlCenter.js): quiet frosted glass. Every colour stays inside its
+   tile: no outer glow (it spilled past the tiles), the arrow is part of the same tile. On: a soft
+   accent tint, a hairline accent border, the icon lit and a thin accent line along the bottom. */
+.quick-settings.mk-bento { border-radius: 24px; padding: 16px; background-color: rgba(14, 16, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+.mk-bento .quick-settings-grid { spacing-rows: 10px; spacing-columns: 10px; }
+.mk-bento .quick-toggle, .mk-bento .quick-toggle-has-menu {
+  border-radius: 12px; min-width: 14.5em; max-width: 14.5em; min-height: 3.5em; box-shadow: none; }
+.mk-bento .quick-toggle-has-menu .quick-toggle { min-width: 0; max-width: 10000px; }
+/* at rest */
+.mk-bento .quick-toggle { background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: none; }
+.mk-bento .quick-toggle:hover { background-color: rgba(255, 255, 255, 0.10); }
+.mk-bento .quick-toggle .quick-toggle-icon { color: rgba(255, 255, 255, 0.6); }
+/* on: translucent accent glass with a glow, the glow drawn inside the tile (inset) so
+   no colour spills past it into the panel */
+.mk-bento .quick-toggle:checked, .mk-bento .quick-toggle:checked:hover, .mk-bento .quick-toggle:checked:focus {
+  color: #ffffff; background-color: st-transparentize(-st-accent-color, 0.68);
+  border: 1px solid st-transparentize(-st-accent-color, 0.30);
+  box-shadow: inset 0 0 14px 0 st-transparentize(-st-accent-color, 0.72); }
+.mk-bento .quick-toggle:checked:hover { background-color: st-transparentize(-st-accent-color, 0.60); }
+.mk-bento .quick-toggle:checked .quick-toggle-icon { color: st-lighten(-st-accent-color, 18%); }
+.mk-bento .quick-toggle:checked .quick-toggle-subtitle { color: rgba(255, 255, 255, 0.7); }
+/* a toggle with a menu: one tile, the arrow a quiet part of it */
+.mk-bento .quick-toggle-has-menu { background-color: transparent; box-shadow: none; }
+.mk-bento .quick-toggle-has-menu .quick-toggle { border-radius: 12px 0 0 12px; border-right-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button { border-radius: 0 12px 12px 0; box-shadow: none;
+  background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08); border-left-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
+.mk-bento .quick-toggle-has-menu:checked .quick-toggle-menu-button,
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
+  background-color: st-transparentize(-st-accent-color, 0.68); color: #ffffff;
+  border: 1px solid st-transparentize(-st-accent-color, 0.30); border-left-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-separator { background-color: rgba(255, 255, 255, 0.10); width: 1px; }
+.mk-bento .quick-toggle-has-menu:checked .quick-toggle-separator { background-color: st-transparentize(-st-accent-color, 0.6); }
+.mk-bento .quick-toggle-title { font-weight: 700; }
+.mk-bento .quick-toggle-menu { border-radius: 16px; background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07); }
+/* sliders: slim, the filled part in the accent */
+.mk-bento .quick-slider { background-color: transparent; border-radius: 14px; padding: 2px 4px; }
+/* volume and brightness: matching 16 px pills, frosted white fill (above 100 % too: no red),
+   the handle a small white dot inside the pill; the icon on the left follows the level */
+.mk-bento .slider { -barlevel-height: 16px; -slider-handle-radius: 6px; -barlevel-border-width: 0;
+  -barlevel-background-color: rgba(255, 255, 255, 0.12); -barlevel-active-background-color: rgba(255, 255, 255, 0.88);
+  -barlevel-overdrive-color: rgba(255, 255, 255, 0.95); -barlevel-overdrive-separator-width: 1px;
+  -slider-handle-border-width: 0; color: #ffffff; }
+.mk-bento .quick-slider .slider-bin { border-radius: 999px; }
+.mk-bento .quick-slider StIcon, .mk-bento .quick-slider .icon-button { color: rgba(255, 255, 255, 0.85); }
+/* the round buttons along the top: quiet glass */
+.mk-bento .quick-settings-system-item .icon-button { background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06); }
+.mk-bento .quick-settings-system-item .icon-button:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-bento .quick-settings-system-item .power-item { background-color: rgba(255, 255, 255, 0.06); border-radius: 14px; }
+
+/* Left island: Finder, the divider before the app (panel.js); the tray chevron */
+.mk-island-divider { width: 1px; height: 16px; margin: 0 2px; background-color: rgba(255, 255, 255, 0.18); }
+.mk-tray-fold { padding: 0 6px; }
+#panel.mk-islands #panelLeft { margin-left: 0; padding-left: 6px; spacing: 6px; }   /* snug to the bezel (after the islands' margin, so it wins) */
+/* the left: no single capsule around everything; each group is an island of its own (panel.js
+   LeftIslands draws one frosted backdrop per group, 6 px apart) */
+#panel.mk-islands #panelLeft { background-color: transparent; border: none; padding: 0 0 0 4px; spacing: 8px; }
+/* the top-left glass block: logo, Places and the dots in one frosted pill */
+.mk-left-island { height: 28px; padding: 0 12px; background-color: rgba(15, 18, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; }
+/* the suite's app pill: one clean capsule of its own, same glass as the block */
+#panel.mk-islands .wack-app-pill { height: 28px; padding: 0 12px; border-radius: 999px;
+  background-color: rgba(15, 18, 26, 0.72); border: 1px solid rgba(255, 255, 255, 0.16); }
+#panel.mk-islands .panel-button.wack-app-indicator:hover .wack-app-pill { background-color: rgba(36, 38, 46, 0.66); }
+#panel.mk-islands .panel-button.wack-app-indicator:hover, #panel.mk-islands .panel-button.wack-app-indicator:active,
+#panel.mk-islands .panel-button.wack-app-indicator:checked { background-color: transparent; }
+#panel.mk-islands .panel-button.wack-finder { padding: 0 10px 0 6px; }
+#panel.mk-islands #panelRight { margin-right: 4px; spacing: 2px; }
+#panel.mk-islands #panelRight .panel-button { padding: 0 7px; }
+
+
+/* The app pill on an empty desktop: "WS 1" with a subtle dot; Force Quit in red */
+.mk-ws-dot { width: 7px; height: 7px; border-radius: 4px; background-color: st-transparentize(-st-accent-color, 0.15); }
+.mk-danger { color: #ff6b6b; }
+.mk-danger:hover { background-color: rgba(239, 68, 68, 0.22); }
+
+/* Menus, the calendar, Quick Settings and tooltips share one light shadow: 0 4px 14px at 22 %,
+   and a 1 px hairline at 12 % white (no heavy drop shadows) */
+/* The calendar, as glass (modules/calendarDeck.js) */
+.mk-cal { background-color: rgba(16, 19, 28, 0.72); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+.mk-cal #calendarArea .message, .mk-cal .events-button, .mk-cal .world-clocks-button, .mk-cal .weather-button,
+.mk-cal .datemenu-today-button { background-color: rgba(255, 255, 255, 0.07); border-radius: 14px; }
+.mk-cal #calendarArea .message:hover, .mk-cal .events-button:hover, .mk-cal .world-clocks-button:hover,
+.mk-cal .weather-button:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-cal .calendar { background-color: rgba(255, 255, 255, 0.05); border-radius: 16px; }
+/* a typographic grid: plain numbers, no discs or glows; a soft round hover; today and the chosen
+   day in the accent (".mk-cal .calendar ..." outranks mk-indicator's accent glow rules) */
+.mk-cal .calendar .calendar-day-base, .mk-cal .calendar .calendar-day-heading, .mk-cal .calendar .calendar-day,
+.mk-cal .calendar .calendar-weekday, .mk-cal .calendar .calendar-other-month {
+  background-color: transparent; border: none; box-shadow: none; }
+.mk-cal .calendar .calendar-day-base:hover, .mk-cal .calendar .calendar-day-base:focus,
+.mk-cal .calendar .calendar-day:hover { background-color: rgba(255, 255, 255, 0.08); border-radius: 999px; box-shadow: none; }
+.mk-cal .calendar .calendar-today, .mk-cal .calendar .calendar-today:hover, .mk-cal .calendar .calendar-today:selected,
+.mk-cal .calendar .calendar-day-base:selected, .mk-cal .calendar .calendar-day:selected {
+  background-color: -st-accent-color; color: #ffffff; font-weight: 700; border-radius: 999px; box-shadow: none; }
+/* the notification column's cards match the calendar's (GNOME's media player card too) */
+.mk-cal .message-list-section-list .message, .mk-cal #calendarArea .message, .mk-cal .message {
+  background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }
+.mk-cal .message-list-clear-button { border-radius: 99px; padding: 4px 14px; font-weight: 700;
+  background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); }
+.mk-cal .message-list-clear-button:hover { background-color: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.5); }
+.mk-cal-card { margin-top: 10px; padding: 10px 12px; spacing: 8px; border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-cal-card-title { font-weight: 800; color: #f2f6ff; }
+.mk-cal-entry { border-radius: 10px; }
+.mk-cal-chips { spacing: 5px; }
+.mk-cal-chip-row { spacing: 5px; }
+.mk-cal-chip { border-radius: 99px; padding: 3px 8px; font-size: 0.78em; font-weight: 700;
+  background-color: st-transparentize(-st-accent-color, 0.75); border: 1px solid st-transparentize(-st-accent-color, 0.5); }
+.mk-cal-chip:hover { background-color: st-transparentize(-st-accent-color, 0.55); }
+.mk-cal-saved { font-size: 0.82em; color: rgba(242, 246, 255, 0.7); }
+.mk-cal-queue-scroll { max-height: 220px; margin-top: 2px; }
+.mk-cal-queue-empty { font-size: 0.85em; color: rgba(242, 246, 255, 0.45); padding: 6px 4px; }
+.mk-cal-queue-card { border-radius: 10px; background-color: rgba(255, 255, 255, 0.05); }
+.mk-cal-queue-card:checked { background-color: rgba(255, 255, 255, 0.09); }
+.mk-cal-queue-card .mk-cal-queue-row { background-color: transparent; }
+.mk-cal-queue-head { padding: 0; }
+.mk-cal-queue-time { font-size: 0.8em; font-weight: 700; color: rgba(242, 246, 255, 0.6); }
+.mk-cal-queue-preview { spacing: 6px; padding: 2px 10px 10px; }
+.mk-cal-queue-detail { font-size: 0.8em; color: rgba(242, 246, 255, 0.7); }
+.mk-cal-queue-actions { spacing: 4px; }
+.mk-cal-queue-actions .mk-cal-queue-done { padding: 2px 6px; }
+.mk-cal-queue-danger:hover { background-color: rgba(239, 68, 68, 0.35); }
+.mk-cal-queue { spacing: 4px; }
+.mk-cal-queue-row { spacing: 8px; padding: 5px 4px 5px 10px; border-radius: 10px; background-color: rgba(255, 255, 255, 0.05); }
+.mk-cal-queue-title { font-size: 0.88em; color: #f2f6ff; }
+.mk-cal-queue-badge { font-size: 0.75em; font-weight: 700; padding: 1px 7px; border-radius: 99px;
+  background-color: st-transparentize(-st-accent-color, 0.7); color: #ffffff; }
+.mk-cal-queue-late { background-color: rgba(239, 68, 68, 0.35); }
+.mk-cal-queue-done { font-size: 0.75em; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.08); }
+.mk-cal-queue-done:hover { background-color: rgba(16, 185, 129, 0.35); }
+
+/* The battery in four tiers (panel.js BatteryTint) */
+#panel .power-status.mk-batt-charging .system-status-icon, #panel .power-status.mk-batt-charging StLabel { color: #10b981; }
+#panel .power-status.mk-batt-high .system-status-icon, #panel .power-status.mk-batt-high StLabel { color: rgba(255, 255, 255, 0.90); }
+#panel .power-status.mk-batt-mid .system-status-icon, #panel .power-status.mk-batt-mid StLabel { color: #f59e0b; }
+#panel .power-status.mk-batt-low .system-status-icon, #panel .power-status.mk-batt-low StLabel { color: #ef4444; }
+#panel .power-status.mk-batt-low { border: 1px solid rgba(239, 68, 68, 0.9); border-radius: 99px; padding: 0 4px;
+  transition-duration: 900ms; }
+#panel .power-status.mk-batt-low.mk-batt-dim { border-color: rgba(239, 68, 68, 0.2); }
+/* the workspace dots: a fixed anchor (panel.js _orderLeft) */
+#panel .panel-button.mk-ws-anchor { height: 26px; padding: 0;
+  -natural-hpadding: 0; -minimum-hpadding: 0; }
+
+/* the workspace dots, inside their fixed anchor: 6 px, faint; the active one a pill in the accent */
+#panel .mk-ws-anchor .workspace-dot { background-color: rgba(255, 255, 255, 0.9); }   /* (sizes: panel.js) */
+#panel .mk-ws-anchor .workspace-dot.mk-ws-active { background-color: -st-accent-color; }
+/* the logo button (panel.js LogoButton) */
+#panel .panel-button.mk-logo-button { padding: 3px 8px; border-radius: 8px; -natural-hpadding: 0; -minimum-hpadding: 0;
+  transition-duration: 100ms; }
+#panel .panel-button.mk-logo-button:hover, #panel .panel-button.mk-logo-button:active,
+#panel .panel-button.mk-logo-button:checked { background-color: rgba(255, 255, 255, 0.08); box-shadow: none; }
+.mk-logo-box { spacing: 6px; }
+.mk-logo-label { font-weight: 800; }
+
+/* the top bar's menus as floating glass (panel.js GlassMenus): 8 px below the bar, 6 px from the edge */
+.popup-menu-boxpointer.mk-glass-pointer { -arrow-rise: 6px; -boxpointer-gap: 8px; }
+.popup-menu-content.mk-glass-menu { border-radius: 16px; padding: 6px 0; background-color: rgba(16, 18, 24, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+.mk-glass-menu .popup-menu-item { padding: 8px 14px; margin: 2px 6px; border-radius: 10px; transition-duration: 80ms; }
+.mk-glass-menu .popup-menu-item:hover, .mk-glass-menu .popup-menu-item:focus,
+.mk-glass-menu .popup-menu-item.selected { background-color: rgba(255, 255, 255, 0.08); }
+.mk-glass-menu .popup-separator-menu-item { margin: 4px 14px; }
+
+/* ===== v20: the calendar menu's notification side (notifyCenter.js) and checklist ===== */
+.mk-cal .message-list, .mk-cal #calendarArea .datemenu-calendar-column { border-radius: 14px; }
+.mk-cal-weather { font-size: 0.9em; font-weight: 600; color: rgba(255, 255, 255, 0.72); padding-left: 8px; padding-bottom: 2px; }
+.mk-media-card { border-radius: 14px; }
+.mk-media-backdrop { border-radius: 14px; }
+.mk-media-progress { spacing: 8px; padding: 6px 2px 0; }
+.mk-media-time { font-size: 0.78em; font-weight: 600; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.78); }
+.mk-media-track { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.18); }
+.mk-media-fill { height: 4px; border-radius: 2px; background-color: -st-accent-color; }
+.mk-clip-shelf { spacing: 6px; padding: 8px 4px 2px; }
+.mk-clip-shelf-title { font-size: 0.8em; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
+.mk-clip-shelf-row { spacing: 6px; }
+.mk-clip-shelf-item { height: 54px; border-radius: 10px; padding: 0; background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-clip-shelf-item:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-clip-shelf-selected { background-color: st-transparentize(-st-accent-color, 0.84); border: 1px solid st-transparentize(-st-accent-color, 0.5);
+  border-left: 3px solid -st-accent-color; box-shadow: 0 0 10px st-transparentize(-st-accent-color, 0.6); }
+.mk-clip-shelf-pic { border-radius: 10px; background-size: cover; background-position: center; min-height: 54px; }
+.mk-clip-shelf-text { font-size: 0.74em; padding: 6px 8px; color: rgba(255, 255, 255, 0.86); }
+.mk-clip-selected-badge { font-size: 0.66em; font-weight: 800; color: white; padding: 1px 7px; margin: 3px;
+  border-radius: 999px; background-color: -st-accent-color; }
+
+.mk-cal-check { width: 16px; height: 16px; border-radius: 5px; padding: 0; margin-right: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45); }
+.mk-cal-check.mk-cal-checked { background-color: -st-accent-color; border-color: -st-accent-color; }
+.mk-cal-queue-struck { color: rgba(255, 255, 255, 0.45); }
+.mk-cal-remove { padding: 3px; border-radius: 999px; color: rgba(255, 255, 255, 0.6); }
+.mk-cal-remove:hover { background-color: rgba(239, 68, 68, 0.35); color: white; }
+
+/* panel-backdrop-mode (panel.js Backdrop): the full-width strip behind the capsules. Frosted (over
+   Blur my Shell's blur when it's on), and solid black while an app is open in the adaptive mode */
+#panel.mk-islands.mk-backdrop-frost, #panel.mk-edge.mk-backdrop-frost {
+  background-color: rgba(10, 12, 18, 0.38) !important; transition-duration: 200ms; }
+#panel.mk-islands.mk-backdrop-frost.mk-backdrop-solid, #panel.mk-edge.mk-backdrop-frost.mk-backdrop-solid {
+  background-color: #000000 !important; }
+
+/* ----- tactile glass (v31): two-stop vertical translucency, a 1 px edge with a brighter top
+   catch-light, a soft shadow; hover lifts a touch, the active state is a pill */
+
+/* the calendar menu and its task list */
+.mk-cal { background-gradient-direction: vertical; background-gradient-start: rgba(30, 34, 46, 0.80);
+  background-gradient-end: rgba(14, 16, 24, 0.84); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.28); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26); }
+.mk-cal-queue-card { border-radius: 12px; background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06); border-top-color: rgba(255, 255, 255, 0.14);
+  transition-duration: 160ms; }
+.mk-cal-queue-card:hover { background-color: rgba(255, 255, 255, 0.09); border-top-color: rgba(255, 255, 255, 0.22); }
+.mk-cal-queue-card:checked { background-color: st-transparentize(-st-accent-color, 0.78); }
+.mk-cal-peeking .mk-cal-card-title { color: st-lighten(-st-accent-color, 25%); }
+.mk-cal-peeking .mk-cal-queue-card { background-color: rgba(255, 255, 255, 0.035); }
+.calendar-day:hover { background-color: rgba(255, 255, 255, 0.10); border-radius: 999px; transition-duration: 120ms; }
+
+/* the Focus pill: the time, and a thin bar filling under it */
+.mk-focus-pill { padding: 5px 12px 4px; border-radius: 999px; font-weight: 700; font-feature-settings: "tnum";
+  background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top-color: rgba(255, 255, 255, 0.24); transition-duration: 160ms; }
+.mk-focus-pill:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-focus-pill:checked { background-color: st-transparentize(-st-accent-color, 0.62);
+  border-color: st-transparentize(-st-accent-color, 0.3); }
+.mk-focus-row { spacing: 6px; }
+.mk-focus-track { height: 2px; min-width: 96px; margin-top: 3px; border-radius: 1px; background-color: rgba(255, 255, 255, 0.18); }
+.mk-focus-fill { height: 2px; border-radius: 1px; background-color: rgba(255, 255, 255, 0.92); }
+
+/* the Dynamic Island: over the clock's capsule, as one with the top bar's glass */
+.mk-island-pill { border-radius: 999px; padding: 0 14px;
+  background-gradient-direction: vertical; background-gradient-start: rgba(28, 31, 42, 0.94);
+  background-gradient-end: rgba(8, 9, 14, 0.96); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.28); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+.mk-island-content { spacing: 10px; }
+.mk-island-icon { color: white; }
+.mk-island-label { color: white; font-weight: 600; font-size: 0.92em; max-width: 190px; }
+.mk-island-track { height: 4px; min-width: 90px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.18); }
+.mk-island-fill { height: 4px; border-radius: 2px; background-color: white; }
+.mk-island-over .mk-island-fill { background-color: #f59e0b; }
+
+/* the dock (v31): a 1 px specular top edge over the glass, a soft shadow; the app you're using marked
+   by a short glowing pill, the other running apps by dots */
+.mk-dock { border-top-color: rgba(255, 255, 255, 0.36); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32); }
+.mk-dock-bar.mk-dock-bar-active { width: 14px; height: 4px; border-radius: 2px; }
+.mk-dock-item:hover { background-color: rgba(255, 255, 255, 0.06); border-radius: 14px; transition-duration: 140ms; }
+
+/* the wallpaper grid (Super+W, modules/wallpaperGrid.js) */
+.mk-wall-grid { background-color: rgba(15, 17, 23, 0.88); border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px; padding: 18px; spacing: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 24px 60px rgba(0, 0, 0, 0.55); }
+.mk-wall-head { spacing: 8px; }
+.mk-wall-search { border-radius: 12px; padding: 7px 12px; background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.10); color: #fff; }
+.mk-wall-btn { padding: 6px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.88); font-size: 9.5pt; font-weight: 600; }
+.mk-wall-btn:hover, .mk-wall-btn:focus { background-color: rgba(255, 255, 255, 0.14); }
+.mk-wall-rotate { padding: 2px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.05); spacing: 2px; }
+.mk-wall-rotate-btn { padding: 4px 9px; border-radius: 10px; font-size: 9pt; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.mk-wall-rotate-btn:checked { background-color: st-transparentize(-st-accent-color, 0.7); color: #fff; }
+.mk-wall-tile { border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-wall-swatches { spacing: 5px; padding-bottom: 8px; }
+.mk-wall-swatch { width: 11px; height: 11px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.45); }
+.mk-wall-empty { color: rgba(255, 255, 255, 0.5); padding: 30px; }
+
+
+/* the centre capsule's now-playing (modules/panel.js Clock) */
+.mk-clock-media { spacing: 6px; margin-right: 8px; }
+.mk-eq { spacing: 2px; height: 12px; }
+.mk-eq-bar { width: 3px; border-radius: 2px; background-color: -st-accent-color; }
+.mk-clock-track { font-size: 9.5pt; color: rgba(255, 255, 255, 0.78); }
+
+/* the calendar's math bar (calendarDeck.js, calc.js) */
+.mk-cal-math { spacing: 6px; margin-top: 8px; }
+.mk-cal-math-entry { border-radius: 10px; padding: 5px 10px; font-feature-settings: "tnum";
+  background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-cal-math-answer { border-radius: 10px; padding: 5px 10px; font-weight: 700; font-feature-settings: "tnum";
+  background-color: st-transparentize(-st-accent-color, 0.78); color: #fff; }
+.mk-cal-math-answer:hover, .mk-cal-math-answer:focus { background-color: st-transparentize(-st-accent-color, 0.6); }
+
+/* Glass Tint's swatches (glassControls.js) */
+.mk-tint-swatch { width: 14px; height: 14px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.35); margin-right: 8px; }
+
+/* the command palette (Super+Space, modules/commandPalette.js) */
+.mk-palette { background-color: rgba(13, 15, 21, 0.90); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 18px;
+  padding: 10px; spacing: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 48px rgba(0, 0, 0, 0.5); }
+.mk-palette-entry { font-size: 13pt; padding: 10px 14px; border-radius: 12px; border: none; box-shadow: none;
+  background-color: rgba(255, 255, 255, 0.06); color: #fff; }
+.mk-palette-list { spacing: 2px; }
+.mk-palette-row { spacing: 12px; padding: 7px 12px; border-radius: 10px; transition-duration: 140ms; }
+.mk-palette-row.selected { background-color: st-transparentize(-st-accent-color, 0.78); }
+.mk-palette-title { color: rgba(255, 255, 255, 0.92); font-weight: 600; }
+.mk-palette-sub { color: rgba(255, 255, 255, 0.5); font-size: 9pt; }
+.mk-palette-badge { font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.10); color: rgba(255, 255, 255, 0.75); }

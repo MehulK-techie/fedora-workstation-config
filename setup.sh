@@ -119,7 +119,10 @@ else
     echo "==> Installing Howdy face authentication..."
     # The COPR may lag behind new Fedora releases; report it instead of aborting setup.
     if ! { dnf copr enable -y principis/howdy && dnf install -y howdy; }; then
-        WARNINGS+=("Howdy could not be installed (COPR principis/howdy may not support Fedora ${FEDORA_VER} yet)")
+        WARNINGS+=("Howdy could not be installed (COPR principis/howdy may not support Fedora ${FEDORA_VER} yet); sudo ./register-face.sh sets up MK's own face engine instead")
+        # A COPR with no build for this release would make every later dnf run fail to
+        # fetch its metadata: switch it off again unless Howdy did get installed.
+        rpm -q howdy &> /dev/null || dnf copr disable -y principis/howdy &> /dev/null || true
     fi
 fi
 
@@ -127,7 +130,10 @@ fi
 if [[ -f "$SCRIPT_DIR/apps/dnf-packages.txt" ]]; then
     echo "==> Installing packages from apps/dnf-packages.txt..."
     mapfile -t PACKAGES < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/dnf-packages.txt" || true)
-    (( ${#PACKAGES[@]} )) && dnf install -y --skip-unavailable "${PACKAGES[@]}"
+    # One conflicting package mustn't stop the rest of setup: it's reported below instead.
+    if (( ${#PACKAGES[@]} )); then
+        dnf install -y --skip-unavailable "${PACKAGES[@]}" || WARNINGS+=("dnf couldn't install the package list in one go; see the log")
+    fi
     for pkg in "${PACKAGES[@]}"; do
         rpm -q --whatprovides "$pkg" >/dev/null 2>&1 || WARNINGS+=("DNF package not installed: $pkg")
     done
@@ -148,19 +154,33 @@ install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-security-scan" /usr/local/libex
 # needs no password at the computer (it only reads); fixes ask an admin.
 install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-security-scan" /usr/local/libexec/mk-security-fix
 install -m 644 "$SCRIPT_DIR/assets/polkit/io.github.mehulk.mk-security.policy" /usr/share/polkit-1/actions/
+# WACK Sonoma Live Lockscreen's "Sync Refresh Rate to GDM" button: your display
+# settings for the login screen, through pkexec (asks an admin). Root-owned here,
+# so nothing in your home is ever run as root.
+install -D -o root -g root -m 755 "$SCRIPT_DIR/scripts/setup-system-optimizations.sh" /usr/local/libexec/mk-gdm-monitors
 # In-app Face ID (MK Notes' lock, the MK unlock dialog): a socket-activated
 # root helper that checks the calling user's own face through the face-only
-# PAM service mk-auth. Only when Howdy's PAM module is installed.
-if [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]]; then
+# PAM service mk-auth (MK's OpenCV engine). Only once face unlock is set up
+# (sudo ./scripts/setup-face-auth.sh installs the engine, its models and this).
+if [[ -x /usr/local/libexec/mk-face ]]; then
     install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-face-auth" /usr/local/libexec/mk-face-auth
     install -m 644 "$SCRIPT_DIR/assets/pam/mk-auth" /etc/pam.d/mk-auth
     install -m 644 "$SCRIPT_DIR/assets/systemd/mk-face-auth.socket" "$SCRIPT_DIR/assets/systemd/mk-face-auth@.service" /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --now mk-face-auth.socket &> /dev/null || WARNINGS+=("In-app Face ID socket didn't start")
+    # the engine itself, refreshed, and its warm on-demand service (loaded for 2 minutes around a check)
+    install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-face" /usr/local/libexec/mk-face
+    install -m 644 "$SCRIPT_DIR/assets/systemd/mk-face.socket" "$SCRIPT_DIR/assets/systemd/mk-face.service" /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now mk-face.socket &> /dev/null || WARNINGS+=("The warm face engine's socket didn't start")
+    systemctl try-restart mk-face.service &> /dev/null || true
 fi
 
-# Apps MK replaced: gThumb (Loupe, GNOME's image viewer, opens images now).
-REMOVE_PKGS=(gthumb)
+# Apps MK replaced: gThumb (Loupe, GNOME's image viewer, opens images now). And every camera app
+# but GNOME's own Camera (snapshot): Kamoso (with the KDE/Qt libraries it pulls in, removed along
+# with it), Cheese, Guvcview, DroidCam and Camera Controls duplicated it in the app grid.
+# (MK's Photo Booth only needs v4l-utils.)
+REMOVE_PKGS=(gthumb kamoso cheese guvcview droidcam cameractrls)
 # IBus Typing Booster runs in the background (about 100 MB) even when it isn't
 # one of your input sources; the MK emoji board (Super+.) covers emoji. Kept
 # when you use it as an input source.
@@ -210,12 +230,25 @@ if [[ -f "$SCRIPT_DIR/apps/flatpaks.txt" ]]; then
         flatpak install --system -y --noninteractive flathub "$app" || WARNINGS+=("Flatpak failed to install: $app")
     done < "$SCRIPT_DIR/apps/flatpaks.txt"
 fi
+# Camera Controls came as a Flatpak (an earlier apps/flatpaks.txt): gone too, as a duplicate camera app
+app=hu.irl.cameractrls
+if flatpak info --system "$app" &> /dev/null; then
+    echo "==> Removing $app (duplicate camera app)..."
+    flatpak uninstall --system -y --noninteractive "$app" || WARNINGS+=("Could not remove Flatpak $app")
+fi
 flatpak update --system -y --noninteractive || WARNINGS+=("Flatpak update failed")
 
 # 7. Hardware / SELinux Permissions
-if (( INSTALL_FACE )) && command -v getenforce &>/dev/null && [[ "$(getenforce)" == "Enforcing" ]]; then
-    echo "==> Configuring SELinux biometric camera rule..."
-    setsebool -P authlogin_camera 1 || WARNINGS+=("Could not set SELinux boolean authlogin_camera")
+# Howdy, where it's installed, checks faces inside GDM's worker: its camera rule (register-face.sh).
+if [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]] &&
+    command -v getenforce &> /dev/null && [[ "$(getenforce)" != Disabled ]]; then
+    "$SCRIPT_DIR/register-face.sh" --selinux || WARNINGS+=("Howdy's SELinux camera rule wasn't installed")
+fi
+# The lock screen's face check (GDM, confined as xdm_t) reaches MK's warm face engine through one
+# SELinux rule (Fedora 45 has no authlogin_camera boolean any more); only once face unlock is set up.
+if [[ -x /usr/local/libexec/mk-face ]] && command -v getenforce &>/dev/null && [[ "$(getenforce)" != Disabled ]]; then
+    echo "==> SELinux: the lock screen's face check..."
+    "$SCRIPT_DIR/scripts/setup-face-auth.sh" --selinux || WARNINGS+=("The lock screen's SELinux rule for face unlock wasn't installed")
 fi
 
 # 7b. Hardware this computer actually has (detected, so any laptop gets what it needs)
@@ -305,6 +338,10 @@ vm.swappiness = 180
 vm.page-cluster = 0
 # keep directory and inode caches a bit longer
 vm.vfs_cache_pressure = 50
+# reclaim in the background, early and steadily (kswapd), instead of stalling whichever
+# program asks for memory next (the desktop, mid-animation): no sudden boosts, a wider margin
+vm.watermark_boost_factor = 0
+vm.watermark_scale_factor = 125
 # write back in small batches: no multi-second stalls after a big copy
 vm.dirty_bytes = 268435456
 vm.dirty_background_bytes = 67108864
@@ -313,12 +350,55 @@ vm.dirty_background_bytes = 67108864
 fs.inotify.max_user_watches = 524288
 fs.inotify.max_user_instances = 1024
 SYSCTL
+# A sysctl file that sorts after ours and sets swappiness back (99-swappiness.conf: 10 made the
+# kernel throw out programs' code pages under pressure instead of compressing idle memory
+# into zram: hitches whenever RAM filled up). Moved aside, never deleted; an older .bak is kept.
+stray=/etc/sysctl.d/99-swappiness.conf
+if [[ -f "$stray" ]]; then
+    if [[ -e "$stray.bak" ]]; then
+        mv "$stray" "$stray.bak.$(date +%Y%m%d%H%M%S)"
+    else
+        mv "$stray" "$stray.bak"
+    fi
+    echo "    [+] Moved aside $stray (it overrode the zram swappiness)"
+fi
 if swapon --show=NAME --noheadings 2> /dev/null | grep -q zram; then
     sysctl --system > /dev/null && echo "    [+] Applied (zram swap found)"
 else
     # Without zram, swapping goes to disk: keep the kernel's usual eagerness.
     sed -i 's/^vm.swappiness = 180/vm.swappiness = 60/; s/^vm.page-cluster = 0/vm.page-cluster = 3/' "$SYSCTL_FILE"
     sysctl --system > /dev/null && echo "    [+] Applied (disk swap: swappiness 60)"
+fi
+
+# The desktop's own memory, kept: GNOME Shell, the compositor's threads and PipeWire live in
+# the session slice, which uresourced (Fedora's own) shields from reclaim for the person at
+# the computer, by default only 250 MB of it. Raised to what that slice really uses (~600 MB):
+# 512 MB never reclaimed, up to 1 GB reclaimed last. A build or a browser filling the RAM
+# then pages out its own memory, not the desktop's.
+URES=/etc/uresourced.conf
+if [[ -f "$URES" ]]; then
+    [[ -e "$URES.bak" ]] || cp -a "$URES" "$URES.bak"
+    set_ures() {    # set_ures SECTION KEY VALUE: the key in that section, uncommented, once
+        local section=$1 key=$2 value=$3
+        if sed -n "/^\[$section\]/,/^\[/p" "$URES" | grep -qE "^#?$key="; then
+            sed -i "/^\[$section\]/,/^\[/ s|^#\?$key=.*|$key=$value|" "$URES"
+        else
+            sed -i "/^\[$section\]/a $key=$value" "$URES"
+        fi
+    }
+    set_ures Global MaxMemoryMin "10%"
+    set_ures Global MaxMemoryLow "15%"
+    set_ures ActiveUser MemoryMin 512M
+    set_ures ActiveUser MemoryLow 1G
+    systemctl try-restart uresourced.service &> /dev/null || true
+    echo "    [+] Desktop session memory protected (512 MB kept, 1 GB reclaimed last)"
+fi
+# The kernel's page ageing (MGLRU): pages used in the last second are never reclaimed, which
+# stops the thrash-and-freeze when memory runs out (the out-of-memory killer acts instead).
+if [[ -e /sys/kernel/mm/lru_gen/min_ttl_ms ]]; then
+    echo 'w /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000' > /etc/tmpfiles.d/mk-lru-gen.conf
+    systemd-tmpfiles --create /etc/tmpfiles.d/mk-lru-gen.conf &> /dev/null || true
+    echo "    [+] Recently used memory is never reclaimed (MGLRU min_ttl 1 s)"
 fi
 
 # 8. Firmware: report available updates, never flash automatically
@@ -345,6 +425,6 @@ if (( ${#WARNINGS[@]} )); then
     printf '    - %s\n' "${WARNINGS[@]}"
 fi
 echo "✔ Setup complete. Log out and back in to load extensions."
-if (( INSTALL_FACE )) && command -v howdy &>/dev/null; then
-    echo "  Optional: sudo ./register-face.sh to enroll face unlock."
+if (( INSTALL_FACE )) && [[ ! -x /usr/local/libexec/mk-face ]]; then
+    echo "  Optional: sudo ./register-face.sh to set up face unlock (sudo, the lock screen, login)."
 fi

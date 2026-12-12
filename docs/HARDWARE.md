@@ -26,7 +26,6 @@ HP ENVY x360 Convertible 13-ay0xxx  (convertible)
 | GPU (Intel, AMD, NVIDIA) | `lspci` | The matching VA-API driver, so H.264/HEVC video decodes on the GPU | `setup.sh` |
 | Battery | `/sys/class/power_supply/BAT*` | Smart power profiles: performance on AC, balanced on battery, power-saver when low | `sync.sh`, `bin/mk-power` |
 | 2-in-1 / tablet | `hostnamectl chassis` | Installs `iio-sensor-proxy` for auto-rotation and tablet mode | `setup.sh` |
-| Weak hardware | RAM, cores, GPU rendering | `mk effects auto` switches off blur and window effects | `sync.sh`, `config/effects.conf` |
 | Touchpad | input devices | Tap to click, natural scrolling, 3- and 4-finger gestures | `sync.sh` |
 | Bluetooth / Airplane mode | `systemd-rfkill` masked | Unmasks it, so each radio's on/off state survives a reboot | `setup.sh` |
 | Your monitors | `~/.config/monitors.xml` | The login screen uses the same resolution and scaling, so logging in doesn't flicker | `setup.sh` |
@@ -36,8 +35,9 @@ Everything above is skipped quietly on machines that don't have it.
 ## Fingerprint login
 
 1. `sudo ./setup.sh` once (turns fingerprint login on when a reader exists).
-2. `mk fingerprint` and touch the sensor about 8–12 times, shifting your
-   finger a little each time.
+2. `mk fingerprint` and touch the sensor as many times as your reader asks
+   (it says how many, with a progress bar and a chime for each good touch),
+   shifting your finger a little each time.
 3. Lock the screen (Super+L) and touch the sensor.
 
 ```bash
@@ -104,8 +104,6 @@ Delete that file and reboot to go back to the kernel's defaults.
   and back on when you unlock. MK's own extension stays loaded across the lock
   so unlocking doesn't rebuild it, and it no longer re-applies the top-bar
   blur after each unlock (that was a visible hitch).
-- **Lighter effects:** if unlocking or animations still stutter on an older
-  machine, `mk effects lite`.
 
 ## Speakers
 
@@ -128,6 +126,26 @@ EasyEffects:
 It starts with your session; adjust anything live in the EasyEffects app, or
 `mk sound off` to go back. Keep the system volume at or under 100%: the profile
 already adds loudness.
+
+**B&O tuning in PipeWire itself (no EasyEffects, installed by `mk sync`).** A filter
+in front of the built-in speaker only (`bin/mk-bo-tuning`, `config/pipewire/99-bang-olufsen-dsp.conf`):
+apps, the default output, GNOME's volume slider and the volume keys stay on the
+speaker, and headphones, HDMI and Bluetooth never go through it. Use it or
+`mk sound on`, not both.
+
+| Stage | Setting |
+| :--- | :--- |
+| Headroom | −4 dB first, so the boosts don't hit the ceiling |
+| Bass warmth | Low shelf +5 dB at 95 Hz (Q 0.8), +2.5 dB at 140 Hz |
+| Less hollow | −1.8 dB at 380 Hz (Q 1.2) |
+| Voices | +3.2 dB at 2.8 kHz, +2 dB at 4.2 kHz |
+| Air | High shelf +3.5 dB at 10.5 kHz (Q 0.7) |
+| Width | Stereo widened to 125 % (mid/side) |
+| Ceiling | Hard −0.5 dBFS clamp (PipeWire has no built-in lookahead limiter, and no limiter plugin is installed) |
+
+`mk sound bo status` shows whether it's in the sound path; `mk sound bo install --now`
+applies it at once (sound stops for a second), `mk sound bo remove --now` takes it out
+and keeps it out.
 
 **Advanced, HP ENVY x360 13-ay0xxx (Realtek ALC245, `103c:876e`):** Linux
 drives only one speaker pin (`0x17`); the firmware marks pin `0x14` as unused.

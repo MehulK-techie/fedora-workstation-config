@@ -1,6 +1,32 @@
 # Face Unlock
 
-Unlock the login screen (and optionally `sudo`) by looking at your camera. It uses [Howdy](https://github.com/boltgolt/howdy) and runs entirely on your computer; nothing is uploaded. **Your password always keeps working.**
+Unlock the login screen (and optionally `sudo`) by looking at your camera. It runs entirely on your computer; nothing is uploaded. **Your password always keeps working.**
+
+## Fedora 45 and later: MK's own engine
+
+Fedora 45 removed Howdy (it needs dlib, which doesn't build there), so MK has its own face check, made only of what Fedora ships: OpenCV (`python3-opencv`) with two of its models, **YuNet** to find a face and **SFace** to recognise it.
+
+```bash
+sudo ./scripts/setup-face-auth.sh     # from the repo folder
+```
+
+It installs the engine (`/usr/local/libexec/mk-face`), downloads the two models from OpenCV's model zoo into `/usr/local/share/mk-face` (each checked against a pinned SHA-256; a mismatch stops the install), records your face (about 6 seconds at the camera), turns MK's in-app Face ID back on (MK Notes' lock, the unlock dialog), and then **asks** before adding face to `sudo` and to the lock screen. Every PAM file is backed up first. The PAM line is `auth sufficient pam_exec.so quiet /usr/local/libexec/mk-face --pam`: a match lets you in, anything else falls through to the password.
+
+| Command | What it does |
+| :--- | :--- |
+| `mk-face-auth --verify` | Look at the camera: a match, or how close it got |
+| `mk-face-auth --enroll` | Record your face again (new glasses, new light) |
+| `mk-face-auth --status` | Installed? Enrolled? Which PAM files use it? |
+| `mk-face-auth --forget` | Delete your saved face (`/var/lib/mk-face/USER.npy`, root only) |
+| `sudo ./scripts/setup-face-auth.sh --remove` | Take face out of every PAM file |
+| `sudo ./scripts/setup-face-auth.sh --diagnose` | Why the last face checks said no (`journalctl -t mk-face`), SELinux denials, where face is used |
+| `sudo ./scripts/setup-face-auth.sh --selinux` | Only the lock screen's SELinux rule: GDM (confined as `xdm_t`) may connect to the warm face engine's socket; SELinux stays Enforcing |
+
+Settings, optional, in `/etc/mk-face.conf`: `DEVICE=/dev/video0` (another camera), `THRESHOLD=0.45` (higher is stricter; OpenCV suggests 0.363).
+
+**Know the limit.** An ordinary webcam can't tell your face from a good photo of it: MK's engine has no depth or infrared check. Face is a convenience, never the only way in; keep a strong password. For `sudo`, it only answers when your session is the one at the computer (never for a remote login). On the lock screen, the password field waits up to about 4 seconds for a face before it asks.
+
+The rest of this page is about Howdy, on Fedora 44 and earlier.
 
 ---
 
@@ -14,13 +40,16 @@ Unlock the login screen (and optionally `sudo`) by looking at your camera. It us
    ```
 
    (Or, from the repo folder, `sudo ./register-face.sh`.) Type your password when asked.
-3. Follow the prompts. The wizard asks you to look at the camera three times, each in different lighting:
+3. Follow the prompts. The wizard asks you to look at the camera three times, each a little differently:
 
    | Model | What to do |
    | :--- | :--- |
-   | 1. Normal light | Sit the way you usually do, in your normal room light. |
-   | 2. Dim light | Switch off the main light or close the curtains. |
-   | 3. Bright or side light | Sit near a window or lamp, or put on glasses if you wear them. |
+   | 1. Eye level | Sit square to the screen, the camera level with your eyes, in your usual room light. |
+   | 2. Screen glow | Turn the room light down so the screen lights your face, the way it does at night. |
+   | 3. Slight angle | While it records, turn your head a little to the left, then a little to the right. |
+
+   `mk face --models 5` adds two more: bright or side light (or glasses), and any other look you often
+   have (hat, headphones).
 
    Press **Enter** to record each one, **s** to skip one, or **q** to stop early.
 
@@ -129,12 +158,37 @@ enrolled finger is connected. The check runs as root in `mk-face-auth`
 
 ---
 
+## After upgrading to Fedora 45
+
+The upgrade to Fedora 45 **removes Howdy**: its package, its PAM module
+(`/usr/lib64/security/pam_howdy.so`) and the face models stored with it. Face
+unlock stops everywhere; your password keeps working (sudo and polkit log
+"PAM adding faulty module: pam_howdy.so" until the module is back). Two more
+changes come with it:
+
+- GDM's login stack now lives in `/usr/lib/pam.d/gdm-password`; your edited
+  copy was set aside as `/etc/pam.d/gdm-password.rpmsave`. `register-face.sh`
+  copies the new one into `/etc/pam.d` before adding face unlock to it.
+- `/etc/howdy/config.ini` is gone (`config.ini.bak`, from an earlier run, stays).
+
+As of November 2026 there is **no Howdy build for Fedora 45**: the COPR
+`principis/howdy` has none, `principis/howdy-beta` only a Fedora 43 build, and
+Fedora 45 has no `python3-dlib`, which Howdy needs. Once a Fedora 45 build
+appears:
+
+```bash
+sudo dnf install howdy          # from the COPR setup.sh enabled
+sudo ./register-face.sh         # records your face again and wires up PAM
+```
+
+Until then, fingerprint unlock (`mk fingerprint`) is unaffected.
+
 ## Troubleshooting
 
 | Problem | Fix |
 | :--- | :--- |
 | "No face model was recorded" | Light your face from the front and run `mk face` again. |
-| Works by day, fails at night | Add a dim-light model: `mk face --models 1` in the dark room, choosing *Dim light*. |
+| Works by day, fails at night | Add a screen-glow model: in the dark room run `mk face --models 2`, press **s** to skip the first, and record *Screen glow*. |
 | Fails with glasses or a hat | Add a model wearing them: `mk face --models 1`. |
 | Takes a long time, then asks for the password | Move closer to the camera and check `mk doctor`. With a webcam, add light in front of you. |
 | "All frames were too dark" in `howdy test` | Run `mk face --tune-only`, or raise `dark_threshold` in `/etc/howdy/config.ini` by 5–10. |

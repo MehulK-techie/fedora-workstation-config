@@ -13,6 +13,38 @@ if [[ $EUID -eq 0 ]]; then
     exit 1
 fi
 
+# What MK's tools need from Fedora (apps/dnf-packages.txt, which `sudo ./setup.sh` installs):
+# sync runs as you and never installs system packages itself, it names what's missing.
+# `./sync.sh --check-deps` does only this; a normal sync ends with it.
+check_deps() {
+    local manifest="$SCRIPT_DIR/apps/dnf-packages.txt" missing=()
+    [[ -f "$manifest" ]] || return 0
+    mapfile -t wanted < <(grep -vE '^\s*(#|$)' "$manifest")
+    # one rpm call for the lot; a package can also be provided under another name (whatprovides)
+    while read -r line; do
+        [[ "$line" =~ ^package\ (.+)\ is\ not\ installed$ ]] || continue
+        pkg="${BASH_REMATCH[1]}"
+        rpm -q --whatprovides "$pkg" &>/dev/null || missing+=("$pkg")
+    done < <(rpm -q "${wanted[@]}" 2>/dev/null || true)
+    if (( ${#missing[@]} )); then
+        echo "    [*] Packages MK uses that aren't installed (${#missing[@]}): ${missing[*]}"
+        echo "        Install them with: sudo ./setup.sh   (or: sudo dnf install ${missing[*]})"
+        return 1
+    fi
+    echo "    [+] Every package MK uses is installed (${#wanted[@]} checked)"
+}
+# ./sync.sh --reset-defaults: put every MK default back (extensions, settings, shortcuts), as
+# on a fresh install; without it, a re-sync only updates MK's own code and leaves your choices be.
+RESET_DEFAULTS=0
+for arg in "$@"; do
+    [[ "$arg" == --reset-defaults ]] && RESET_DEFAULTS=1
+done
+if [[ "${1:-}" == "--check-deps" ]]; then
+    echo "==> Checking packages..."
+    check_deps
+    exit $?
+fi
+
 # Reach the session bus even when started from a TTY, over SSH, or by setup.sh.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
@@ -127,6 +159,36 @@ dconf dump / > "$BACKUP_DIR/dconf-$(date +%Y%m%d-%H%M%S).ini"
 find "$BACKUP_DIR" -name 'dconf-*.ini' -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f --
 echo "    [+] Settings snapshot saved (undo with: mk restore)"
 
+# Fresh install or update? ~/.config/mk-workstation/.initialized is written by the first sync.
+#   fresh (no marker, or --reset-defaults): MK's defaults: exactly the curated extensions on,
+#     every other one off; the desktop settings, theme, extension settings and shortcuts below.
+#   update (the marker is there): MK's code is refreshed (bin/, lib/, its three extensions, their
+#     schemas), new MK shortcuts are added, and nothing you set is touched: extension switches,
+#     settings, wallpaper, keys.
+# An install from before the marker existed (it has the extensions-applied ledger) counts as an
+# update: it's yours already.
+MARKER="$HOME/.config/mk-workstation/.initialized"
+if (( RESET_DEFAULTS )); then
+    FRESH=1
+    echo "==> --reset-defaults: MK's defaults go back on (this run's snapshot undoes it: mk restore)"
+elif [[ -f "$MARKER" ]]; then
+    FRESH=0
+elif [[ -f "$HOME/.config/mk-workstation/extensions-applied" ]]; then
+    FRESH=0
+    mkdir -p "$(dirname "$MARKER")"
+    date -Iseconds > "$MARKER"
+    echo "    [*] Existing MK install: your settings are kept (./sync.sh --reset-defaults for MK's)"
+else
+    FRESH=1
+fi
+if (( ! FRESH )); then
+    echo "    [*] Update: MK's code is refreshed; your extensions, settings and keys stay as they are"
+fi
+# The extensions MK uses, and only these (fresh install / --reset-defaults turns exactly these on)
+CURATED_EXTENSIONS=(mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com
+    blur-my-shell@aunetx caffeine@patapon.info text-extractor@imshaaz21.github.com
+    touchpad-gesture-customization@coooolapps.com)
+
 # 1. Deploy local CLI tools and remember where the repo lives (used by `mk`)
 mkdir -p "$HOME/.local/bin" "$HOME/.config/mk-workstation"
 # Files only: a stray folder (e.g. Python's __pycache__) must not stop the sync.
@@ -240,7 +302,7 @@ if [[ "$cursor" == "$CURSOR_NAME" && ! -d "$HOME/.local/share/icons/$CURSOR_NAME
     fi
     rm -rf "$tmp"
 fi
-if [[ -d "$HOME/.local/share/icons/$cursor" || -d "/usr/share/icons/$cursor" ]]; then
+if (( FRESH )) && [[ -d "$HOME/.local/share/icons/$cursor" || -d "/usr/share/icons/$cursor" ]]; then
     gsettings set org.gnome.desktop.interface cursor-theme "$cursor"
 fi
 
@@ -286,10 +348,10 @@ ExecStart=%h/.local/bin/mk-reminders
 UNIT
 cat > "$UNIT_DIR/mk-reminders.timer" << 'UNIT'
 [Unit]
-Description=Check Companion reminders every minute
+Description=Check Companion reminders every 30 seconds
 
 [Timer]
-OnCalendar=*:*:00
+OnCalendar=*:*:00,30
 AccuracySec=5s
 Persistent=true
 
@@ -500,6 +562,8 @@ echo "==> Installing and enabling GNOME extensions..."
 mapfile -t ACTIVE_EXTENSIONS < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/config/enabled-extensions.txt" || true)
 mkdir -p "$USER_EXT_DIR"
 NEW_EXTENSIONS=0
+# (third-party ones installed on a fresh install only: an update never adds extensions)
+(( FRESH )) || ACTIVE_EXTENSIONS=()
 for uuid in "${ACTIVE_EXTENSIONS[@]}"; do
     # Never replace a version that is already installed.
     if [[ -d "$USER_EXT_DIR/$uuid" || -d "/usr/share/gnome-shell/extensions/$uuid" ]]; then
@@ -521,44 +585,14 @@ for uuid in "${ACTIVE_EXTENSIONS[@]}"; do
         glib-compile-schemas "$schemas" || true
     fi
 done
-# WACK Shell 1.0.0 calls super.vfunc_event(), which GNOME 50 no longer provides:
-# every pointer event over its panel buttons logs a JS error (hundreds per
-# session). Pass the event on instead. No-op once upstream fixes it.
-WACK_JS="$USER_EXT_DIR/wack-shell@rinzler69-wastaken.github.com/panelComponents.js"
-if [[ -f "$WACK_JS" ]] && grep -q 'return super.vfunc_event(event);' "$WACK_JS"; then
-    sed -i 's|return super.vfunc_event(event);|return Clutter.EVENT_PROPAGATE; // MK: no StWidget.vfunc_event on GNOME 50|' "$WACK_JS"
-    echo "    [+] Patched WACK Shell for GNOME 50 (takes effect after logging in again)"
-fi
-# WACK Shell also snapshots the dock with paint_to_content(), which GNOME 50's
-# dock actor lacks: every dock move logged an error and a stack trace, a hitch
-# right when windows minimize. Skip the snapshot instead.
-WACK_EXT_JS="$USER_EXT_DIR/wack-shell@rinzler69-wastaken.github.com/extension.js"
-if [[ -f "$WACK_EXT_JS" ]] && grep -q '^ *dock\.paint_to_content(null);' "$WACK_EXT_JS"; then
-    sed -i 's|^\( *\)dock\.paint_to_content(null);|\1dock.paint_to_content?.(null); // MK: not on GNOME 50 dock actors|' "$WACK_EXT_JS"
-    echo "    [+] Patched WACK Shell dock snapshot (takes effect after logging in again)"
-fi
-# Magic Lamp plays its genie even when GNOME was told to skip the effect, so
-# gestures that animate windows themselves (4-finger pinch to show the desktop)
-# ran two animations back to back and stuttered. Make it honour skipNextEffect().
-LAMP_JS="$USER_EXT_DIR/compiz-alike-magic-lamp-effect@hermes83.github.com/extension.js"
-if [[ -f "$LAMP_JS" ]] && ! grep -q 'MK: skipNextEffect' "$LAMP_JS" &&
-    grep -q 'stack.indexOf("_unminimizeWindow") !== -1)) {' "$LAMP_JS"; then
-    sed -i \
-        -e 's#^\( *\)\(if (stack && (stack.indexOf("_minimizeWindow") !== -1 || stack.indexOf("_unminimizeWindow") !== -1)) {\)$#\1\2\n\1    if (Main.wm._skippedActors?.delete(actor)) (Main.wm._mkSkipLamp ??= new Set()).add(actor); // MK: skipNextEffect#' \
-        -e '/window_manager.connect("\(un\)\{0,1\}minimize"/,/if (Main.overview.visible) {/ s#^\( *\)if (Main.overview.visible) {$#\1if (Main.overview.visible || Main.wm._mkSkipLamp?.delete(actor)) {#' \
-        "$LAMP_JS"
-    echo "    [+] Patched Magic Lamp to respect gesture animations (takes effect after logging in again)"
-fi
 # Smoother unlock: GNOME switches off every extension that isn't marked for the
 # lock screen when you lock, and rebuilds them all as you unlock, which is the
 # hitch you see as the lock screen slides away (and gestures don't answer for a
 # moment). Keep the ones with nothing to show or type on the lock screen loaded:
-# animations and gestures (they only act on the normal desktop). Not the
-# clipboard, text grabber or resource monitor (its menu lists your processes):
-# they would work on the lock screen.
-for uuid in impatience@gfxmonk.net burn-my-windows@schneegans.github.com \
-            compiz-windows-effect@hermes83.github.com compiz-alike-magic-lamp-effect@hermes83.github.com \
-            touchpad-gesture-customization@coooolapps.com transparent-top-bar@ftpix.com; do
+# gestures (they only act on the normal desktop). Not the text grabber: it
+# would work on the lock screen.
+KEEP_LOADED_WHILE_LOCKED=(touchpad-gesture-customization@coooolapps.com)
+for uuid in "${KEEP_LOADED_WHILE_LOCKED[@]}"; do
     meta="$USER_EXT_DIR/$uuid/metadata.json"
     [[ -f "$meta" ]] || continue
     python3 - "$meta" << 'PY' && echo "    [+] $uuid stays loaded while locked (after logging in again)"
@@ -582,20 +616,6 @@ if [[ -f "$GESTURE_ALTTAB" ]] && ! grep -q 'MK: same travel per window' "$GESTUR
     sed -i 's#this._progress = Math.clamp(this._progress + delta / distance, 0, 1);#this._progress = Math.clamp(this._progress + delta / distance * 6 / Math.max(3, (this._switcher?._items.length ?? 4) + 2 * dummyWinCount), 0, 1); // MK: same travel per window#' "$GESTURE_ALTTAB"
     echo "    [+] Patched 3-finger Alt+Tab for even finger travel per window (after logging in again)"
 fi
-# WACK Shell's top-left menu: shortcut hints beside every item it can match
-# (Shut Down, Restart, Lock, Log Out...), read live from your keybindings, and
-# one beside Sleep too (WACK has no Sleep hint of its own: patched in).
-ext_set wack-shell@rinzler69-wastaken.github.com org.gnome.shell.extensions.wack-shell show-menu-shortcuts true
-ext_set wack-shell@rinzler69-wastaken.github.com org.gnome.shell.extensions.wack-shell menu-shortcut-amount 1
-WACK_MENU="$USER_EXT_DIR/wack-shell@rinzler69-wastaken.github.com/panelComponents.js"
-if [[ -f "$WACK_MENU" ]] && ! grep -q 'MK: sleep hint' "$WACK_MENU" &&
-    grep -q "} else if (action === 'settings') {" "$WACK_MENU" &&
-    grep -q 'SystemActions.getDefault().activateSuspend();' "$WACK_MENU"; then
-    # 0,/re/: first match only, the user-defined branch where name, cmd and binding exist.
-    sed -i "0,/} else if (action === 'settings') {/s#} else if (action === 'settings') {#} else if (action === 'sleep') { // MK: sleep hint\n                    if (name === 'sleep' || name === 'suspend' || cmd.includes('suspend')) {\n                        return formatShortcut(binding, isMac);\n                    }\n                } else if (action === 'settings') {#" "$WACK_MENU"
-    perl -0pi -e "s#(SystemActions\.getDefault\(\)\.activateSuspend\(\);\n\s*\})\)\);#\1, getShortcut('sleep'), isDark));#" "$WACK_MENU"
-    echo "    [+] Top-left menu: Sleep shows its shortcut (after logging in again)"
-fi
 # Four-finger desktop swipes: one desktop per swipe, however fast the flick,
 # and a settle of at least 300 ms, so switching feels deliberate and weighted
 # instead of skipping two desktops on a quick swipe.
@@ -607,13 +627,6 @@ if [[ -f "$GESTURE_WS" ]] && ! grep -q 'MK: one desktop per swipe' "$GESTURE_WS"
     sed -i 's#this._workspaceAnimation._switchWorkspaceEnd(tracker, duration, progress);#if (this._mkStart !== undefined) progress = Math.clamp(progress, this._mkStart - 1, this._mkStart + 1);\n        this._workspaceAnimation._switchWorkspaceEnd(tracker, Math.max(duration, 300), progress);#' "$GESTURE_WS"
     echo "    [+] Desktop swipes: one desktop at a time, weighted (after logging in again)"
 fi
-# Burn My Windows: a short, subtle "Glide" when windows open and close. The MK
-# profile is high priority, so it wins over the default profile (Fire).
-BMW_PROFILE="$HOME/.config/burn-my-windows/profiles/mk-glide.conf"
-if [[ -d "$USER_EXT_DIR/burn-my-windows@schneegans.github.com" ]]; then
-    mkdir -p "$(dirname "$BMW_PROFILE")"
-    cp -f "$SCRIPT_DIR/config/burn-my-windows-profile.conf" "$BMW_PROFILE"
-fi
 
 # This project's own top-bar watermark: always refresh it so repo updates land.
 MK_INDICATOR="mk-indicator@mehulk"
@@ -621,52 +634,125 @@ MK_INDICATOR="mk-indicator@mehulk"
 rm -rf "${USER_EXT_DIR:?}/$MK_INDICATOR"
 cp -r "$SCRIPT_DIR/extensions/$MK_INDICATOR" "$USER_EXT_DIR/"
 glib-compile-schemas "$USER_EXT_DIR/$MK_INDICATOR/schemas" || true
+# MK Shell Engine: MK's own shell pieces (snap layouts now; its dock and blur
+# start only while Dash to Dock / Blur my Shell are off). Refreshed the same way.
+MK_ENGINE="mk-shell-engine@mehulk"
+[[ -d "$USER_EXT_DIR/$MK_ENGINE" ]] || NEW_EXTENSIONS=1
+rm -rf "${USER_EXT_DIR:?}/$MK_ENGINE"
+cp -r "$SCRIPT_DIR/extensions/$MK_ENGINE" "$USER_EXT_DIR/"
+glib-compile-schemas "$USER_EXT_DIR/$MK_ENGINE/schemas" || true
 
-gsettings set org.gnome.shell disable-user-extensions false
-# Effects profile (`mk effects full|lite|auto`, default auto): lite keeps the
-# heaviest effects (config/effects.conf) installed but switched off, so older
-# or low-power machines stay smooth. auto picks lite on weak hardware.
-EFFECTS=$(cat "$HOME/.config/mk-workstation/effects" 2>/dev/null || echo auto)
-read -ra HEAVY_EXTENSIONS <<< "$(sed -n 's/^HEAVY=//p' "$SCRIPT_DIR/config/effects.conf")"
-if [[ "$EFFECTS" != full && "$EFFECTS" != lite ]]; then
-    lite_below=$(sed -n 's/^AUTO_LITE_BELOW_GB=//p' "$SCRIPT_DIR/config/effects.conf")
-    mem_gb=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
-    if (( mem_gb < ${lite_below:-4} )) || (( $(nproc) <= 2 )) || ! compgen -G "/dev/dri/renderD*" > /dev/null; then
-        EFFECTS=lite
-    else
-        EFFECTS=full
+# WACK Sonoma Live Lockscreen: MK's merge of WACK Sonoma Lockscreen and Live Lock
+# Screen (the Sonoma clock and prompt, a video / GIF / picture behind it, unlock
+# animations, Now Playing, the power button), plus MK's top bar pieces (Finder,
+# Places, the app indicator), Hibernate and the desktop's live wallpaper; settings
+# behind its gear in Extension Manager. Refreshed from the repo like the engine;
+# switched on or off by you in Extension Manager.
+MK_LOCK="wack-sonoma-lockscreen@rinzler69-wastaken.github.com"
+[[ -d "$USER_EXT_DIR/$MK_LOCK" ]] || NEW_EXTENSIONS=1
+rm -rf "${USER_EXT_DIR:?}/$MK_LOCK"
+cp -r "$SCRIPT_DIR/extensions/$MK_LOCK" "$USER_EXT_DIR/"
+glib-compile-schemas "$USER_EXT_DIR/$MK_LOCK/schemas" || true
+# It now plays the desktop's live wallpaper too (MK Shell Engine's stands aside while
+# it's on): the desktop file chosen before (~/.config/mk/wallpaper.json) carries over
+# to its desktop-wallpaper-path, once, while that is still empty.
+LOCK_SCHEMA="org.gnome.shell.extensions.wack-sonoma-lockscreen"
+old_desktop=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("desktop",""))' \
+    "$HOME/.config/mk/wallpaper.json" 2>/dev/null || true)
+if [[ -n "$old_desktop" ]] &&
+    [[ "$(gsettings --schemadir "$USER_EXT_DIR/$MK_LOCK/schemas" get "$LOCK_SCHEMA" desktop-wallpaper-path 2>/dev/null)" == "''" ]]; then
+    ext_set "$MK_LOCK" "$LOCK_SCHEMA" desktop-wallpaper-path "$old_desktop"
+    echo "    [+] Desktop live wallpaper: now played by WACK Sonoma Live Lockscreen"
+fi
+# v23: the desktop video is decoded on the graphics card (VA-API), once: a CPU-decoded HD
+# video made GNOME Shell drop frames under the dock and the top bar. Choosing "Processor"
+# again afterwards (Suite settings › Video Decoding) sticks.
+APPLIED_V23="$HOME/.config/mk-workstation/extensions-applied"
+if (( FRESH )) && ! grep -qxF "set:desktop-hwaccel-vaapi" "$APPLIED_V23" 2>/dev/null; then
+    ext_set "$MK_LOCK" "$LOCK_SCHEMA" desktop-hwaccel vaapi
+    mkdir -p "$(dirname "$APPLIED_V23")"
+    echo "set:desktop-hwaccel-vaapi" >> "$APPLIED_V23"
+    echo "    [+] Desktop live wallpaper: decoded on the graphics card (VA-API)"
+fi
+# (Its "Sync Refresh Rate to GDM" button runs /usr/local/libexec/mk-gdm-monitors,
+# root-owned, which setup.sh installs; an earlier copy in ~/.local/libexec goes.)
+rm -f "$HOME/.local/libexec/mk/setup-system-optimizations.sh"
+
+(( FRESH )) && gsettings set org.gnome.shell disable-user-extensions false
+# Every installed extension's settings schemas, compiled (one copied from another machine, or
+# installed by hand, may come without gschemas.compiled: its settings would fail to load).
+for schemas in "$USER_EXT_DIR"/*/schemas; do
+    [[ -d "$schemas" ]] || continue
+    compgen -G "$schemas/*.gschema.xml" > /dev/null || continue
+    glib-compile-schemas "$schemas" 2> /dev/null || true
+done
+
+# Stray players from elsewhere: autostart entries for other live-wallpaper, mpv or lock-screen
+# tools would put a second player (a visible window) or an overlay on the desktop at login. They
+# are moved aside, not deleted (~/.config/mk-workstation/backups/autostart/); MK's own are kept.
+AUTOSTART_DIR="$HOME/.config/autostart"
+# CopyQ too: MK's clipboard history (Super+V, in the shell) does its job without a resident app.
+for entry in "$AUTOSTART_DIR"/*wallpaper*.desktop "$AUTOSTART_DIR"/*mpv*.desktop "$AUTOSTART_DIR"/*lockscreen*.desktop \
+    "$AUTOSTART_DIR"/com.github.hluk.copyq.desktop "$AUTOSTART_DIR"/copyq.desktop; do
+    [[ -f "$entry" ]] || continue
+    case "$(basename "$entry")" in mk-*|spidey-*) continue ;; esac
+    mkdir -p "$HOME/.config/mk-workstation/backups/autostart"
+    mv -f "$entry" "$HOME/.config/mk-workstation/backups/autostart/"
+    echo "    [*] Moved aside autostart entry $(basename "$entry") (a second player, or CopyQ: Super+V is MK's)"
+done
+# One-time steps sync has done on this computer, one line each, in
+# ~/.config/mk-workstation/extensions-applied (delete a line to have it done again).
+APPLIED="$HOME/.config/mk-workstation/extensions-applied"
+mkdir -p "$(dirname "$APPLIED")"
+if [[ ! -f "$APPLIED" ]]; then
+    touch "$APPLIED"
+    # An install from before this list existed: take today's switches as yours (nothing changes now).
+    if gsettings get org.gnome.shell enabled-extensions | grep -q "$MK_INDICATOR"; then
+        for uuid in "${CURATED_EXTENSIONS[@]}"; do echo "enable:$uuid"; done >> "$APPLIED"
     fi
 fi
-if [[ "$EFFECTS" == lite ]]; then
-    kept=()
-    for uuid in "${ACTIVE_EXTENSIONS[@]}"; do
-        [[ " ${HEAVY_EXTENSIONS[*]} " == *" $uuid "* ]] || kept+=("$uuid")
+first_time() { ! grep -qxF -- "$1" "$APPLIED"; }
+
+# The drop-in wallpaper folder (Super+W shows everything in it, live): MK's six go in once; a
+# picture you delete there stays deleted, and nothing of yours is ever replaced.
+WALL_DIR="$(xdg-user-dir PICTURES 2> /dev/null || echo "$HOME/Pictures")/Wallpapers"
+mkdir -p "$WALL_DIR"
+if first_time "wallpapers-copied"; then
+    for wall in "$MK_SHARE"/assets/wallpapers/*.jpg; do
+        [[ -e "$wall" && ! -e "$WALL_DIR/$(basename "$wall")" ]] && cp "$wall" "$WALL_DIR/"
     done
-    ACTIVE_EXTENSIONS=("${kept[@]}")
-    gsettings_remove org.gnome.shell enabled-extensions "${HEAVY_EXTENSIONS[@]}"
-    echo "    [*] Effects: lite (blur, wobbly windows and genie off; the open/close glide stays; 'mk effects full' turns them on)"
+    echo "wallpapers-copied" >> "$APPLIED"
 fi
-# Write the list directly: `gnome-extensions enable` fails on Wayland for
-# extensions the running shell hasn't loaded yet.
-gsettings_append org.gnome.shell enabled-extensions "${ACTIVE_EXTENSIONS[@]}" "$MK_INDICATOR"
-# GNOME's disabled-extensions list overrides enabled-extensions, so an extension
-# switched off once in Extension Manager would otherwise never come back.
-gsettings_remove org.gnome.shell disabled-extensions "${ACTIVE_EXTENSIONS[@]}" "$MK_INDICATOR"
-# Extensions an earlier MK version enabled and later dropped: switch them off.
-# Space Bar duplicated GNOME's own workspace dots in the top bar.
-# MK's own clipboard history (Super+V, in mk-indicator) replaced Clipboard Indicator.
-gsettings_remove org.gnome.shell enabled-extensions clipboard-indicator@tudmotu.com
-gsettings_remove org.gnome.shell enabled-extensions space-bar@luchrioh
-# Astra Monitor: replaced by mk-indicator's own lighter system monitor.
-gsettings_remove org.gnome.shell enabled-extensions monitor@astraext.github.io
-# MacOS Dock: a second dock whose magnification fought Dash to Dock's
-# (doubled icons). Dash to Dock + mk-indicator's magnification replace it.
-gsettings_remove org.gnome.shell enabled-extensions macos-dock@vinnytherobot.github.io
+
+# The lock screen's unlock: a slight zoom that fades into the desktop (1.02x to 1.0, 320 ms), set
+# once; a different choice in the Command Centre stays yours.
+if (( FRESH )) && first_time "lock-unlock-zoom"; then
+    ext_set "$MK_LOCK" "$LOCK_SCHEMA" unlock-animation zoom
+    ext_set "$MK_LOCK" "$LOCK_SCHEMA" animation-duration 320
+    echo "lock-unlock-zoom" >> "$APPLIED"
+fi
+
+# Fresh install: exactly the curated extensions on, every other one off (GNOME's own included);
+# an update leaves your switches exactly as they are.
+if (( FRESH )); then
+    list=$(printf "'%s', " "${CURATED_EXTENSIONS[@]}")
+    gsettings set org.gnome.shell enabled-extensions "[${list%, }]"
+    gsettings_remove org.gnome.shell disabled-extensions "${CURATED_EXTENSIONS[@]}"
+    for uuid in "${CURATED_EXTENSIONS[@]}"; do
+        grep -qxF "enable:$uuid" "$APPLIED" || echo "enable:$uuid" >> "$APPLIED"
+    done
+    echo "    [+] Extensions on: ${CURATED_EXTENSIONS[*]%%@*} (every other one off)"
+    # Extension managers are tools you open now and then, not dock apps.
+    gsettings_remove org.gnome.shell favorite-apps com.mattjakeman.ExtensionManager.desktop org.gnome.Extensions.desktop
+fi
 if [[ -d "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io" ]]; then
     gnome-extensions uninstall macos-dock@vinnytherobot.github.io 2>/dev/null \
         || rm -rf "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io"
 fi
 
+# Steps 3 to 7 are MK's default desktop settings: applied on a fresh install (or with
+# --reset-defaults) only, so an update never puts back a setting you changed.
+if (( FRESH )); then
 # 3. Window Management & Multitasking (All Workspaces, Zero Lag)
 # Every keyboard shortcut lives in config/shortcuts.conf (applied in step 9).
 echo "==> Applying window management settings..."
@@ -677,35 +763,11 @@ gsettings set org.gnome.shell.window-switcher current-workspace-only false
 ext_set touchpad-gesture-customization@coooolapps.com \
     org.gnome.shell.extensions.touchpad-gesture-customization alttab-all-workspaces true
 
-# Windows-style split screen (Tiling Assistant): Super+arrows snap halves, and
-# Super+Left then Super+Up makes a quarter, as on Windows. After snapping, Snap
-# Assist offers your other windows for the free space; snapped windows raise
-# together. Super+Z picks a layout (config/tiling-layouts.json).
-TA="tiling-assistant@leleat-on-github"
-TA_SCHEMA="org.gnome.shell.extensions.tiling-assistant"
-ext_set "$TA" "$TA_SCHEMA" dynamic-keybinding-behavior 3
-ext_set "$TA" "$TA_SCHEMA" enable-tiling-popup true
-ext_set "$TA" "$TA_SCHEMA" enable-raise-tile-group true
-ext_set "$TA" "$TA_SCHEMA" enable-tile-animations false
-ext_set "$TA" "$TA_SCHEMA" enable-layout-picker true
-# Install the MK layouts unless you already made your own (TA's examples don't count).
-TA_LAYOUTS="$HOME/.config/tiling-assistant/layouts.json"
-TA_EXAMPLE=$(find "$USER_EXT_DIR/$TA" "/usr/share/gnome-shell/extensions/$TA" -name layouts_example.json 2>/dev/null | head -n 1 || true)
-same_json() { python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' "$1" "$2" 2>/dev/null; }
-if [[ ! -s "$TA_LAYOUTS" ]] || { [[ -n "$TA_EXAMPLE" ]] && same_json "$TA_LAYOUTS" "$TA_EXAMPLE"; }; then
-    mkdir -p "$(dirname "$TA_LAYOUTS")"
-    cp -f "$SCRIPT_DIR/config/tiling-layouts.json" "$TA_LAYOUTS"
-elif ! same_json "$TA_LAYOUTS" "$SCRIPT_DIR/config/tiling-layouts.json"; then
-    echo "    [*] Kept your own Tiling Assistant layouts ($TA_LAYOUTS)"
-fi
-# While Tiling Assistant runs it owns Super+arrows (it blanks GNOME's own snap
-# keys and restores them when disabled), so only set GNOME's when it isn't running.
-if [[ "$(gnome-extensions info "$TA" 2>/dev/null | awk '/State:/ { print $2 }')" != "ACTIVE" ]]; then
-    gsettings set org.gnome.mutter.keybindings toggle-tiled-left "['<Super>Left']"
-    gsettings set org.gnome.mutter.keybindings toggle-tiled-right "['<Super>Right']"
-    gsettings set org.gnome.desktop.wm.keybindings maximize "['<Super>Up']"
-    gsettings set org.gnome.desktop.wm.keybindings unmaximize "['<Super>Down']"
-fi
+# Super+arrows: GNOME's own halves, maximize and restore.
+gsettings set org.gnome.mutter.keybindings toggle-tiled-left "['<Super>Left']"
+gsettings set org.gnome.mutter.keybindings toggle-tiled-right "['<Super>Right']"
+gsettings set org.gnome.desktop.wm.keybindings maximize "['<Super>Up']"
+gsettings set org.gnome.desktop.wm.keybindings unmaximize "['<Super>Down']"
 # Busy apps (games, compiles) get 20s before GNOME shows "not responding" (default 5s).
 gsettings set org.gnome.mutter check-alive-timeout 20000
 
@@ -714,6 +776,18 @@ gsettings set org.gnome.mutter check-alive-timeout 20000
 # fresh desktop. Ctrl+Alt+arrows stay free for Zen Browser.
 gsettings set org.gnome.mutter dynamic-workspaces true
 gsettings set org.gnome.mutter workspaces-only-on-primary true
+
+# A fresh install that still has Fedora's own wallpaper gets MK's first (Super+W cycles them and
+# yours in Pictures/Wallpapers); a wallpaper you chose is never replaced.
+case "$(gsettings get org.gnome.desktop.background picture-uri-dark)" in
+    *"/usr/share/backgrounds/"*|"''")
+        if [[ -f "$MK_SHARE/assets/wallpapers/nordic-fjord-aurora.jpg" ]]; then
+            for key in picture-uri picture-uri-dark; do
+                gsettings set org.gnome.desktop.background "$key" "file://$MK_SHARE/assets/wallpapers/nordic-fjord-aurora.jpg"
+            done
+        fi
+        ;;
+esac
 
 # 6. Clean Calendar & Panel Defaults
 gsettings set org.gnome.desktop.calendar show-weekdate false
@@ -767,17 +841,47 @@ gsettings set org.gnome.desktop.peripherals.touchpad click-method 'fingers'
 gsettings set org.gnome.desktop.peripherals.touchpad tap-and-drag-lock false
 gsettings set org.gnome.desktop.peripherals.touchpad accel-profile 'default'
 gsettings set org.gnome.desktop.interface show-battery-percentage true
+# behind any wallpaper: solid black (never a colour seam at an edge of a live wallpaper)
+gsettings set org.gnome.desktop.background primary-color '#000000'
+gsettings set org.gnome.desktop.background color-shading-type 'solid'
 gsettings set org.gnome.desktop.interface clock-show-weekday true
 gsettings set org.gnome.settings-daemon.plugins.color night-light-enabled true
 
 # 7. Smooth Animation Performance Tweaks
 ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.overview blur false
 ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.lockscreen blur false
+# The panel when Blur my Shell is on: dynamic blur (it follows what's behind), the
+# background overridden only while a window touches the bar, the default style
+# (style-panel 0), so it sits with MK's own glass islands instead of fighting them.
 ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel blur true
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel static-blur true
+ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel static-blur false
+ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel override-background true
+ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel override-background-dynamically true
+ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel style-panel 0
 # Fractional scaling (e.g. 125%) without blur: native framebuffer scaling, and
 # X11 apps (Steam, many games) rendered at native size instead of upscaled.
-gsettings_append org.gnome.mutter experimental-features scale-monitor-framebuffer xwayland-native-scaling
+# (GNOME 51 has both built in and no longer has the experimental-features key.)
+if gsettings list-keys org.gnome.mutter | grep -qx experimental-features; then
+    gsettings_append org.gnome.mutter experimental-features scale-monitor-framebuffer xwayland-native-scaling
+fi
+
+# A saved setting that names a file this machine doesn't have (a wallpaper photo or video from
+# the machine it was exported on) is left out, so the extension keeps its own default instead of
+# pointing at nothing (a blank lock screen, a wallpaper player started for a missing file).
+drop_missing_files() {
+    local line value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" =~ ^[a-z0-9-]+=\'(file://)?(/[^\']*)\'$ ]]; then
+            value="${BASH_REMATCH[2]}"
+            [[ -n "${BASH_REMATCH[1]}" ]] && printf -v value '%b' "${value//%/\\x}"   # (file:// URIs: %20 and co.)
+            if [[ ! -e "$value" ]]; then
+                echo "    [*] Left out ${line%%=*} (no $value on this machine)" >&2
+                continue
+            fi
+        fi
+        printf '%s\n' "$line"
+    done
+}
 
 # Saved extension preferences (config/extension-settings/, written by `mk export`).
 # Loaded after the defaults above, so your own tuned values win.
@@ -789,8 +893,21 @@ for settings in "$SCRIPT_DIR"/config/extension-settings/*.dconf; do
         echo "    [*] Skipped $(basename "$settings") (missing '# dconf path:' header)"
         continue
     fi
-    sed "s|__USER_HOME__|$HOME|g" "$settings" | dconf load "$path"
+    # (__USER_HOME__ from `mk export`; a literal /home/<someone>/ from an older dump is this home too)
+    sed -E -e "s|__USER_HOME__|$HOME|g" -e "s#/home/[^/']+/#$HOME/#g" "$settings" | drop_missing_files | dconf load "$path"
 done
+# Blur my Shell's top bar: dynamic blur, its background overridden only while a window
+# touches the bar, the default style (straight to dconf: in place even before the
+# extension's schema is installed)
+dconf write /org/gnome/shell/extensions/blur-my-shell/panel/blur true
+dconf write /org/gnome/shell/extensions/blur-my-shell/panel/static-blur false
+dconf write /org/gnome/shell/extensions/blur-my-shell/panel/override-background true
+dconf write /org/gnome/shell/extensions/blur-my-shell/panel/override-background-dynamically true
+dconf write /org/gnome/shell/extensions/blur-my-shell/panel/style-panel 0
+# and no Dash to Dock blur: MK's dock isn't Dash to Dock, and that pass only ever left a
+# rectangle of blurred still wallpaper where a dock would be
+dconf write /org/gnome/shell/extensions/blur-my-shell/dash-to-dock/blur false
+fi  # (FRESH: default settings)
 
 # 8. Modern Modal Dialog Styling (written once; re-runs don't append again)
 SHELL_CSS="$HOME/.config/gnome-shell/gnome-shell.css"
@@ -835,13 +952,90 @@ $CSS_MARKER
 CSSEOF
 fi
 
+# 8a. Audio routing: apps follow the default output (WirePlumber stops pinning them
+# to a remembered one, e.g. Easy Effects' sink, which left Spotify and browsers
+# silent), and mk-audio-init checks the stack and the output at every login.
+# The drop-in takes effect when WirePlumber next starts (login, or
+# ./scripts/setup-audio.sh now); a sync never restarts audio for it.
+install -Dm644 "$SCRIPT_DIR/config/wireplumber/51-mk-follow-default.conf" \
+    "$HOME/.config/wireplumber/wireplumber.conf.d/51-mk-follow-default.conf"
+# the built-in speaker outranks HDMI and virtual outputs at every boot (read at the next login)
+install -Dm644 "$SCRIPT_DIR/config/wireplumber/52-prefer-hardware-speaker.conf" \
+    "$HOME/.config/wireplumber/wireplumber.conf.d/52-prefer-hardware-speaker.conf"
+# B&O-style tuning for the built-in speakers (a PipeWire smart filter; bin/mk-bo-tuning).
+# Installed here, applied at the next login: a sync never restarts the sound.
+"$HOME/.local/bin/mk-bo-tuning" install || echo "    [*] B&O tuning: not installed this time"
+cat > "$HOME/.config/systemd/user/mk-audio-init.service" << 'UNIT'
+[Unit]
+Description=MK Workstation: sound for every app at login (bin/mk-audio-init)
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service wireplumber.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mk-audio-init --watch
+TimeoutStartSec=45
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target
+UNIT
+if systemctl --user daemon-reload 2> /dev/null; then
+    systemctl --user enable mk-audio-init.service &> /dev/null || true
+fi
+
+# 8b. Audio: only repaired when a service is down (a sync never cuts what's playing)
+if ! "$SCRIPT_DIR/scripts/repair-audio.sh" --check >/dev/null 2>&1; then
+    echo "==> Audio services were down: restarting them..."
+    "$SCRIPT_DIR/scripts/repair-audio.sh" || echo "    [!] Audio repair failed: run scripts/repair-audio.sh --force"
+fi
+
+# 8c. Terminal helpers (alert-when-done): ~/.bashrc sources the installed copy, added once
+install -Dm644 "$SCRIPT_DIR/config/bashrc_mk.sh" "$HOME/.config/mk-workstation/bashrc_mk.sh"
+# shellcheck disable=SC2016  # (written into ~/.bashrc as it is: $HOME expands when bash reads it)
+BASHRC_LINE='[ -f "$HOME/.config/mk-workstation/bashrc_mk.sh" ] && . "$HOME/.config/mk-workstation/bashrc_mk.sh"'
+if ! grep -qF "mk-workstation/bashrc_mk.sh" "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n# MK Workstation terminal helpers\n%s\n' "$BASHRC_LINE" >> "$HOME/.bashrc"
+fi
+
 # 9. Register Custom Hotkeys
 echo "==> Registering MK custom shortcuts..."
 remove_legacy_shortcuts
 # Every shortcut: config/shortcuts.conf, then your changes from the Shortcuts
 # window (Super+/) in ~/.config/mk-workstation/shortcuts.conf. Runs after the
 # saved extension settings, so your choices win over extension defaults too.
-PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts
+# Fresh install: all of them (each noted in shortcuts-applied); update: only shortcuts MK added
+# since, so a key you changed in GNOME Settings is never put back.
+SHORTCUTS_LEDGER="$HOME/.config/mk-workstation/shortcuts-applied"
+if (( FRESH )); then
+    PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts --record "$SHORTCUTS_LEDGER"
+else
+    PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts --only-new "$SHORTCUTS_LEDGER"
+fi
+
+# Super+W (the wallpaper grid) and Super+Space (the command palette) are MK Shell Engine's: a GNOME
+# binding holding exactly one of them loses that key (and only that one), so both always register.
+# (Keyboard layouts switch with Super+Alt+Space: config/shortcuts.conf.)
+python3 - << 'PY' || true
+import gi
+from gi.repository import Gio
+TAKEN = {"<super>w", "<super>space"}
+source = Gio.SettingsSchemaSource.get_default()
+for schema_id in ("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings"):
+    schema = source.lookup(schema_id, True)
+    if not schema:
+        continue
+    settings = Gio.Settings.new(schema_id)
+    for key in schema.list_keys():
+        if schema.get_key(key).get_value_type().dup_string() != "as":
+            continue
+        keys = settings.get_strv(key)
+        kept = [k for k in keys if k.lower().replace("<mod4>", "<super>") not in TAKEN]
+        if kept != keys:
+            settings.set_strv(key, kept)
+            print(f"    [*] {schema_id.split('.')[-2]} {key}: freed {', '.join(set(keys) - set(kept))} for MK")
+Gio.Settings.sync()
+PY
 
 # Drop your own custom shortcuts that run exactly what an mk-* shortcut now
 # runs (such as an older "Launch Obsidian" on Super+N), so no key is bound twice.
@@ -864,9 +1058,36 @@ dedupe_custom_shortcuts() {
     local IFS=,
     gsettings set "$MEDIA_KEYS" custom-keybindings "[${kept[*]}]"
 }
-dedupe_custom_shortcuts
+(( FRESH )) && dedupe_custom_shortcuts
 
-echo "✔ Workstation configurations synchronized."
+# The folders MK's tools save to and read from, on any account (made if missing)
+mkdir -p "$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots" \
+    "$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")/Wallpapers" \
+    "$HOME/.config/mk" "$HOME/.local/bin" "$HOME/.config/pipewire/pipewire.conf.d"
+
+echo "==> Checking packages..."
+check_deps || true
+# One camera app: GNOME's Camera (snapshot). Duplicates installed for your account alone go now;
+# system-wide ones are named (sync runs as you: `sudo ./setup.sh` removes them).
+if flatpak info --user hu.irl.cameractrls &> /dev/null; then
+    flatpak uninstall --user -y --noninteractive hu.irl.cameractrls &> /dev/null &&
+        echo "    [+] Removed Camera Controls (duplicate camera app)"
+fi
+dupes=()
+for pkg in kamoso cheese guvcview droidcam cameractrls; do
+    rpm -q "$pkg" &> /dev/null && dupes+=("$pkg")
+done
+flatpak info --system hu.irl.cameractrls &> /dev/null && dupes+=("hu.irl.cameractrls (Flatpak)")
+if (( ${#dupes[@]} )); then
+    echo "    [*] Duplicate camera apps installed: ${dupes[*]} (GNOME's Camera is the one MK keeps;"
+    echo "        sudo ./setup.sh removes them)"
+fi
+if (( FRESH )); then
+    mkdir -p "$(dirname "$MARKER")"
+    date -Iseconds > "$MARKER"
+fi
+synced=$(git -C "$SCRIPT_DIR" log -1 --format='%h %s' 2> /dev/null | cut -c1-90 || true)
+echo "✔ Workstation configurations synchronized${synced:+ (commit $synced)}."
 if (( NEW_EXTENSIONS )); then
     echo "  New extensions were installed: log out and back in to load them."
 fi

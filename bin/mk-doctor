@@ -117,7 +117,7 @@ if ! command -v howdy &>/dev/null; then
     warn "Howdy isn't installed" "Run: sudo ./setup.sh"
 else
     for pam in /etc/pam.d/gdm-password /etc/pam.d/sudo; do
-        if grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
+        if grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
             ok "Enabled for $(basename "$pam")"
         else
             warn "Not enabled for $(basename "$pam")" "Run: mk face"
@@ -168,7 +168,6 @@ if compgen -G "/sys/class/power_supply/BAT*" > /dev/null; then
         warn "Smart power isn't running" "Run: mk power on"
     fi
 fi
-ok "Effects: $(cat "$HOME/.config/mk-workstation/effects" 2>/dev/null || echo auto) (mk effects full | lite | auto)"
 shortcuts=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "/mk-" | wc -l)
 if (( shortcuts >= 5 )); then
     ok "MK shortcuts registered ($shortcuts)"

@@ -1,13 +1,15 @@
 // Clipboard history (Super+V): a deck in the middle of the screen over a
 // dimmed, blurred backdrop (Esc or a click outside closes it). A click copies
 // an entry back to the clipboard (nothing is typed for you: paste with
-// Ctrl+V). Tabs: All, Images, Text, Pinned; under Pinned, a switch between
-// pinned text and pinned pictures, so a few big screenshots never bury your
-// pinned snippets. Pictures show as previews with their size, 👁 opens one
-// full size; "Hide screenshots" folds every picture outside the Images tab
-// into a one-line row (remembered). Text can be edited before you paste
-// it; 🏷 tags an entry (#code, #receipt) and the search box finds tags with #;
-// pins stay on top. Clear keeps the pinned ones.
+// Ctrl+V). Tabs: All, Text, Images: the history, newest first, with starred
+// entries floating on top (unstarred, an entry drops back to its place in
+// time; "Hide" keeps starred ones out of these tabs); and Pinned, the one
+// home for starred entries, filtered All pinned / Code & text / Screenshots.
+// Pictures show as previews with their size, the eye opens one full
+// size; "Compact" turns pictures outside the Images tab into slim
+// rows. Both switches are remembered. Text can be edited before you paste it;
+// the tag button tags an entry (#code, #receipt) and the search box finds tags with #.
+// Clear keeps the pinned ones.
 //
 // Kept in ~/.cache/mk-workstation/clipboard (a folder only you can open): the
 // last 60 entries plus pinned ones. Copies from password managers (and any
@@ -19,14 +21,40 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
-const TABS = [['all', '📋 All'], ['images', '🖼️ Images'], ['text', '📝 Text'], ['pinned', '⭐ Pinned']];
+// a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
+function fullLabel(text) {
+    const label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER});
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    return label;
+}
+
+// a copied colour (#rgb, #rrggbb, #rrggbbaa, rgb() / rgba()), checked strictly before it's used in a style
+function colourOf(text) {
+    const t = (text ?? '').trim();
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t))
+        return t;
+    const m = t.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0|1|0?\.\d+)\s*)?\)$/i);
+    if (m && [m[1], m[2], m[3]].every(v => Number(v) <= 255))
+        return m[4] !== undefined ? `rgba(${m[1]},${m[2]},${m[3]},${m[4]})` : `rgb(${m[1]},${m[2]},${m[3]})`;
+    return null;
+}
+
+const TABS = [['all', 'All', 'view-paged-symbolic'], ['text', 'Text', 'text-x-generic-symbolic'],
+    ['images', 'Images', 'image-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
+const PIN_KINDS = [['all', 'All pinned'], ['text', 'Code & text'], ['images', 'Screenshots']];
 
 const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const STORE = GLib.build_filenamev([DIR, 'history.json']);
-const VIEW = GLib.build_filenamev([DIR, 'view.json']);   // the switches: {pinned: 'text'|'images', foldImages}
+const VIEW = GLib.build_filenamev([DIR, 'view.json']);   // the switches: {pinned, foldImages, hide_pinned_in_stream}
+// Picking an entry (here, or on the calendar's clipboard shelf) never reorders the history:
+// every entry keeps its place, and the one on the clipboard now carries a "Selected" badge.
+// The pick is written to view.json (selected, selected_at) before the clipboard changes, so
+// the copy it causes isn't taken for a new one.
+const PICK_GRACE_MS = 3000;
 const KEEP = 60;
 const MAX_TEXT = 100000;  // characters; longer copies are kept cut short
 const SECRET_HINT = 'x-kde-passwordManagerHint';
@@ -112,13 +140,19 @@ export class ClipboardHistory {
     }
 
     _loadView() {
-        const view = {pinned: 'text', foldImages: false};
+        const view = {pinned: 'all', foldImages: false, hide_pinned_in_stream: false, pinned_on_top: true};
         try {
             const [ok, bytes] = GLib.file_get_contents(VIEW);
             const saved = ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
-            if (saved.pinned === 'images')
-                view.pinned = 'images';
+            if (PIN_KINDS.some(([k]) => k === saved.pinned))
+                view.pinned = saved.pinned;
             view.foldImages = saved.foldImages === true;
+            view.selected = saved.selected ?? null;
+            view.selected_at = saved.selected_at ?? 0;
+            // Starred entries now sit on top of the history; a view.json from before
+            // that (no pinned_on_top) had them hidden there, so they show again once.
+            if (saved.pinned_on_top)
+                view.hide_pinned_in_stream = saved.hide_pinned_in_stream === true;
         } catch (e) {
             // first time: text first, pictures shown
         }
@@ -136,12 +170,13 @@ export class ClipboardHistory {
 
     // what decides the list beyond the entries and the search: the tab, and the two switches
     _viewKey() {
-        return `${this._tab}/${this._view.pinned}/${this._view.foldImages}`;
+        return `${this._tab}/${this._view.pinned}/${this._view.foldImages}/${this._view.hide_pinned_in_stream}`;
     }
 
-    // a picture outside the Images tab, with "Hide screenshots" on: a one-line row instead of a preview
+    // a picture as a slim row instead of a preview: always in Pinned (so pinned text stays in sight), and
+    // outside the Images tab when Compact pictures is on
     _folded(item) {
-        return !!item.image && this._view.foldImages && this._tab !== 'images';
+        return !!item.image && (this._tab === 'pinned' || (this._view.foldImages && this._tab !== 'images'));
     }
 
     _save() {
@@ -162,7 +197,23 @@ export class ClipboardHistory {
         }
     }
 
+    // the entry picked from the history (here or on the calendar's shelf) a moment ago?
+    _picked(match) {
+        try {
+            const [ok, bytes] = GLib.file_get_contents(VIEW);
+            const view = ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
+            const item = this._items.find(match);
+            if (item && view.selected === item.id && Date.now() - (view.selected_at ?? 0) < PICK_GRACE_MS) {
+                this._selected = item.id;
+                return true;
+            }
+        } catch {}
+        return false;
+    }
+
     _toTop(match, make) {
+        if (this._picked(match))
+            return;                          // (picked from the list: it keeps its place)
         const old = this._items.find(match);
         this._items = this._items.filter(i => i !== old);
         const item = old ?? make();
@@ -289,11 +340,11 @@ export class ClipboardHistory {
         card.set_pivot_point(0.5, 0.5);
         if (card.opacity === 255 && !this._closing) {
             card.opacity = 0;
-            card.scale_x = card.scale_y = 0.96;
+            card.scale_x = card.scale_y = 0.97;
         }
         this._closing = false;
-        card.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: 120,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        card.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_BACK});   // (a small spring past 1 and back)
         global.stage.set_key_focus(this._entry.clutter_text);
     }
 
@@ -301,6 +352,7 @@ export class ClipboardHistory {
         const d = this._dialog;
         if (!d || !this._shown)
             return;
+        this._closeEditor();                         // (opened again, it's the list)
         this._shown = false;
         this._closing = true;
         const card = d.dialogLayout;
@@ -343,34 +395,49 @@ export class ClipboardHistory {
         head.add_child(clear);
         box.add_child(head);
         const tabs = new St.BoxLayout({style_class: 'mk-clip-tabs'});
-        this._tabButtons = TABS.map(([key, label]) => {
-            const b = new St.Button({label, style_class: 'mk-clip-tab', can_focus: true, toggle_mode: true,
-                checked: key === 'all'});
+        this._tabButtons = TABS.map(([key, label, icon]) => {
+            const inner = new St.BoxLayout({style: 'spacing: 6px;'});
+            inner.add_child(new St.Icon({icon_name: icon, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+            inner.add_child(fullLabel(label));
+            const b = new St.Button({child: inner, style_class: 'mk-clip-tab', can_focus: true, toggle_mode: true,
+                checked: key === 'all', accessible_name: label});
             b.connect('clicked', () => {
                 this._tab = key;
                 for (const [k, other] of this._tabButtons)
                     other.checked = k === key;
                 this._pinBar.visible = key === 'pinned';
+                this._streamButton.visible = key !== 'pinned';
                 this._fill();
             });
             tabs.add_child(b);
             return [key, b];
         });
         tabs.add_child(new St.Widget({x_expand: true}));
-        this._foldButton = new St.Button({style_class: 'mk-clip-tab mk-clip-fold', can_focus: true, toggle_mode: true,
-            checked: this._view.foldImages, label: '👁️ Hide screenshots',
-            accessible_name: 'Fold pictures into one-line rows (the Images tab still shows them)'});
-        this._foldButton.connect('clicked', () => {
-            this._view.foldImages = this._foldButton.checked;
-            this._saveView();
-            this._fill();
-        });
-        tabs.add_child(this._foldButton);
+        const toggle = (icon, label, key, tip) => {
+            const inner = new St.BoxLayout({style: 'spacing: 6px;'});
+            inner.add_child(new St.Icon({icon_name: icon, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+            inner.add_child(fullLabel(label));
+            const b = new St.Button({child: inner, style_class: 'mk-clip-tab mk-clip-fold', can_focus: true,
+                toggle_mode: true, checked: this._view[key], accessible_name: tip});
+            b.connect('clicked', () => {
+                this._view[key] = b.checked;
+                this._saveView();
+                this._fill();
+            });
+            tabs.add_child(b);
+            return b;
+        };
+        // pinned entries live in Pinned; switched off, this mixes them back into the history in their place in time
+        // (short labels, so they're never cut to "Hide ..." or "Comp...")
+        this._streamButton = toggle('view-conceal-symbolic', 'Hide', 'hide_pinned_in_stream',
+            'Hide pinned entries from All, Text and Images (they are always in Pinned)');
+        this._foldButton = toggle('view-list-symbolic', 'Compact', 'foldImages',
+            'Pictures as slim rows (the Images tab still shows them full)');
         box.add_child(tabs);
-        // Pinned: text and pictures apart (text first)
+        // Pinned: everything starred, or only its text, or only its pictures
         this._pinBar = new St.BoxLayout({style_class: 'mk-clip-segment', visible: false,
             x_align: Clutter.ActorAlign.START});
-        this._pinButtons = [['text', '📝 Pinned text'], ['images', '🖼️ Pinned images']].map(([kind, label]) => {
+        this._pinButtons = PIN_KINDS.map(([kind, label]) => {
             const b = new St.Button({label, style_class: 'mk-clip-seg', can_focus: true, toggle_mode: true,
                 checked: this._view.pinned === kind});
             b.connect('clicked', () => {
@@ -384,7 +451,7 @@ export class ClipboardHistory {
             return [kind, b];
         });
         box.add_child(this._pinBar);
-        this._list = new St.BoxLayout({vertical: true, style_class: 'mk-clip-list'});
+        this._list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-list'});
         this._scroll = new St.ScrollView({style_class: 'mk-clip-scroll', child: this._list,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
         box.add_child(this._scroll);
@@ -468,9 +535,10 @@ export class ClipboardHistory {
             }
         }
         const q = this._entry.get_text().toLowerCase().trim();
-        const inTab = i => this._tab === 'all' || (this._tab === 'images' && i.image) ||
-            (this._tab === 'text' && i.text) ||
-            (this._tab === 'pinned' && i.pinned && (this._view.pinned === 'images' ? !!i.image : !!i.text));
+        const pinKind = i => this._view.pinned === 'all' || (this._view.pinned === 'images' ? !!i.image : !!i.text);
+        const stream = i => !i.pinned || !this._view.hide_pinned_in_stream;
+        const inTab = i => this._tab === 'pinned' ? i.pinned && pinKind(i) :
+            stream(i) && (this._tab === 'all' || (this._tab === 'images' && i.image) || (this._tab === 'text' && i.text));
         const matches = i => {
             if (!q)
                 return true;
@@ -480,13 +548,16 @@ export class ClipboardHistory {
             return tags.some(t => t.includes(q)) ||
                 (i.text ? i.text.toLowerCase().includes(q) : 'image picture screenshot'.includes(q));
         };
-        const shown = [...this._items.filter(i => i.pinned), ...this._items.filter(i => !i.pinned)]
-            .filter(i => inTab(i) && matches(i));
+        // newest first, as copied; starred entries float to the top (newest starred first) and drop
+        // back to their place in time when unstarred
+        const shown = this._items.filter(i => inTab(i) && matches(i));
+        if (this._tab !== 'pinned')
+            shown.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));   // (a stable sort keeps the order within each)
         this._filled = [this._version, this._viewKey(), q];
         this._first = shown[0] ?? null;
         this._firstButton = null;
         if (!shown.length) {
-            const none = this._tab === 'pinned' ? `No pinned ${this._view.pinned === 'images' ? 'pictures' : 'text'} yet: ☆ pins one.` :
+            const none = this._tab === 'pinned' ? 'Nothing pinned here yet: the star on an entry pins it.' :
                 'Copy something and it shows up here.';
             this._empty = new St.Label({text: q ? 'Nothing matches.' : none,
                 style_class: 'mk-clip-empty'});
@@ -533,7 +604,9 @@ export class ClipboardHistory {
     }
 
     _card(item, folded = false) {
-        const card = new St.BoxLayout({style_class: `mk-clip-card${item.pinned ? ' pinned' : ''}${folded ? ' folded' : ''}`});
+        const selected = item.id === (this._selected ?? this._view.selected);
+        const card = new St.BoxLayout({style_class: `mk-clip-card${item.pinned ? ' pinned' : ''}${folded ? ' folded' : ''}` +
+            `${selected ? ' mk-clip-selected' : ''}`});
         const main = new St.Button({style_class: 'mk-clip-main', can_focus: true, x_expand: true,
             x_align: Clutter.ActorAlign.FILL});
         if (item.image && folded) {                    // one line: a small swatch, what it is and its size
@@ -558,20 +631,40 @@ export class ClipboardHistory {
             const label = new St.Label({text: item.text.split('\n').slice(0, 4).join('\n').slice(0, 400),
                 style_class: 'mk-clip-text', x_expand: true});
             label.clutter_text.line_wrap = true;
-            main.set_child(label);
+            const colour = colourOf(item.text);
+            if (colour) {                            // a colour: its swatch beside it
+                const row = new St.BoxLayout({style: 'spacing: 10px;', x_expand: true});
+                row.add_child(new St.Widget({style_class: 'mk-clip-swatch', style: `background-color: ${colour};`,
+                    y_align: Clutter.ActorAlign.CENTER}));
+                row.add_child(label);
+                main.set_child(row);
+            } else {
+                main.set_child(label);
+            }
         }
         if (item.tags?.length) {
-            const column = new St.BoxLayout({vertical: true, x_expand: true, style: 'spacing: 4px;'});
+            const column = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 4px;'});
             const content = main.get_child();
             main.set_child(column);
             column.add_child(content);
             column.add_child(new St.Label({text: item.tags.map(t => `#${t}`).join('  '), style_class: 'mk-clip-tags'}));
         }
+        // on the clipboard now: a small pill in a row of its own above the content (never laid over
+        // the words: a long link stays readable), and the card's glowing accent edge (CSS)
+        if (selected) {
+            const content = main.get_child();
+            const column = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true,
+                style_class: 'mk-clip-selected-column'});
+            main.set_child(column);
+            column.add_child(new St.Label({text: '✓ Selected', style_class: 'mk-clip-selected-badge',
+                x_align: Clutter.ActorAlign.START}));
+            column.add_child(content);
+        }
         main.connect('clicked', () => this._copy(item));
         main.connect('key-press-event', (_a, event) => this._cardKey(main, item, event));
         card._mkMain = main;
         card.add_child(main);
-        const tools = new St.BoxLayout({vertical: !folded, style_class: 'mk-clip-tools'});
+        const tools = new St.BoxLayout({orientation: folded ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL, style_class: 'mk-clip-tools'});
         const tool = (icon, tip, fn) => {
             const b = new St.Button({style_class: 'mk-clip-tool', can_focus: true, accessible_name: tip,
                 child: new St.Icon({icon_name: icon, icon_size: 14})});
@@ -588,6 +681,18 @@ export class ClipboardHistory {
             tool('view-reveal-symbolic', 'Preview full size', () => this._preview(item));
         if (item.text)
             tool('document-edit-symbolic', 'Edit', () => this._edit(card, item));
+        if (item.text && /^https?:\/\/\S+$/i.test(item.text.trim())) {
+            tool('web-browser-symbolic', 'Open link', () => {
+                this._hide();
+                try {
+                    Gio.AppInfo.launch_default_for_uri(item.text.trim(), global.create_app_launch_context(0, -1));
+                } catch (e) {
+                    console.warn(`mk-indicator: open link: ${e.message}`);
+                }
+            });
+        }
+        if (item.text)                               // (the text alone, into the window you came from)
+            tool('edit-paste-symbolic', 'Paste as plain text', () => this._copy(item, true));
         tool('bookmark-new-symbolic', 'Tags', () => this._tagEdit(card, item));
         tool('edit-delete-symbolic', 'Delete', () => {
             this._forget(item);
@@ -620,7 +725,7 @@ export class ClipboardHistory {
         copy.connect('clicked', () => this._copy(item));
         row.add_child(back);
         row.add_child(copy);
-        this._preview_box = new St.BoxLayout({vertical: true, style: 'spacing: 8px;'});
+        this._preview_box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style: 'spacing: 8px;'});
         this._preview_box.add_child(big);
         this._preview_box.add_child(row);
         this._list.add_child(this._preview_box);
@@ -646,45 +751,82 @@ export class ClipboardHistory {
         global.stage.set_key_focus(entry.clutter_text);
     }
 
-    // Change the text in place: Save keeps it in the history (and copies it).
+    // Edit an entry, isolated: the list (and the search and filters) step aside while you edit, so a
+    // long, many-line text can never spill over the rows below. The text sits in its own bounded,
+    // scrolling viewport (160-260 px, wrapped, on an opaque ground) with its length and lines below,
+    // Cancel and Save and copy. Save keeps it in the history (and copies it).
     _edit(card, item) {
         this._forget(item);
-        card.destroy_all_children();
-        const column = new St.BoxLayout({vertical: true, x_expand: true, style: 'spacing: 6px;'});
+        this._closeEditor();
+        const box = this._scroll.get_parent();
+        const aside = [this._scroll, this._pinBar, this._entry].filter(Boolean);
+        aside.forEach(a => a.hide());
+        const editor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-editor',
+            x_expand: true});
         const entry = new St.Entry({text: item.text, can_focus: true, x_expand: true, style_class: 'mk-clip-edit'});
         entry.clutter_text.single_line_mode = false;
         entry.clutter_text.line_wrap = true;
+        entry.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         entry.clutter_text.activatable = false;
-        column.add_child(entry);
-        const row = new St.BoxLayout({style: 'spacing: 6px;', x_align: Clutter.ActorAlign.END});
+        const view = new St.ScrollView({style_class: 'mk-clip-edit-scroll', child: entry, clip_to_allocation: true,
+            hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
+        editor.add_child(view);
+        const bar = new St.BoxLayout({style_class: 'mk-clip-edit-bar', x_expand: true});
+        const count = new St.Label({style_class: 'mk-clip-edit-count', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const recount = () => {
+            const text = entry.get_text();
+            count.text = `${text.length} characters · ${text.split('\n').length} lines`;
+        };
+        entry.clutter_text.connect('text-changed', recount);
+        recount();
         const cancel = new St.Button({label: 'Cancel', style_class: 'button', can_focus: true});
-        cancel.connect('clicked', () => this._fill());
+        cancel.connect('clicked', () => {
+            this._closeEditor();
+            this._fill();
+        });
         const save = new St.Button({label: 'Save and copy', style_class: 'button default', can_focus: true});
         save.connect('clicked', () => {
             const text = entry.get_text();
             if (text.trim())
                 item.text = text;
+            this._closeEditor();
             this._copy(item);
         });
-        row.add_child(cancel);
-        row.add_child(save);
-        column.add_child(row);
-        card.add_child(column);
+        bar.add_child(count);
+        bar.add_child(cancel);
+        bar.add_child(save);
+        editor.add_child(bar);
+        box.add_child(editor);
+        this._editor = {editor, aside};
         global.stage.set_key_focus(entry.clutter_text);
     }
 
+    _closeEditor() {
+        if (!this._editor)
+            return;
+        const {editor, aside} = this._editor;
+        this._editor = null;
+        editor.destroy();
+        aside.forEach(a => a.show());
+    }
+
     _copy(item, paste = false) {
+        // the pick first, so the copy it causes keeps the entry where it is
+        this._view.selected = item.id;
+        this._view.selected_at = Date.now();
+        this._saveView();
         if (item.image) {
-            try {
-                const [, data] = GLib.file_get_contents(item.image);
-                this._clipboard.set_content(St.ClipboardType.CLIPBOARD, 'image/png', new GLib.Bytes(data));
-            } catch (e) {
-                return;
-            }
+            // (read off the compositor's thread: a picture can be megabytes)
+            Gio.File.new_for_path(item.image).load_bytes_async(null, (file, res) => {
+                try {
+                    const [bytes] = file.load_bytes_finish(res);
+                    this._clipboard?.set_content(St.ClipboardType.CLIPBOARD, 'image/png', bytes);
+                } catch {}                           // (the file's gone: nothing to copy)
+            });
         } else {
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
         }
-        this._toTop(i => i === item, () => item);
+        this._selected = item.id;            // (no reordering: the badge moves instead)
         this._hide();
         if (paste)
             this._pasteInto(this._target);
@@ -698,7 +840,7 @@ export class ClipboardHistory {
             if (target && !target.has_focus())
                 Main.activateWindow(target);
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
-                const seat = Clutter.get_default_backend().get_default_seat();
+                const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();   // (GNOME 51: no get_default_backend)
                 this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
                 const keys = TERMINALS.test(target?.get_wm_class() ?? '')
                     ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v] : [Clutter.KEY_Control_L, Clutter.KEY_v];

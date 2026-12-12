@@ -3,7 +3,14 @@
 // song title (cut short with "…", never scrolling). Its menu has the art with a
 // glow in the art's own colour, title and artist, a seek bar, controls, and
 // More: album, player, which speakers or headphones to use, Open player.
-// The tile fades out when playback stops and fades back in when it starts.
+// The tile fades out when playback stops (or stays paused for 20 s, or the
+// player quits) and fades back in when it starts. The record turns once every
+// 3.2 s while it plays; on pause it coasts on 45 degrees and stops (like a
+// turntable), on play it spins back up in 0.45 s, and when the player goes it
+// turns back upright. The song-changed pill never shows over a full-screen
+// window (a video's own controls). A skip in a browser shows the new song at
+// once (Next / Previous, from the media keys or the tile). With no album art (many
+// browser videos) it shows a YouTube page's thumbnail, else the player's icon.
 //
 // config/media.conf, yours in ~/.config/mk-workstation/media.conf:
 //   MEDIA=on|off      off removes the tile completely
@@ -17,6 +24,7 @@
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
+import Meta from 'gi://Meta';
 import Graphene from 'gi://Graphene';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
@@ -34,6 +42,32 @@ import { expectFocus } from './focus.js';
 const PREFIX = 'org.mpris.MediaPlayer2.';
 const PATH = '/org/mpris/MediaPlayer2';
 const PLAYER = 'org.mpris.MediaPlayer2.Player';
+// playerctl's daemon re-publishes whichever player was active last under its own name: a mirror, not a
+// player. Counted as one, it could keep the tile on a song after Spotify quit (a ghost).
+const MIRRORS = new Set([`${PREFIX}playerctld`]);
+// the live wallpaper's own players (the lock screen's video, the desktop's) are never media to show
+const WALLPAPER = /LiveLockScreen|mk.?live.?wallpaper/i;
+const isPlayer = name => name.startsWith(PREFIX) && !MIRRORS.has(name) && !WALLPAPER.test(name);
+// a player playing one of the live wallpaper files (any player) is the wallpaper, not music
+function wallpaperFiles() {
+    const files = new Set();
+    try {
+        const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([GLib.get_user_config_dir(), 'mk', 'wallpaper.json']));
+        const desk = ok ? JSON.parse(new TextDecoder().decode(bytes)).desktop : '';
+        if (desk)
+            files.add(Gio.File.new_for_path(desk).get_uri());
+    } catch {}
+    try {
+        const ext = Main.extensionManager.lookup('wack-sonoma-lockscreen@rinzler69-wastaken.github.com');
+        const s = ext?.stateObj?._settings;
+        for (const k of ['desktop-wallpaper-path', 'background-video-path']) {
+            const p = s?.get_string(k);
+            if (p)
+                files.add(Gio.File.new_for_path(p).get_uri());
+        }
+    } catch {}
+    return files;
+}
 const USER_CONF = GLib.build_filenamev([GLib.get_user_config_dir(), 'mk-workstation', 'media.conf']);
 const DEFAULT_CONF = GLib.build_filenamev([GLib.get_user_data_dir(), 'mk-workstation', 'config', 'media.conf']);
 const ART_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'album-art']);
@@ -58,7 +92,20 @@ export function mediaConf() {
 }
 
 const ART_MAX = 5 * 1024 * 1024;
+// A YouTube page's own thumbnail, for browsers that give a page address but no art.
+function youtubeThumb(url) {
+    const m = (url ?? '').match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+    return m ? `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` : null;
+}
+
 const BROWSER_STEADY_MS = 4000;
+const SKIP_GRACE_MS = 6000;      // a title change this soon after a skip is the skip, not a preview
+const SPIN_MS = 3200, SPIN_UP_MS = 450, COAST_MS = 600, COAST_DEG = 45;
+// A paused player stays on the tile this long, then the tile fades away (a
+// tab or app left paused in the background isn't "playing" any more).
+// screen recordings, screenshots, throwaway page blobs and temporary previews: never in the bar
+const EPHEMERAL = /screencast|screen recording|^recording\b|screenshot|^blob:|^file:\/\/\/(tmp|var\/tmp)\/|\/Screencasts\//i;
+const PAUSED_LINGER_MS = 8000;      // a paused player's tile stays this long, then fades away
 const BROWSERS = /chrom|firefox|brave|edge|opera|vivaldi|zen|librewolf|epiphany|falkon|qutebrowser|plasma-browser/i;
 
 function writeUserKey(key, value) {
@@ -138,30 +185,48 @@ export class MediaTile {
         // The panel can go before we're disabled (logout): stop listening then.
         this._button.connect('destroy', () => this._teardown());
 
-        this._spin = new Clutter.Timeline({actor: this._disc, duration: 4000, repeat_count: -1});
+        this._spin = new Clutter.Timeline({actor: this._disc, duration: SPIN_MS, repeat_count: -1});
+        this._spinBase = 0;
+        this._spinState = 'stopped';
         this._spin.connect('new-frame', (t, ms) => {
-            this._disc.rotation_angle_z = (ms / 4000) * 360;
+            this._disc.rotation_angle_z = this._spinBase + (ms / SPIN_MS) * 360;
+        });
+        // the song-changed pill: never over a full-screen window
+        this._fullId = global.display.connect('in-fullscreen-changed', () => {
+            if (this._fullscreen())
+                this._dropPill();
         });
 
         this._nameId = this._bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus',
             'NameOwnerChanged', '/org/freedesktop/DBus', null, Gio.DBusSignalFlags.NONE,
             (_c, _s, _p, _i, _sig, params) => {
                 const [name, , owner] = params.deep_unpack();
-                if (!name.startsWith(PREFIX))
+                if (!isPlayer(name))
                     return;
-                if (owner)
+                if (owner) {
                     this._players.add(name);
-                else
+                } else {
                     this._players.delete(name);
+                    // a player that just quit: look again once the dust settles, in case anything still
+                    // answered for it in the meantime
+                    if (this._goneId)
+                        GLib.source_remove(this._goneId);
+                    this._goneId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
+                        this._goneId = 0;
+                        this._choose();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }
                 this._choose();
             });
+        // (browsers send PropertiesChanged in bursts: one look 40 ms after the last of them)
         this._propsId = this._bus.signal_subscribe(null, 'org.freedesktop.DBus.Properties', 'PropertiesChanged',
-            PATH, null, Gio.DBusSignalFlags.NONE, () => this._choose());
+            PATH, null, Gio.DBusSignalFlags.NONE, () => this._queueChoose());
         this._bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames',
             null, null, Gio.DBusCallFlags.NONE, -1, null, (c, res) => {
                 try {
                     for (const name of c.call_finish(res).deep_unpack()[0]) {
-                        if (name.startsWith(PREFIX))
+                        if (isPlayer(name))
                             this._players.add(name);
                     }
                 } catch (e) {
@@ -175,7 +240,7 @@ export class MediaTile {
         const menu = this._button.menu;
         menu.box.add_style_class_name('mk-media-menu');
         const item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
-        const col = new St.BoxLayout({vertical: true, x_expand: true, style: 'spacing: 10px;'});
+        const col = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 10px;'});
         this._art = new St.Widget({style_class: 'mk-media-art', width: 240, height: 240, x_align: Clutter.ActorAlign.CENTER});
         col.add_child(this._art);
         this._title = new St.Label({style_class: 'mk-media-title', x_align: Clutter.ActorAlign.CENTER});
@@ -238,11 +303,24 @@ export class MediaTile {
     // same title has played for BROWSER_STEADY_MS (not a hover preview), and
     // a paused browser only if it's the one already shown. PLAYERS=spotify
     // leaves only Spotify.
+    _queueChoose() {
+        if (this._chooseId)
+            GLib.source_remove(this._chooseId);
+        this._chooseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+            this._chooseId = 0;
+            this._choose();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _choose() {
         if (!this._button)
             return;
         const spotifyOnly = this._conf.PLAYERS === 'spotify';
         const names = [...this._players].filter(n => !spotifyOnly || n.includes('spotify'));
+        // (each look is numbered: answers to an older one that arrive late, say from before a player
+        // quit, are dropped instead of putting its song back)
+        const round = this._round = (this._round ?? 0) + 1;
         if (!names.length) {
             this._noPlayer();
             return;
@@ -252,9 +330,21 @@ export class MediaTile {
         for (const name of names) {
             this._getAll(name, props => {
                 info[name] = props;
-                if (--pending)
+                if (--pending || round !== this._round)
                     return;
-                this._decide(names.filter(n => info[n]), info);
+                const walls = wallpaperFiles();
+                const url = n => {
+                    const v = info[n]?.Metadata?.['xesam:url'];
+                    return v?.deepUnpack ? v.deepUnpack() : v;
+                };
+                const title = n => {
+                    const v = info[n]?.Metadata?.['xesam:title'];
+                    return String(v?.deepUnpack ? v.deepUnpack() : v ?? '');
+                };
+                // never: the wallpaper, a track without a title, or a screen recording, screenshot
+                // or a page's throwaway blob (a file preview opened once never sticks in the bar)
+                this._decide(names.filter(n => info[n] && !walls.has(url(n)) && title(n).trim() &&
+                    !EPHEMERAL.test(title(n)) && !EPHEMERAL.test(String(url(n) ?? ''))), info);
             });
         }
     }
@@ -273,11 +363,25 @@ export class MediaTile {
         }
         const browser = n => BROWSERS.test(n.slice(PREFIX.length));
         const title = n => info[n].Metadata?.['xesam:title'] ?? '';
+        // a skip (Next / Previous, from the tile or the media keys: MK Shell Engine marks
+        // Main.panel._mkMediaSkipAt) changes the title too: the playing browser keeps the
+        // tile, the new song shows at once, instead of waiting out a preview's 4 s
+        const skipped = now - Math.max(this._skipAt ?? 0, Main.panel._mkMediaSkipAt ?? 0) < SKIP_GRACE_MS;
         const steady = n => !browser(n) || now - this._seen.get(n).since >= BROWSER_STEADY_MS ||
-            (n === this._current && title(n) === this._meta.title);
+            (n === this._current && (title(n) === this._meta.title || skipped));
         const playing = names.filter(n => info[n].PlaybackStatus === 'Playing' && steady(n));
-        const paused = names.filter(n => info[n].PlaybackStatus === 'Paused' &&
+        const pausedFor = n => now - this._seen.get(n).since;
+        const paused = names.filter(n => info[n].PlaybackStatus === 'Paused' && pausedFor(n) < PAUSED_LINGER_MS &&
             (!browser(n) || (n === this._current && title(n) === this._meta.title)));
+        // look again when the newest pause runs out, so the tile goes without waiting for a signal
+        if (paused.length && !this._lingerId) {
+            const left = Math.min(...paused.map(n => PAUSED_LINGER_MS - pausedFor(n)));
+            this._lingerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(left) + 100, () => {
+                this._lingerId = 0;
+                this._choose();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
         const spotify = list => list.find(n => n.includes('spotify'));
         const pick = spotify(playing) ?? (playing.includes(this._current) ? this._current : playing[0]) ??
             spotify(paused) ?? (paused.includes(this._current) ? this._current : paused[0]) ?? null;
@@ -306,7 +410,71 @@ export class MediaTile {
     _noPlayer() {
         this._current = null;
         this._showTile(false);
+        this._spinStop();
+    }
+
+    // ----- the record: a turntable's inertia
+    _spinPlay() {
+        if (this._spinState === 'playing')
+            return;
+        this._spinState = 'playing';
+        const disc = this._disc, from = disc.rotation_angle_z % 360;
+        disc.remove_transition('rotation-angle-z');
+        const run = angle => {
+            this._spinBase = angle % 360;
+            this._spin.rewind();
+            this._spin.start();
+        };
+        if (!St.Settings.get().enable_animations) {
+            run(from);
+            return;
+        }
+        // speeding up from rest (ease-in): over 0.45 s it covers half the distance a full-speed
+        // turn would, and ends at exactly full speed, so the hand-over to the timeline is seamless
+        const ramp = 360 * SPIN_UP_MS / SPIN_MS / 2;
+        disc.rotation_angle_z = from;
+        disc.ease({rotation_angle_z: from + ramp, duration: SPIN_UP_MS, mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onStopped: finished => finished && this._spinState === 'playing' && run(disc.rotation_angle_z)});
+    }
+
+    _spinPause() {
+        const was = this._spinState;
+        this._spinState = 'paused';
+        if (was !== 'playing')
+            return;
+        const disc = this._disc;
         this._spin.stop();
+        disc.remove_transition('rotation-angle-z');
+        if (!St.Settings.get().enable_animations)
+            return;
+        // the platter coasts on: another 45 degrees, slowing to a stop
+        disc.ease({rotation_angle_z: disc.rotation_angle_z + COAST_DEG, duration: COAST_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+    }
+
+    _spinStop() {
+        this._spinState = 'stopped';
+        this._spin.stop();
+        const disc = this._disc;
+        disc.remove_transition('rotation-angle-z');
+        const angle = disc.rotation_angle_z % 360;
+        disc.rotation_angle_z = angle;
+        // back to upright, the short way round
+        disc.ease({rotation_angle_z: angle > 180 ? 360 : 0, duration: 500, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+    }
+
+    _fullscreen() {
+        const m = Main.layoutManager.primaryIndex;
+        return (m >= 0 && global.display.get_monitor_in_fullscreen(m)) ||
+            Boolean(global.display.focus_window?.is_fullscreen());
+    }
+
+    _dropPill() {
+        if (this._pillHideId)
+            GLib.source_remove(this._pillHideId);
+        this._pillHideId = 0;
+        this._pill?.remove_all_transitions();
+        this._pill?.hide();
     }
 
     _getAll(name, cb) {
@@ -343,7 +511,7 @@ export class MediaTile {
         const title = meta['xesam:title'] || '';
         const artist = (meta['xesam:artist'] ?? []).join(', ');
         this._meta = {title, artist, length: meta['mpris:length'] ?? 0, track: meta['mpris:trackid'],
-            art: meta['mpris:artUrl'], album: meta['xesam:album'] || ''};
+            art: meta['mpris:artUrl'] || youtubeThumb(meta['xesam:url']), album: meta['xesam:album'] || ''};
         this._showTile(this._status !== 'Stopped' && Boolean(title));
         const key = `${this._current}|${title}|${artist}`;
         if (key !== this._trackKey) {
@@ -359,9 +527,9 @@ export class MediaTile {
             ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         this._ticker.text = title;
         if (this._status === 'Playing')
-            this._spin.start();
+            this._spinPlay();
         else
-            this._spin.stop();
+            this._spinPause();
         this._loadArt(this._meta.art);
     }
 
@@ -406,9 +574,18 @@ export class MediaTile {
         }
     }
 
-    // Album art: local files directly, web addresses downloaded once.
+    // Album art: local files directly, web addresses downloaded once. With none
+    // (many browser videos), the player's own icon on a soft card instead of
+    // the previous song's art or an empty disc.
     _loadArt(url) {
-        if (!url || url === this._artUrl)
+        if (!url) {
+            if (this._artUrl !== `icon:${this._current}`) {
+                this._artUrl = `icon:${this._current}`;
+                this._setIconArt();
+            }
+            return;
+        }
+        if (url === this._artUrl)
             return;
         this._artUrl = url;
         if (url.startsWith('file://')) {
@@ -476,9 +653,30 @@ export class MediaTile {
         });
     }
 
+    _setIconArt() {
+        if (!this._button)
+            return;
+        const app = this._current ? this._findApp('', this._current) : null;
+        const gicon = app?.get_icon() ?? Gio.ThemedIcon.new('audio-x-generic-symbolic');
+        const fill = (actor, size, radius) => {
+            actor.destroy_all_children();
+            actor.style = `background-color: rgba(255,255,255,0.10); border-radius: ${radius}px;`;
+            actor.layout_manager ??= new Clutter.BinLayout();
+            actor.add_child(new St.Icon({gicon, icon_size: size, style: '-st-icon-style: requested;',
+                x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, x_expand: true, y_expand: true}));
+        };
+        fill(this._disc, 16, 10);
+        fill(this._art, 96, 18);
+        this._artStyle = 'background-color: rgba(255,255,255,0.10);';
+        if (this._pillArt)
+            this._pillArt.style = this._artStyle;
+    }
+
     _setArt(path) {
         if (!this._button || !fileLooksLikeImage(path))
             return;
+        this._disc.destroy_all_children();       // (the player's icon, if that stood in)
+        this._art.destroy_all_children();
         let glow = '79,211,255';
         try {
             const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 48, 48, true);
@@ -502,13 +700,19 @@ export class MediaTile {
     // The song changed: a pill under the top bar (art, title, artist) fades
     // in, stays a moment and fades out. One at a time; never on the lock screen.
     _showPill(title, artist) {
-        if (this._conf.TRACK_PILL === 'off' || this._locked)
+        if (this._conf.TRACK_PILL === 'off' || this._locked || this._fullscreen())
             return;
+        // MK Shell Engine's Dynamic Island, when it's there: the clock's capsule says it instead
+        const island = Main.panel._mkIsland;
+        if (island) {
+            island.show({icon: 'audio-x-generic-symbolic', text: artist ? `${title} · ${artist}` : title});
+            return;
+        }
         if (!this._pill) {
             this._pill = new St.BoxLayout({style_class: 'mk-track-pill', opacity: 0, reactive: false});
             this._pillArt = new St.Widget({style_class: 'mk-track-pill-art', width: 32, height: 32,
                 y_align: Clutter.ActorAlign.CENTER});
-            const text = new St.BoxLayout({vertical: true, y_align: Clutter.ActorAlign.CENTER});
+            const text = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, y_align: Clutter.ActorAlign.CENTER});
             this._pillTitle = new St.Label({style_class: 'mk-track-pill-title'});
             this._pillArtist = new St.Label({style_class: 'mk-track-pill-artist'});
             for (const label of [this._pillTitle, this._pillArtist]) {
@@ -583,6 +787,8 @@ export class MediaTile {
         if (!this._current || this._locked)
             return;
         const name = this._current;
+        if (method === 'Next' || method === 'Previous')
+            this._skipAt = GLib.get_monotonic_time() / 1000;
         // Show the new state at once; the player's own update follows.
         if (method === 'PlayPause') {
             this._playButton.child.icon_name = this._status === 'Playing'
@@ -615,6 +821,32 @@ export class MediaTile {
             return;
         const name = this._current;
         this._button.menu.close();
+        // The window of the process that owns the player: a browser window whose
+        // title is the playing tab's (browsers title a window after its tab), or
+        // its newest window. GNOME Shell focuses it itself, so focus-stealing
+        // protection doesn't get in the way. Only without one: MPRIS Raise.
+        this._bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [name]), null, Gio.DBusCallFlags.NONE,
+            1000, null, (c, res) => {
+                let pid = 0;
+                try {
+                    [pid] = c.call_finish(res).deep_unpack();
+                } catch (e) {
+                    // no pid: the player is asked instead
+                }
+                const mine = pid ? global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+                    .filter(w => w.get_pid() === pid) : [];
+                const title = (this._meta?.title ?? '').toLowerCase();
+                const win = mine.find(w => title && (w.get_title() ?? '').toLowerCase().includes(title)) ?? mine[0];
+                if (win) {
+                    Main.activateWindow(win);
+                    return;
+                }
+                this._raiseByPlayer(name);
+            });
+    }
+
+    _raiseByPlayer(name) {
         this._bus.call(name, PATH, 'org.freedesktop.DBus.Properties', 'GetAll',
             new GLib.Variant('(s)', ['org.mpris.MediaPlayer2']), null, Gio.DBusCallFlags.NONE,
             1000, null, (c, res) => {
@@ -716,7 +948,10 @@ export class MediaTile {
                 this._bus.signal_unsubscribe(this[id]);
             this[id] = 0;
         }
-        for (const id of ['_posId', '_recheckId', '_raiseCheckId', '_pillHideId']) {
+        if (this._fullId)
+            global.display.disconnect(this._fullId);
+        this._fullId = 0;
+        for (const id of ['_posId', '_recheckId', '_lingerId', '_raiseCheckId', '_pillHideId', '_goneId', '_chooseId']) {
             if (this[id])
                 GLib.source_remove(this[id]);
             this[id] = 0;

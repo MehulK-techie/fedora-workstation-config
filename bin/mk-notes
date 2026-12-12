@@ -74,16 +74,17 @@ HIGHLIGHTER_COLOURS = (("Solar yellow", "#fde047"), ("Mint green", "#86efac"), (
 INK_COLORS = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#ffffff", "#1e293b"]
 
 STICKY_PALETTES = [
-    ("Yellow", "#fff3a8", "#854d0e"),
-    ("Mint", "#c8f7dc", "#166534"),
+    ("Canary Yellow", "#fef08a", "#854d0e"),
+    ("Mint Green", "#bbf7d0", "#166534"),
     ("Sky Blue", "#bae6fd", "#075985"),
-    ("Rose Pink", "#fbcfe8", "#9d174d"),
-    ("Lavender", "#e8d5ff", "#5b21b6"),
+    ("Rose Pink", "#fecdd3", "#9d174d"),
+    ("Lavender", "#e9d5ff", "#5b21b6"),
     ("Coral", "#ffc4b8", "#9f1239"),
     ("Charcoal", "#2c2e33", "#e6e6e6"),
     ("Clear (text box)", "transparent", "#ffffff"),
 ]
 TEXT_BOX = len(STICKY_PALETTES) - 1  # a sticky without paper: text on a printout or picture
+PAD_COLOURS = 5  # a sticky note's picker: the first five papers
 # a text box's font colours: (name, hex)
 TEXT_COLOURS = (("White", "#ffffff"), ("Slate Gray", "#9a9996"), ("Crimson Red", "#ed333b"),
                 ("Amber Orange", "#ff7800"), ("Emerald Green", "#33d17a"), ("Sky Blue", "#3584e4"),
@@ -265,24 +266,35 @@ BASE_CSS = """
 .mk-table-handle { min-width: 10px; min-height: 10px; margin: -5px; border-radius: 2px;
                    background: white; border: 2px solid #3b82f6; }
 .mk-table-selected .mk-table-grid { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.mk-table-bar { opacity: 0; transition: opacity 150ms ease; }
+.mk-table-bar.shown { opacity: 1; }
 .mk-table-divider:hover { background: alpha(@accent_color, 0.5); }
+textview.mk-table-cell:focus { box-shadow: inset 0 0 0 2px @accent_color; }
 .mk-table-pill { font-size: 0.82em; padding: 2px 10px; min-height: 0; border-radius: 99px;
                  background: alpha(@window_fg_color, 0.08); }
-.mk-sheet { border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
-popover.mk-sel-card > contents { border-radius: 12px; background: rgba(24, 28, 38, 0.94); color: #e5e7eb;
-                                 box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); padding: 2px; }
-popover.mk-sel-card > arrow { background: rgba(24, 28, 38, 0.94); }
-popover.mk-sel-card button, popover.mk-sel-card menubutton > button { color: #e5e7eb; min-width: 26px; padding: 2px 6px;
-                                                                    transition: background-color 120ms ease; }
-popover.mk-sel-card button:hover { background: rgba(255, 255, 255, 0.1); }
+.mk-sheet { border-radius: 12px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); }
+/* the selection pill: frosted dark glass (layered translucency: GTK can't blur what's behind a
+   popover), a 1 px edge with a brighter top, a soft two-step shadow; it fades and rises in */
+popover.mk-sel-card { transition: opacity 140ms ease-out; }
+popover.mk-sel-card > contents { border-radius: 16px; padding: 4px 8px; color: #f1f3f7;
+    background-image: linear-gradient(to bottom, rgba(58, 64, 80, 0.82), rgba(26, 30, 40, 0.88));
+    border: 1px solid rgba(255, 255, 255, 0.14); border-top-color: rgba(255, 255, 255, 0.30);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.38); }
+popover.mk-sel-card > arrow { background: rgba(30, 34, 46, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); }
+popover.mk-sel-card button, popover.mk-sel-card menubutton > button { color: #f1f3f7; min-width: 28px; min-height: 28px;
+    padding: 2px 7px; margin: 0 1px; border-radius: 999px; background: none; box-shadow: none;
+    transition: background-color 120ms ease, color 120ms ease; }
+popover.mk-sel-card button:hover, popover.mk-sel-card menubutton > button:hover { background: rgba(255, 255, 255, 0.14); }
+popover.mk-sel-card button:active, popover.mk-sel-card button:checked,
+popover.mk-sel-card menubutton > button:checked { background: alpha(@accent_bg_color, 0.55); color: white; }
+popover.mk-sel-card separator { background: rgba(255, 255, 255, 0.14); margin: 5px 3px; min-width: 1px; }
 .mk-island .mk-inkbar { background: none; border: none; box-shadow: none; padding: 0; margin: 0; }
 .mk-island { border-radius: 12px; background: rgba(30, 34, 46, 0.85); color: #e5e7eb; padding: 4px 6px;
              border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); }
 .mk-island button, .mk-island menubutton > button { color: #e5e7eb; transition: all 120ms ease; }
 .mk-island button:hover, .mk-island menubutton > button:hover { background: rgba(255, 255, 255, 0.08); }
 .mk-island dropdown > button { color: #e5e7eb; }
-.mk-modes button { padding: 4px 10px; font-weight: 600; }
-.mk-modes button:checked { background: alpha(@accent_bg_color, 0.85); color: white; }
+.mk-island > button:checked { background: alpha(@accent_bg_color, 0.85); color: white; }
 .mk-tool:checked { background: rgba(255, 255, 255, 0.10);
                    box-shadow: inset 0 -3px 0 @accent_bg_color; }  /* the pill under the tool in use */
 .mk-zoom-pill { background: alpha(black, 0.55); color: white; border-radius: 99px; padding: 1px 6px; }
@@ -324,6 +336,11 @@ popover.mk-sel-card button:hover { background: rgba(255, 255, 255, 0.1); }
           transition: box-shadow 160ms cubic-bezier(0.25, 1, 0.5, 1); }
 .mk-pad-head { border-bottom: 1px solid alpha(currentColor, 0.18); }
 entry.mk-pad-title { font-weight: 700; box-shadow: none; min-height: 24px; padding: 0 2px; }
+.mk-pad-grab { font-size: 1.1em; opacity: 0.55; }
+.mk-pad.mk-pad-lifted { box-shadow: 0 14px 32px rgba(0,0,0,0.38); }
+.mk-pad-grip { min-width: 14px; min-height: 14px; margin: 0 2px 2px 0; border-radius: 3px;
+               background: linear-gradient(135deg, transparent 50%, alpha(currentColor, 0.35) 50%); }
+.mk-pad-grip-sw { margin: 0 0 2px 2px; background: linear-gradient(225deg, transparent 50%, alpha(currentColor, 0.35) 50%); }
 .mk-textbox-frame { padding: 7px; border: 1px solid rgba(0,0,0,0); background: rgba(0,0,0,0);
                     transition: border-color 160ms cubic-bezier(0.25, 1, 0.5, 1); }
 .mk-textbox.selected .mk-textbox-frame { border-color: #3584e4; }
@@ -936,12 +953,14 @@ class StickyNoteWidget(Gtk.Box):
 
 
 class StickyPad(Gtk.Box):
-    """A sticky note (Sticky in the ribbon): translucent pastel paper with
-    a pinned header (drag it to move; the title is editable), a colour
-    picker, layer order and ×, and room to write. Unlike a text box it
-    stays a note on top of the page; a PDF export lists it in a footnote
-    box (Include sticky notes, next to Export). Its bottom-right corner
-    resizes it."""
+    """A sticky note (Sticky, next to Ink / Type / Insert): pastel paper
+    with a header (drag it to move it anywhere, onto the page or out into
+    the dark margin around it; the title is editable), a five-colour
+    picker, layer order and ×, and room to write that grows as you type.
+    It lives on the desk around the page (NotesWindow.desk_fixed), placed
+    by x / y in page units from the page's top-left corner (negative: in
+    the left margin). A PDF export lists it in a footnote box (Include
+    sticky notes, next to Export). Its bottom-right grip resizes it."""
     GRIP_H = 34   # the header's height, the part that drags
 
     def __init__(self, item_data, note_win):
@@ -949,11 +968,11 @@ class StickyPad(Gtk.Box):
                          valign=Gtk.Align.START, css_classes=["mk-pad"])
         self.data = item_data
         self.win = note_win
-        for k, v in (("x", 420.0), ("y", 120.0), ("w", 220.0), ("h", 180.0), ("color_idx", 0), ("text", ""),
-                     ("title", "Sticky note")):
+        for k, v in (("x", 420.0), ("y", 120.0), ("w", 240.0), ("h", 180.0), ("color_idx", 0), ("text", ""),
+                     ("title", "Quick Note")):
             self.data.setdefault(k, v)
         head = Gtk.Box(spacing=4, height_request=self.GRIP_H - 6, css_classes=["mk-pad-head"])
-        head.append(Gtk.Label(label="📌", margin_start=4, can_target=False))
+        head.append(Gtk.Label(label="⠿", margin_start=4, can_target=False, css_classes=["mk-pad-grab"]))
         title = Gtk.Entry(text=self.data["title"], hexpand=True, has_frame=False, max_length=40,
                           css_classes=["mk-pad-title"])
         title.connect("changed", lambda e: (self.data.__setitem__("title", e.get_text()), self.win.save_note_meta()))
@@ -961,7 +980,7 @@ class StickyPad(Gtk.Box):
         head.append(title)
         palette = Gtk.Box(spacing=4, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         pop = Gtk.Popover(child=palette)
-        for i, (name, bg, _fg) in enumerate(STICKY_PALETTES[:TEXT_BOX]):
+        for i, (name, bg, _fg) in enumerate(STICKY_PALETTES[:PAD_COLOURS]):
             sw = Gtk.Button(tooltip_text=name, css_classes=["mk-swatch"])
             prov = Gtk.CssProvider()
             prov.load_from_string(f"button {{ background: {bg}; border: 1px solid alpha(black, 0.25); }}")
@@ -986,13 +1005,33 @@ class StickyPad(Gtk.Box):
         close.connect("clicked", lambda *_: self.win.remove_pinned_sticky(self))
         head.append(close)
         head.set_cursor(Gdk.Cursor.new_from_name("move"))
+        # the header drags the note (a press that doesn't move still reaches the title and buttons)
+        grab = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        grab.connect("drag-begin", self._grab_begin, False)
+        grab.connect("drag-update", self._grab_update)
+        grab.connect("drag-end", self._grab_end)
+        head.add_controller(grab)
         self.append(head)
         self.text_view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, hexpand=True, vexpand=True,
                                       left_margin=8, right_margin=8, top_margin=4, bottom_margin=4)
         self.text_view.get_buffer().set_text(self.data["text"])
         self.text_view.get_buffer().connect("changed", self._on_text)
+        # the note grows as you write (no inner scrolling): its height is the text's, at least h
         self.append(Gtk.ScrolledWindow(child=self.text_view, hexpand=True, vexpand=True,
-                                       hscrollbar_policy=Gtk.PolicyType.NEVER))
+                                       hscrollbar_policy=Gtk.PolicyType.EXTERNAL,
+                                       vscrollbar_policy=Gtk.PolicyType.NEVER))
+        # resize grips at both bottom corners
+        foot = Gtk.CenterBox()
+        for side, cursor in (("sw", "sw-resize"), ("se", "se-resize")):
+            grip = Gtk.Box(css_classes=["mk-pad-grip", f"mk-pad-grip-{side}"], cursor=Gdk.Cursor.new_from_name(cursor),
+                           tooltip_text="Drag to resize")
+            size = Gtk.GestureDrag()
+            size.connect("drag-begin", self._grab_begin, side)
+            size.connect("drag-update", self._grab_update)
+            size.connect("drag-end", self._grab_end)
+            grip.add_controller(size)
+            (foot.set_start_widget if side == "sw" else foot.set_end_widget)(grip)
+        self.append(foot)
         self._css = Gtk.CssProvider()
         for w in (self, self.text_view, title):
             w.get_style_context().add_provider(self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
@@ -1015,11 +1054,67 @@ class StickyPad(Gtk.Box):
         self.data["text"] = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
         self.win.save_note_meta()
 
+    def place(self):
+        """Where it goes on the desk: the page's corner plus x / y at this zoom,
+        kept on the desk (a note left in the margin of a wider window stays in
+        reach when the window is narrower; its saved place doesn't change)."""
+        ox, oy = self.win.page_origin()
+        z = self.win.zoom
+        x, y = ox + self.data["x"] * z, oy + self.data["y"] * z
+        desk_w = self.win.desk.get_width()
+        if desk_w > 0:
+            x = min(x, desk_w - round(self.data["w"] * z) - 4)
+        return round(max(4, x)), round(max(4, y))
+
     def sync_zoom_geometry(self):
         z = self.win.zoom
         self.set_size_request(round(self.data["w"] * z), round(self.data["h"] * z))
-        if self.get_parent() is self.win.canvas_fixed:
-            self.win.canvas_fixed.move(self, max(8, round(self.data["x"] * z)), max(8, round(self.data["y"] * z)))
+        if self.get_parent() is self.win.desk_fixed:
+            self.win.desk_fixed.move(self, *self.place())
+
+    # dragging: the header moves it, the grip resizes it (measured in the window, which doesn't move)
+    def _grab_begin(self, gesture, _x, _y, resize):
+        self._grab = (TableItem._window_point(gesture), resize, dict(self.data), False)
+        if resize:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _grab_update(self, gesture, _dx, _dy):
+        origin, resize, start, moving = getattr(self, "_grab", (None, False, {}, False))
+        here = TableItem._window_point(gesture)
+        if not (origin and here):
+            return
+        dx, dy = here[0] - origin[0], here[1] - origin[1]
+        if not moving:
+            if not resize and abs(dx) < 4 and abs(dy) < 4:
+                return                               # (a click: the title or a button takes it)
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self._grab = (origin, resize, start, True)
+            self.add_css_class("mk-pad-lifted")
+        z = max(0.5, self.win.zoom)
+        if resize == "sw":          # the left corner: the right edge stays put
+            w = max(140.0, start["w"] - dx / z)
+            self.data["x"] = round(start["x"] + start["w"] - w)
+            self.data["w"] = round(w)
+            self.data["h"] = round(max(90.0, start["h"] + dy / z))
+        elif resize:
+            self.data["w"] = round(max(140.0, start["w"] + dx / z))
+            self.data["h"] = round(max(90.0, start["h"] + dy / z))
+        else:
+            # anywhere on the desk: over the page or out in the margin around it
+            ox, oy = self.win.page_origin()
+            desk_w = self.win.desk.get_width()
+            x = start["x"] + dx / z
+            y = start["y"] + dy / z
+            x = max((4 - ox) / z, min(x, (desk_w - ox - self.get_width() - 4) / z))
+            self.data["x"], self.data["y"] = round(x), round(max((4 - oy) / z, y))
+        self.sync_zoom_geometry()
+
+    def _grab_end(self, *_a):
+        if getattr(self, "_grab", (None, False, {}, False))[3]:
+            self.win.dirty = True
+            self.win.save_note_meta()
+        self._grab = None
+        self.remove_css_class("mk-pad-lifted")
 
 
 class TableItem(Gtk.Box):
@@ -1047,6 +1142,8 @@ class TableItem(Gtk.Box):
         data["col_w"] = (data["col_w"] + [140] * width)[:width]
         self.active = (0, 0)
         self.anchor = None
+        self.selected = False
+        self.set_focusable(True)          # (selected as a whole: Delete / Backspace removes it)
         self.grid = Gtk.Grid(css_classes=["mk-table-grid"])
         # The selection frame: 8 handles (corners scale both ways, edges one;
         # the left and top ones move the table too), shown while selected.
@@ -1069,15 +1166,17 @@ class TableItem(Gtk.Box):
         focus.connect("enter", lambda *_: self.select(True))
         focus.connect("leave", lambda *_: GLib.timeout_add(150, lambda: (self._maybe_unselect(), False)[1]))
         self.add_controller(focus)
-        bar = Gtk.Box(spacing=6)
+        # ⠿ Move table and ▼: shown while the pointer is over the table (or its menu is open), faded out
+        # otherwise (opacity, not visibility: the text below never jumps), so typing in a cell is clean
+        bar = Gtk.Box(spacing=6, css_classes=["mk-table-bar"], can_target=False)
+        self.bar = bar
         move = Gtk.Label(label="⠿ Move table", css_classes=["mk-table-pill"],
                          cursor=Gdk.Cursor.new_from_name("grab"),
                          tooltip_text="Drag to another place in the text")
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self._move_begin)
         drag.connect("drag-update", self._move_update)
-        drag.connect("drag-end", lambda *_: (self.set_opacity(1.0), self.win.keep_off_gaps(self),
-                                             self.win._queue_save_meta(), self.win.ensure_page_height_for_images()))
+        drag.connect("drag-end", self._move_end)
         move.add_controller(drag)
         bar.append(move)
         menu = Gio.Menu()
@@ -1091,11 +1190,26 @@ class TableItem(Gtk.Box):
             act.connect("activate", lambda *_a, w=what: self.edit(w))
             group.add_action(act)
         self.insert_action_group("table", group)
-        bar.append(Gtk.MenuButton(label="▼", menu_model=menu, css_classes=["mk-table-pill"],
-                                  tooltip_text="Rows and columns (for the cell you're in)"))
-
+        self.menu_btn = Gtk.MenuButton(label="▼", menu_model=menu, css_classes=["mk-table-pill"],
+                                       tooltip_text="Rows and columns (for the cell you're in)")
+        self.menu_btn.connect("notify::active", lambda *_: self._show_bar())
+        bar.append(self.menu_btn)
+        for label, what, tip in (("+ Row", "row-end", "Add a row at the bottom"),
+                                 ("+ Column", "col-end", "Add a column on the right")):
+            add = Gtk.Button(label=label, css_classes=["mk-table-pill"], tooltip_text=tip)
+            add.connect("clicked", lambda _b, w=what: self.edit(w))
+            bar.append(add)
         self.append(bar)
+        hover = Gtk.EventControllerMotion()
+        hover.connect("enter", lambda *_: (setattr(self, "_hover", True), self._show_bar()))
+        hover.connect("leave", lambda *_: (setattr(self, "_hover", False), self._show_bar()))
+        self.add_controller(hover)
         self.build()
+
+    def _show_bar(self):
+        on = getattr(self, "_hover", False) or self.menu_btn.get_active() or getattr(self, "_moving", False)
+        (self.bar.add_css_class if on else self.bar.remove_css_class)("shown")
+        self.bar.set_can_target(on)
 
     # ----- the grid: cells at even columns, dividers between them
     def build(self, focus=None):
@@ -1173,6 +1287,10 @@ class TableItem(Gtk.Box):
         self.win._queue_save_meta()
 
     def _key(self, _ctl, keyval, _code, state, r, c):
+        if keyval == Gdk.KEY_Escape:     # out of the cell: the whole table is selected (Delete removes
+            self.grab_focus()            # it, Esc again goes back to the text below it)
+            self.select(True)
+            return True
         if keyval not in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
             return False
         rows, cols = len(self.data["rows"]), len(self.data["rows"][0])
@@ -1196,6 +1314,14 @@ class TableItem(Gtk.Box):
         elif what == "row-below":
             rows.insert(r + 1, [""] * len(rows[0]))
             focus = (r + 1, 0)
+        elif what == "row-end":
+            rows.append([""] * len(rows[0]))
+            focus = (len(rows) - 1, 0)
+        elif what == "col-end":
+            for i, row in enumerate(rows):
+                row.append(f"Column {len(row) + 1}" if i == 0 else "")
+            widths.append(120)
+            focus = (0, len(rows[0]) - 1)
         elif what == "row-del" and len(rows) > 1:
             rows.pop(r)
             focus = (min(r, len(rows) - 1), c)
@@ -1211,7 +1337,7 @@ class TableItem(Gtk.Box):
             widths.pop(c)
             focus = (r, min(c, len(rows[0]) - 1))
         elif what == "table-del":
-            self.win.remove_table(self)
+            self.win.delete_table(self)
             return
         self.build(focus)
         self.win._queue_save_meta()
@@ -1226,21 +1352,26 @@ class TableItem(Gtk.Box):
         ok, x, y = event.get_position() if event else (False, 0, 0)
         return (x, y) if ok else None
 
+    # Moving: the table is part of the text (a child anchor), so it moves by
+    # line: drag ⠿ Move table and let go on the line it should go before.
     def _move_begin(self, gesture, *_a):
-        self._start = (self.data.get("x", 56.0), self.data.get("y", 80.0))
+        self._moving = True                 # (the bar stays up and in reach through the drag)
         self._origin = self._window_point(gesture)
+        self._drop = self._origin
         self.select(True)
         self.set_opacity(0.6)
 
     def _move_update(self, gesture, _dx, _dy):
-        """Anywhere on the page: follows the pointer, no snapping."""
-        here = self._window_point(gesture)
-        if not here or not self._origin:
-            return
-        z = max(0.5, self.win.zoom)
-        self.data["x"] = max(0.0, self._start[0] + (here[0] - self._origin[0]) / z)
-        self.data["y"] = max(0.0, self._start[1] + (here[1] - self._origin[1]) / z)
-        self.sync_position()
+        self._drop = self._window_point(gesture) or self._drop
+
+    def _move_end(self, gesture, *_a):
+        self.set_opacity(1.0)
+        self._moving = False
+        here = self._window_point(gesture) or self._drop
+        if here and self._origin and (abs(here[0] - self._origin[0]) > 4 or abs(here[1] - self._origin[1]) > 4):
+            self.win.move_table(self, here)
+        else:
+            self._show_bar()
 
     def _handle_begin(self, gesture, _x, _y, hx, hy):
         self._dragging = True
@@ -1265,23 +1396,25 @@ class TableItem(Gtk.Box):
             grow = dx if hx == 2 else -dx
             k = max(self.MIN_COL * len(self._w0) / total, (total + grow) / total)
             self.data["col_w"] = [max(self.MIN_COL, round(w * k)) for w in self._w0]
-            if hx == 0:
-                self.data["x"] = max(0.0, self._start[0] + total - sum(self.data["col_w"]))
+
         if hy != 1:
             grow = dy if hy == 2 else -dy
             target = max(rows * 24.0, self._h0 + grow)
             self.data["row_h"] = round(target / rows)
-            if hy == 0:
-                self.data["y"] = max(0.0, self._start[1] + self._h0 - target)
+
         self.sync_zoom()
 
     def select(self, on):
+        """Selected: the blue outline and the 8 handles. Unselected: the plain grid again (the
+        ⠿ / ▼ bar follows the pointer, see _show_bar)."""
         if getattr(self, "selected", False) == on:
             return
         self.selected = on
         for h in self.handles:
             h.set_visible(on)
         (self.add_css_class if on else self.remove_css_class)("mk-table-selected")
+        if not on:
+            self._show_bar()
 
     def _maybe_unselect(self):
         if getattr(self, "_dragging", False) or getattr(self, "_all", False):
@@ -1295,8 +1428,9 @@ class TableItem(Gtk.Box):
     def fit(self):
         """A Gtk.Fixed gives children their minimum size, which squashes
         wrapping cells to one line: ask for the natural size instead (after
-        building, typing and resizing)."""
-        if getattr(self, "_fit_id", 0):
+        building, typing and resizing). Only on the page: in the text, the
+        text view already gives the table its natural size."""
+        if getattr(self, "_fit_id", 0) or self.get_parent() is not self.win.canvas_fixed:
             return
 
         def run():
@@ -1309,6 +1443,8 @@ class TableItem(Gtk.Box):
         self._fit_id = GLib.idle_add(run)
 
     def sync_position(self):
+        """(In the text, the text places it: nothing to do. Only a table still on the
+        page from before is put by its x and y.)"""
         z = max(0.5, self.win.zoom)
         if self.get_parent() is self.win.canvas_fixed:
             self.win.canvas_fixed.move(self, round(self.data.get("x", 56.0) * z), round(self.data.get("y", 80.0) * z))
@@ -1348,6 +1484,14 @@ class FreeCanvasImage(Gtk.Box):
 
         # Floating Image Toolbar: [ Snap Left | Center | Snap Right | Crop & Filter | Delete ]
         self.toolbar = Gtk.Box(spacing=3, halign=Gtk.Align.CENTER, css_classes=["mk-img-bar"], visible=False)
+        # Google Docs' "In line with text": the picture moves with the line it sits on (Enter above
+        # it pushes it down, Backspace pulls it up); off, it stays where it's put on the page
+        self.flow_btn = Gtk.ToggleButton(icon_name="format-text-wrap-symbolic", css_classes=["flat"],
+                                         active=self.data.get("flow") == "text",
+                                         tooltip_text="Move with text (on) or fixed on the page (off)")
+        self.flow_btn.connect("toggled", lambda b: self.win.set_image_flow(self, b.get_active()))
+        self.toolbar.append(self.flow_btn)
+        self.toolbar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         snap_l = Gtk.Button(icon_name="format-justify-left-symbolic", tooltip_text="Snap Left", css_classes=["flat"])
         snap_l.connect("clicked", lambda *_: self._snap_x("left"))
         self.toolbar.append(snap_l)
@@ -1367,7 +1511,7 @@ class FreeCanvasImage(Gtk.Box):
         # In-canvas Crop & Filter Popover (zero modal popups)
         filter_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                              margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
-        filter_box.append(Gtk.Label(label="✨ In-Canvas Image Filters", xalign=0, css_classes=["mk-row-title"]))
+        filter_box.append(Gtk.Label(label="In-Canvas Image Filters", xalign=0, css_classes=["mk-row-title"]))
         f_row1 = Gtk.Box(spacing=4)
         for f_lbl, f_fn in (
             ("B&W", self._apply_bw),
@@ -1954,6 +2098,7 @@ class StudioInkCanvas(Gtk.DrawingArea):
         z = max(0.5, self.win.zoom)
         px, py = x / z, y / z
         if self.current.get("lasso"):
+            self._shift = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
             self._lasso_motion(px, py)
             return
         if self.current.get("erasing"):
@@ -2019,7 +2164,7 @@ class StudioInkCanvas(Gtk.DrawingArea):
         return d["x"], d["y"], w.get_width() / z, w.get_height() / z
 
     def _items(self):
-        return self.win.canvas_images + self.win.sticky_notes + self.win.table_items + \
+        return self.win.canvas_images + self.win.sticky_notes + \
             getattr(self.win, "pinned_stickies", [])
 
     def selection_box(self):
@@ -2067,8 +2212,26 @@ class StudioInkCanvas(Gtk.DrawingArea):
                 return opposite
         return None
 
+    # the rotation knob: above the selection's top edge, on a short stalk (strokes only:
+    # pictures have their own, text boxes and tables don't turn)
+    ROTATE_GAP = 26   # px on screen
+
+    def _rotate_knob(self):
+        box = self.selection_box()
+        if not box or not self.selection["strokes"]:
+            return None
+        return (box[0] + box[2]) / 2, box[1] - self.ROTATE_GAP / max(0.5, self.win.zoom)
+
     def _lasso_down(self, px, py):
         box = self.selection_box()
+        knob = self._rotate_knob()
+        if knob and math.hypot(px - knob[0], py - knob[1]) <= (self.HANDLE + 5) / max(0.5, self.win.zoom):
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            self._grab = {"rotate": (cx, cy), "start": math.atan2(py - cy, px - cx), "box": box,
+                          "strokes": [[list(p) for p in st["points"]] for st in self.selection["strokes"]]}
+            self.current = {"lasso": True}
+            self.queue_draw()
+            return
         anchor = self._corner_at(px, py)
         if anchor or (box and box[0] <= px <= box[2] and box[1] <= py <= box[3]):
             # move (inside the box) or scale (a corner) what's selected
@@ -2091,6 +2254,19 @@ class StudioInkCanvas(Gtk.DrawingArea):
             return
         g = self._grab
         if not g:
+            return
+        if "rotate" in g:   # turn about the selection's centre; Shift: in 15 degree steps
+            cx, cy = g["rotate"]
+            a = math.atan2(py - cy, px - cx) - g["start"]
+            if getattr(self, "_shift", False):
+                step = math.radians(15)
+                a = round(a / step) * step
+            ca, sa = math.cos(a), math.sin(a)
+            for st, pts in zip(self.selection["strokes"], g["strokes"]):
+                st["points"] = [[cx + (p[0] - cx) * ca - (p[1] - cy) * sa, cy + (p[0] - cx) * sa + (p[1] - cy) * ca, p[2]]
+                                for p in pts]
+            g["angle"] = a
+            self.queue_draw()
             return
         if g["anchor"]:   # scale about the opposite corner
             ax, ay = g["anchor"]
@@ -2185,6 +2361,26 @@ class StudioInkCanvas(Gtk.DrawingArea):
             cr.set_source_rgb(1, 1, 1)
             cr.fill_preserve()
             cr.set_source_rgba(0.21, 0.52, 0.89, 1)
+            cr.stroke()
+        knob = self._rotate_knob()
+        if knob:
+            kx, ky = knob
+            cr.set_source_rgba(0.21, 0.52, 0.89, 0.9)       # the stalk
+            cr.move_to(kx, y0)
+            cr.line_to(kx, ky + hs * 0.7)
+            cr.stroke()
+            cr.arc(kx, ky, hs * 0.7, 0, 2 * math.pi)         # the knob, with a turning arrow in it
+            cr.set_source_rgb(1, 1, 1)
+            cr.fill_preserve()
+            cr.set_source_rgba(0.21, 0.52, 0.89, 1)
+            cr.stroke()
+            r = hs * 0.35
+            cr.arc(kx, ky, r, math.radians(-200), math.radians(60))
+            cr.stroke()
+            ex, ey = kx + r * math.cos(math.radians(60)), ky + r * math.sin(math.radians(60))
+            cr.move_to(ex + 1.6 / z, ey - 2.2 / z)
+            cr.line_to(ex, ey)
+            cr.line_to(ex - 2.4 / z, ey + 0.6 / z)
             cr.stroke()
 
     def _ensure_laser_timer(self):
@@ -2409,6 +2605,35 @@ class PassThroughFixed(Gtk.Fixed):
         return False
 
 
+class DeskOverlay(Gtk.Overlay):
+    """The dark desk the page lies on (what scrolls). Sticky notes sit on
+    it, over the page or in the margin beside it, so they're re-placed
+    whenever the page moves on it (the window resized, zoom)."""
+    note_win = None
+
+    def do_size_allocate(self, width, height, baseline):
+        Gtk.Overlay.do_size_allocate(self, width, height, baseline)
+        if self.note_win is not None:
+            self.note_win._queue_place_pads()
+
+
+class SheetOverlay(Gtk.Overlay):
+    """The page: exactly as wide as the sheet (sheet_w, set by _update_pages).
+
+    Its height still comes from the text view on it (set_measure_overlay),
+    but its width must not: a wrapping text view reports the width it was
+    last given as its natural width, so a page once laid out wide stayed
+    wide, wider than the column on a narrower window, with the paper drawn
+    off to one side and the page scrolling sideways.
+    """
+    sheet_w = 0
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL and self.sheet_w:
+            return self.sheet_w, self.sheet_w, -1, -1
+        return Gtk.Overlay.do_measure(self, orientation, for_size)
+
+
 class PaperPatternBackground(Gtk.DrawingArea):
     def __init__(self, note_win):
         super().__init__(hexpand=True, vexpand=True)
@@ -2548,10 +2773,10 @@ class VisualMindMapWindow(Adw.Window):
         books = [g for g in groups if g]
         ring = 90.0 + 70.0 * max(1, len(books))
         used = set()
-        for gi, folder in enumerate(books):
-            ang = 2 * math.pi * gi / max(1, len(books)) - math.pi / 2
+        for gidx, folder in enumerate(books):
+            ang = 2 * math.pi * gidx / max(1, len(books)) - math.pi / 2
             hx, hy = math.cos(ang) * ring, math.sin(ang) * ring
-            color = self.nb_colors.get(folder, PASTELS[gi % len(PASTELS)])
+            color = self.nb_colors.get(folder, PASTELS[gidx % len(PASTELS)])
             if color in used:  # two notebooks of one colour: tell them apart here
                 color = next((c for c in PASTELS if c not in used), color)
             used.add(color)
@@ -2791,10 +3016,19 @@ PDF_FONTS = {"title": "Sans Heavy 22", "h1": "Sans Bold 18", "h2": "Sans Bold 15
              "h3": "Sans Semi-Bold 13", "body": "Sans 11"}
 
 
-def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_img_fn, stickies=(), tables=(), pads=()):
+def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_img_fn, stickies=(), tables=(), pads=(),
+                      geometry=None):
     """Render a note to PDF with Cairo (no print dialog). LINES: (Pango markup,
-    kind) pairs from NotesWindow._export_lines; kind picks the font. STICKIES
-    (the note's sticky notes) come after the text as coloured callout cards."""
+    kind[, y]) from NotesWindow._export_lines; kind picks the font. STICKIES
+    (the note's sticky notes) come after the text as coloured callout cards.
+
+    With GEOMETRY ({"page_w", "stride", "left"}: the editor's sheet width, the
+    distance from one sheet's top to the next, the text's left margin, in page
+    units) every line, picture and table goes in the order it sits on the
+    sheets, one after the other down the page (a strict cursor: nothing
+    overlaps), pictures at their size from the editor. Only the note's own
+    content: no title or "Last edited / Exported" line on the page (the title
+    stays in the file's properties)."""
     PAGE_W, PAGE_H = 595.0, 842.0
     MARGIN = 48.0
     CONTENT_W = PAGE_W - 2 * MARGIN
@@ -2825,54 +3059,26 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
         PangoCairo.show_layout(cr, layout)
         y += h + space_after
 
-    draw_text_block(GLib.markup_escape_text(title), "Sans Bold 20", color=(0.06, 0.09, 0.18), space_after=4.0)
-    draw_text_block(GLib.markup_escape_text(meta_line), "Sans 9", color=(0.42, 0.45, 0.52), space_after=12.0)
-    cr.set_source_rgba(0.2, 0.25, 0.35, 0.25)
-    cr.set_line_width(1.0)
-    cr.move_to(MARGIN, y - 6)
-    cr.line_to(PAGE_W - MARGIN, y - 6)
-    cr.stroke()
-    y += 6
-
-    for markup, kind in lines:
-        if not markup.strip():
-            y += 6.0
-            continue
-        heading = kind != "body"
-        if heading:
-            y += 6.0
-        draw_text_block(markup, PDF_FONTS[kind], space_after=8.0 if heading else 5.0)
-
-    for item in images_meta:
+    def image_surface(item, tw):
+        """The picture, at most 2 pixels per point (sharp in print), as a Cairo surface."""
         img_path = resolve_img_fn(item.get("name", ""))
         if not (img_path and Path(img_path).is_file()):
-            continue
+            return None
         try:
-            # GdkPixbuf reads JPEG, WebP and the rest; Cairo itself only PNG.
             pix = GdkPixbuf.Pixbuf.new_from_file(str(img_path))
-            tw = min(CONTENT_W, float(item.get("w", 380)) * 0.72)
-            th = min(PAGE_H - 2 * MARGIN, float(item.get("h", pix.get_height() * (tw / pix.get_width()))) * 0.72)
-            if pix.get_width() > tw * 2:  # 2 pixels per point is sharp in print; more only bloats the file
-                pix = pix.scale_simple(round(tw * 2), max(1, round(th * 2)), GdkPixbuf.InterpType.BILINEAR)
+            if pix.get_width() > tw * 2:
+                pix = pix.scale_simple(round(tw * 2), max(1, round(pix.get_height() * tw * 2 / pix.get_width())),
+                                       GdkPixbuf.InterpType.BILINEAR)
             _ok, png = pix.save_to_bufferv("png", [], [])
-            surf = cairo.ImageSurface.create_from_png(io.BytesIO(png))
+            return cairo.ImageSurface.create_from_png(io.BytesIO(png))
         except (GLib.Error, cairo.Error):
-            continue
-        iw, ih = surf.get_width(), surf.get_height()
-        if iw > 0 and ih > 0:
-            ensure_space(th + 14.0)
-            cr.save()
-            cr.translate(MARGIN, y)
-            cr.scale(tw / iw, th / ih)
-            cr.set_source_surface(surf, 0, 0)
-            cr.paint()
-            cr.restore()
-            y += th + 14.0
+            return None
 
-    for tdata in tables:  # each table as a ruled grid, scaled to the page width
+    def draw_table(tdata):
+        nonlocal y
         rows, widths = tdata.get("rows") or [], tdata.get("col_w") or []
         if not rows:
-            continue
+            return
         k = min(1.0, CONTENT_W / max(1.0, float(sum(widths))))
         cws = [w * k for w in widths]
         for r, row in enumerate(rows):
@@ -2902,6 +3108,100 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
                 x += cws[c]
             y += row_h
         y += 14.0
+
+    if geometry:
+        # One strict vertical flow, in the order things sit on the sheets: each block is measured,
+        # goes to a new page if it won't fit, is drawn at the cursor, and the cursor moves past
+        # it before the next one; so text and pictures never overlap. Pictures keep their size
+        # from the editor (scaled to the page; never wider than the text), their place across.
+        sc = PAGE_W / float(geometry["page_w"])
+        left = MARGIN
+        text_w = CONTENT_W
+        blocks = []
+        for line in lines:
+            if len(line) > 2:
+                blocks.append((float(line[2]), 0, "text", line))
+        for item in images_meta:
+            blocks.append((float(item.get("y", 0.0)), 1, "image", item))
+        for tdata in tables:
+            blocks.append((float(tdata.get("y", 0.0)), 1, "table", tdata))
+        blocks.sort(key=lambda b: (b[0], b[1]))
+        LINE_GAP, IMAGE_GAP = 4.0, 16.0
+        for _ey, _order, kind, what in blocks:
+            if kind == "text":
+                markup, style = what[0], what[1]
+                if not markup.strip():
+                    y += 8.0                                  # (an empty line: a little space)
+                    continue
+                layout = PangoCairo.create_layout(cr)
+                layout.set_width(int(text_w * Pango.SCALE))
+                layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+                layout.set_font_description(Pango.FontDescription(PDF_FONTS.get(style, PDF_FONTS["body"])))
+                layout.set_markup(markup, -1)
+                _ink, logical = layout.get_pixel_extents()
+                ensure_space(logical.height)
+                if style != "body" and y > MARGIN:
+                    y += 6.0
+                cr.set_source_rgb(0.1, 0.12, 0.16)
+                cr.move_to(left, y)
+                PangoCairo.show_layout(cr, layout)
+                y += logical.height + LINE_GAP
+            elif kind == "image":
+                want_w = float(what.get("w", 380)) * sc
+                tw = min(text_w, want_w)
+                surf = image_surface(what, tw)
+                if surf is None or surf.get_width() <= 0:
+                    continue
+                ratio = (float(what["h"]) / float(what.get("w", 1))) if what.get("h") and what.get("w") \
+                    else surf.get_height() / surf.get_width()
+                th = tw * ratio
+                if th > PAGE_H - 2 * MARGIN:                  # (taller than a page: fit it)
+                    th = PAGE_H - 2 * MARGIN
+                    tw = th / ratio
+                ensure_space(th)
+                x = min(max(left, MARGIN + (float(what.get("x", 56.0)) - float(geometry["left"])) * sc),
+                        left + text_w - tw)
+                cr.save()
+                cr.translate(x + tw / 2, y + th / 2)
+                cr.rotate(math.radians(float(what.get("angle", 0) or 0)))
+                cr.translate(-tw / 2, -th / 2)
+                cr.scale(tw / surf.get_width(), th / surf.get_height())
+                cr.set_source_surface(surf, 0, 0)
+                cr.paint()
+                cr.restore()
+                y += th + IMAGE_GAP
+            else:
+                draw_table(what)
+        lines, images_meta, tables = [], [], []
+
+    for markup, kind, *_y in lines:
+        if not markup.strip():
+            y += 6.0
+            continue
+        heading = kind != "body"
+        if heading:
+            y += 6.0
+        draw_text_block(markup, PDF_FONTS[kind], space_after=8.0 if heading else 5.0)
+
+    for item in images_meta:     # (flow mode: the pictures after the text)
+        tw = min(CONTENT_W, float(item.get("w", 380)) * 0.72)
+        surf = image_surface(item, tw)
+        if surf is None:
+            continue
+        iw, ih = surf.get_width(), surf.get_height()
+        if iw > 0 and ih > 0:
+            th = min(PAGE_H - 2 * MARGIN, float(item.get("h", ih * tw / iw)) * 0.72)
+            ensure_space(th + 14.0)
+            cr.save()
+            cr.translate(MARGIN, y)
+            cr.scale(tw / iw, th / ih)
+            cr.set_source_surface(surf, 0, 0)
+            cr.paint()
+            cr.restore()
+            y += th + 14.0
+
+    for tdata in tables:
+        draw_table(tdata)
 
     for sticky in stickies:
         text = (sticky.get("text") or "").strip()
@@ -2943,7 +3243,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
         y += box_h + 12.0
 
     # sticky notes (when included): one footnote box at the end, each note
-    # a line of its own: 📌 title, its words, small
+    # a line of its own: the title in bold, its words, small
     notes = [p for p in pads if (p.get("text") or "").strip()]
     if notes:
         layout = PangoCairo.create_layout(cr)
@@ -2951,7 +3251,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         layout.set_font_description(Pango.FontDescription("Sans 8.5"))
         layout.set_markup("<b>Sticky notes</b>\n" + "\n".join(
-            f"📌 <b>{GLib.markup_escape_text(p.get('title') or 'Sticky note')}</b>: "
+            f"<b>{GLib.markup_escape_text(p.get('title') or 'Sticky note')}</b>: "
             f"{GLib.markup_escape_text(p['text'].strip())}" for p in notes), -1)
         _ink, logical = layout.get_pixel_extents()
         box_h = logical.height + 16.0
@@ -3123,27 +3423,9 @@ class NotesWindow(Adw.ApplicationWindow):
                 self._ov_start = tuple(float(st.data[k]) for k in ("x", "y", "w", "h"))
                 gesture.set_state(Gtk.EventSequenceState.CLAIMED)
                 return
-        # a sticky note: its bottom-right corner resizes it, its header moves it
-        for pad in reversed(self.pinned_stickies):
-            px, py = pad.data["x"] * z, pad.data["y"] * z
-            pw, ph = pad.get_width(), pad.get_height()
-            if px + pw - 18 <= x <= px + pw and py + ph - 18 <= y <= py + ph:
-                self._ov_drag_target = ("sticky-size", pad)
-                self._ov_corner = (1, 1)
-                self._ov_start = tuple(float(pad.data[k]) for k in ("x", "y", "w", "h"))
-                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-                return
         if self._is_control_at(x, y):
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
-        for pad in reversed(self.pinned_stickies):
-            px, py = pad.data["x"] * z, pad.data["y"] * z
-            if px <= x <= px + pad.get_width() and py <= y <= py + pad.GRIP_H:
-                self._ov_drag_target = ("sticky", pad)
-                self._ov_start_x, self._ov_start_y = float(pad.data["x"]), float(pad.data["y"])
-                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-                return
-
         # a text box's border (the text itself is a control, above) moves it
         for st in reversed(self.sticky_notes):
             sx, sy = st.data["x"] * z, st.data["y"] * z
@@ -3400,13 +3682,13 @@ class NotesWindow(Adw.ApplicationWindow):
 
         theme_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                             margin_top=10, margin_bottom=10, margin_start=10, margin_end=10, width_request=230)
-        theme_box.append(Gtk.Label(label="🎨 App Theme", xalign=0, css_classes=["mk-row-title"]))
+        theme_box.append(Gtk.Label(label="App Theme", xalign=0, css_classes=["mk-row-title"]))
         for tkey, tinfo in THEMES.items():
             tb = Gtk.Button(label=tinfo["label"], css_classes=["flat"])
             tb.connect("clicked", lambda _b, k=tkey: (conf_set("THEME_PRESET", k), self.apply_theme_and_zoom()))
             theme_box.append(tb)
         theme_box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        theme_box.append(Gtk.Label(label="📄 Page Pattern", xalign=0, css_classes=["mk-row-title"]))
+        theme_box.append(Gtk.Label(label="Page Pattern", xalign=0, css_classes=["mk-row-title"]))
         pat_row = Gtk.Box(spacing=4, homogeneous=True)
         for pkey, plbl in (("plain", "Plain"), ("dots", "Dots"), ("grid", "Grid"), ("lined", "Lined")):
             pb = Gtk.Button(label=plbl, css_classes=["flat"])
@@ -3419,7 +3701,7 @@ class NotesWindow(Adw.ApplicationWindow):
 
         lock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                            margin_top=10, margin_bottom=10, margin_start=10, margin_end=10, width_request=240)
-        lock_box.append(Gtk.Label(label="🔒 Biometric & PIN Lock", xalign=0, css_classes=["mk-row-title"]))
+        lock_box.append(Gtk.Label(label="Biometric & PIN Lock", xalign=0, css_classes=["mk-row-title"]))
         self.lock_note_btn = Gtk.Button(label="Lock / Unlock This Note")
         self.lock_note_btn.connect("clicked", lambda *_: (self.lock_pop.popdown(), self._toggle_current_note_lock()))
         lock_box.append(self.lock_note_btn)
@@ -3443,7 +3725,7 @@ class NotesWindow(Adw.ApplicationWindow):
 
         cal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                           margin_top=10, margin_bottom=10, margin_start=10, margin_end=10, width_request=270)
-        cal_box.append(Gtk.Label(label="📓 Daily Journal", xalign=0, css_classes=["mk-row-title"]))
+        cal_box.append(Gtk.Label(label="Daily Journal", xalign=0, css_classes=["mk-row-title"]))
         self.calendar = Gtk.Calendar()
         self.calendar.connect("day-selected", self._on_cal_preview)
         self.calendar.connect("notify::month", lambda *_: self._mark_calendar())
@@ -3465,7 +3747,7 @@ class NotesWindow(Adw.ApplicationWindow):
                                              tooltip_text="Daily Journal Calendar"))
 
         exp_box = Gtk.Box(css_classes=["linked"])
-        exp_btn = Gtk.Button(label="Export ⬇", icon_name="document-save-symbolic",
+        exp_btn = Gtk.Button(label="Export", icon_name="document-save-symbolic",
                              tooltip_text="1-Click Direct Save to ~/Documents/Notes (Ctrl+Shift+E)")
         exp_btn.connect("clicked", lambda *_: self.quick_export())
         exp_box.append(exp_btn)
@@ -3493,8 +3775,11 @@ class NotesWindow(Adw.ApplicationWindow):
         self.sync_label = Gtk.Label(label="", css_classes=["mk-status"], margin_bottom=8, wrap=True)
         self.side_col.append(self.sync_label)
         # the side panels slide in and out (220 ms, eased) instead of popping
+        # (hexpand off: a revealer inherits its content's wish to expand, and a Box shares spare width
+        # among everything that expands, folded away or not; the hidden notes list kept a third of the
+        # window and pushed the page right)
         self.side_rev = Gtk.Revealer(child=self.side_col, reveal_child=True, transition_duration=220,
-                                     transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT)
+                                     transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT, hexpand=False)
         main_hbox.append(self.side_rev)
 
         self.sep_side = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
@@ -3505,7 +3790,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.scope_title = Gtk.Label(label="All Notes", xalign=0, hexpand=True,
                                      ellipsize=Pango.EllipsizeMode.END, css_classes=["mk-row-title"])
         list_header_box.append(self.scope_title)
-        self.show_all_btn = Gtk.Button(label="Show All ✕", css_classes=["flat"], visible=False)
+        self.show_all_btn = Gtk.Button(label="Show all", css_classes=["flat"], visible=False)
         self.show_all_btn.connect("clicked", lambda *_: self.set_scope(("all", None), "All Notes"))
         list_header_box.append(self.show_all_btn)
         self.list_col.append(list_header_box)
@@ -3522,7 +3807,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.count_label = Gtk.Label(css_classes=["mk-status"], margin_bottom=8)
         self.list_col.append(self.count_label)
         self.list_rev = Gtk.Revealer(child=self.list_col, reveal_child=True, transition_duration=220,
-                                     transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT)
+                                     transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT, hexpand=False)
         main_hbox.append(self.list_rev)
 
         self.sep_list = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
@@ -3607,11 +3892,10 @@ class NotesWindow(Adw.ApplicationWindow):
         div_btn = Gtk.Button(label="─── Divider", icon_name="list-remove-symbolic", tooltip_text="Insert Section Divider Line", css_classes=["flat"])
         div_btn.connect("clicked", lambda *_: self.insert_divider_line())
         ribbon.append(div_btn)
-        # Insert Table: one click drops a 3 x 3 table in the middle of the
-        # view; the arrow opens the grid to pick another size
-        table_btn = Adw.SplitButton(child=Adw.ButtonContent(icon_name="view-grid-symbolic", label="Insert Table"),
-                                    tooltip_text="Insert a 3 x 3 table", dropdown_tooltip="Pick the table's size",
-                                    css_classes=["flat"], popover=self._table_picker())
+        # Insert Table: one click drops a 3 x 3 table where the cursor is; rows and
+        # columns are added with the table's own + Row / + Column (shown on hover)
+        table_btn = Gtk.Button(child=Adw.ButtonContent(icon_name="mk-table-symbolic", label="Insert Table"),
+                               tooltip_text="Insert a 3 x 3 table", css_classes=["flat"])
         table_btn.connect("clicked", lambda *_: self.insert_table(3, 3, centre=True))
 
         ribbon.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL, margin_start=2, margin_end=2))
@@ -3627,7 +3911,7 @@ class NotesWindow(Adw.ApplicationWindow):
         ribbon.append(shot_btn)
 
         # SEPARATE DRAW BUTTON
-        self.draw_toggle = Gtk.ToggleButton(label="✏ Draw", icon_name="document-edit-symbolic",
+        self.draw_toggle = Gtk.ToggleButton(label="Draw", icon_name="document-edit-symbolic",
                                             tooltip_text="Freehand Pen, Marker & Stroke Eraser (Ctrl+Shift+P)",
                                             css_classes=["flat"])
         self.draw_toggle.connect("toggled", self._on_draw_toggled)
@@ -3655,14 +3939,14 @@ class NotesWindow(Adw.ApplicationWindow):
                                      tooltip_text="Quick Highlight colour"))
 
         # SEPARATE SHAPES BUTTON
-        self.shapes_toggle = Gtk.ToggleButton(label="📐 Shapes", icon_name="view-grid-symbolic",
+        self.shapes_toggle = Gtk.ToggleButton(label="Shapes", icon_name="mk-shapes-symbolic",
                                               tooltip_text="Insert Shapes (Rectangle, Circle, Line, Arrow)",
                                               css_classes=["flat"])
         self.shapes_toggle.connect("toggled", self._on_shapes_toggled)
         ribbon.append(self.shapes_toggle)
 
         # DEDICATED LASER POINTER BUTTON
-        self.laser_toggle = Gtk.ToggleButton(label="🔴 Laser Pointer", icon_name="media-record-symbolic",
+        self.laser_toggle = Gtk.ToggleButton(label="Laser Pointer", icon_name="mk-laser-symbolic",
                                              tooltip_text="Presentation Laser Pointer (fades out)",
                                              css_classes=["flat"])
         self.laser_toggle.connect("toggled", self._on_laser_toggled)
@@ -3685,7 +3969,7 @@ class NotesWindow(Adw.ApplicationWindow):
                              tooltip_text="Sticky note: pastel paper with a pinned header, on top of the page")
         pad_btn.set_child(Adw.ButtonContent(icon_name="mail-attachment-symbolic", label="Sticky"))
         pad_btn.connect("clicked", lambda *_: self.add_pinned_sticky())
-        ribbon.append(pad_btn)
+        self._sticky_tool = pad_btn            # (a tool of its own, next to Ink / Type / Insert)
         colour_pop = Gtk.Popover()
         colour_pop.set_child(self.text_colour_swatches(lambda c: (colour_pop.popdown(), self._colour_text_box(c))))
         ribbon.append(Gtk.MenuButton(child=_colour_a_label(), css_classes=["flat"],
@@ -3718,7 +4002,7 @@ class NotesWindow(Adw.ApplicationWindow):
                                tooltip_text="Clear page: remove every pen, highlighter and shape stroke (Draw › Redo Stroke brings them back)")
         clear_btn.connect("clicked", lambda *_: self.ink_canvas.clear())
         ribbon.append(clear_btn)
-        scratch = Gtk.MenuButton(child=Gtk.Label(label="🧮"), css_classes=["flat"], popover=self._scratchpad(),
+        scratch = Gtk.MenuButton(child=Gtk.Image(icon_name="accessories-calculator-symbolic"), css_classes=["flat"], popover=self._scratchpad(),
                                  tooltip_text="Scratchpad: quick sums beside your notes (kept with the note)")
         ribbon.append(scratch)
 
@@ -3747,7 +4031,7 @@ class NotesWindow(Adw.ApplicationWindow):
             "type": kids[at(self.style_drop):at(div_btn) + 1],
             "ink": [self.ink_bar, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), self.shapes_toggle,
                     self.laser_toggle],
-            "insert": [table_btn, text_btn, pad_btn, kids[at(pad_btn) + 1],
+            "insert": [text_btn, self._insert_sticky_btn(), kids[at(text_btn) + 1],   # (then text colour)
                        Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), img_btn, shot_btn, comment_btn,
                        link_btn, map_btn, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL),
                        self.grid_toggle, scratch],
@@ -3762,22 +4046,29 @@ class NotesWindow(Adw.ApplicationWindow):
                     wdg.set_margin_end(2)
                 deck.append(wdg)
             self.deck_stack.add_named(deck, name)
-        switch = Gtk.Box(css_classes=["linked", "mk-modes"])
-        self.mode_btns, group = {}, None
-        for name, label, tip in (("ink", "✍️ Ink", "Pen, highlighter, eraser, lasso, shapes (P H E L)"),
-                                 ("type", "📝 Type", "Paragraph styles, bold, italic, lists"),
-                                 ("insert", "➕ Insert", "Table, text box, sticky note, picture, PDF")):
-            b = Gtk.ToggleButton(label=label, tooltip_text=tip, group=group, active=name == "type")
-            group = group or b
-            b.connect("toggled", lambda btn, n=name: btn.get_active() and self._set_mode(n))
-            self.mode_btns[name] = b
-            switch.append(b)
-        # the modes above, the deck below: each fits a 1366 px screen with the sidebars open
-        island = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.CENTER,
-                         css_classes=["mk-island"])
-        switch.set_halign(Gtk.Align.CENTER)
-        island.append(switch)
+        # One toolbar, no Ink / Type / Insert switch above it: the Type tools show; the
+        # pen (or P H E L) brings the Ink tools, and the Insert tools are one ▸ away.
+        self.mode_btns = {}
+        island = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER, css_classes=["mk-island"])
+        pen = Gtk.ToggleButton(icon_name="input-tablet-symbolic", css_classes=["flat"],
+                               tooltip_text="Ink: pen, highlighter, eraser, lasso, shapes (P H E L)")
+        more = Gtk.ToggleButton(icon_name="list-add-symbolic", css_classes=["flat"],
+                                tooltip_text="Insert: text box, sticky note, picture, screenshot, link, map")
+
+        def flip(btn, other, name):          # (one or neither on: off again shows the Type tools)
+            if btn.get_active():
+                other.set_active(False)
+                self._set_mode(name)
+            elif not other.get_active():
+                self._set_mode("type")
+        pen.connect("toggled", flip, more, "ink")
+        more.connect("toggled", flip, pen, "insert")
+        self.mode_btns = {"ink": pen, "insert": more}
         island.append(self.deck_stack)
+        island.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        island.append(table_btn)
+        island.append(pen)
+        island.append(more)
         self.deck_stack.set_visible_child_name("type")
         ribbon_outer.append(island)
         self._zoom_widgets = (z_out, self.zoom_lbl_btn, z_in)   # into the floating pill, bottom right
@@ -3826,6 +4117,11 @@ class NotesWindow(Adw.ApplicationWindow):
         self.buffer.connect_after("insert-text", self._on_after_insert_text)
         self.buffer.connect("changed", lambda *_: self._queue_table_style())
         self.buffer.connect("mark-set", self._on_cursor_moved)
+        # follow the caret (Google Docs style): typing keeps it clear of the window's edges.
+        # Only after a key: a click, leaving a table or clearing a selection never scrolls.
+        self.buffer.connect_after("changed", lambda *_: self._keyed() and self._follow_caret(typing=True))
+        self.buffer.connect_after("mark-set", lambda _b, _i, mark: mark == self.buffer.get_insert()
+                                  and self._keyed() and self._follow_caret(typing=False))
 
         self.view = Gtk.TextView(
             buffer=self.buffer,
@@ -3841,6 +4137,9 @@ class NotesWindow(Adw.ApplicationWindow):
         )
         self.view.connect("paste-clipboard", self._on_paste)
 
+        keyed = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keyed.connect("key-pressed", lambda *_a: (setattr(self, "_key_at", GLib.get_monotonic_time()), False)[1])
+        self.view.add_controller(keyed)
         ed_keys = Gtk.EventControllerKey()
         ed_keys.connect("key-pressed", self._on_editor_key)
         self.view.add_controller(ed_keys)
@@ -3865,8 +4164,9 @@ class NotesWindow(Adw.ApplicationWindow):
 
         # The page: an A4 sheet (PAGE_W wide, 1:1.414) centred on the darker
         # workspace, as long as the note needs in whole pages (_update_pages).
-        self.page_overlay = Gtk.Overlay(child=self.paper_bg, hexpand=False, vexpand=True, halign=Gtk.Align.CENTER,
-                                        margin_top=24, margin_bottom=24, css_classes=["mk-sheet"])
+        self.page_overlay = SheetOverlay(child=self.paper_bg, hexpand=False, vexpand=True, halign=Gtk.Align.CENTER,
+                                        margin_top=24, margin_bottom=24, css_classes=["mk-sheet"],
+                                        overflow=Gtk.Overflow.HIDDEN)   # (the paper follows the card's rounded corners)
         self.under_ink = UnderInk(self)
         self.page_overlay.add_overlay(self.under_ink)
         self.page_overlay.add_overlay(self.view)
@@ -3875,7 +4175,16 @@ class NotesWindow(Adw.ApplicationWindow):
         self.ink_canvas = StudioInkCanvas(self)
         self.page_overlay.add_overlay(self.ink_canvas)
 
-        self.page_scroll = Gtk.ScrolledWindow(child=self.page_overlay, hexpand=True, vexpand=True)
+        # the desk around the page: sticky notes live here, so they can sit in the margin too
+        self.desk = DeskOverlay(child=self.page_overlay, hexpand=True, vexpand=True)
+        self.desk.note_win = self
+        self.desk_fixed = PassThroughFixed()
+        self.desk.add_overlay(self.desk_fixed)
+        self.page_scroll = Gtk.ScrolledWindow(child=self.desk, hexpand=True, vexpand=True)
+        # GTK's viewport scrolls to whatever takes the focus: clicking out of a table (the text
+        # takes it back) or a sticky note jumped the page. The page moves only with the caret
+        # as you type (_follow_caret) or when you scroll.
+        self.page_scroll.get_child().set_scroll_to_focus(False)
         # "Page X of Y" by the scrollbar, as in Google Docs
         self.page_badge = Gtk.Label(css_classes=["mk-page-badge"], can_target=False)
         # zoom and the page count: one small floating pill, bottom right
@@ -3907,7 +4216,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.comments_sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=260,
                                         css_classes=["mk-sidebar"], visible=False, hexpand=False)
         c_head = Gtk.Box(spacing=6, margin_start=12, margin_end=12, margin_top=12, margin_bottom=8)
-        c_head.append(Gtk.Label(label="💬 Margin Comments", xalign=0, hexpand=True, css_classes=["mk-row-title"]))
+        c_head.append(Gtk.Label(label="Margin Comments", xalign=0, hexpand=True, css_classes=["mk-row-title"]))
         new_c_btn = Gtk.Button(icon_name="list-add-symbolic", css_classes=["flat"], tooltip_text="Add Comment")
         new_c_btn.connect("clicked", lambda *_: self.prompt_add_comment())
         c_head.append(new_c_btn)
@@ -3923,29 +4232,33 @@ class NotesWindow(Adw.ApplicationWindow):
         self.status_bar = Gtk.Box(spacing=10, margin_start=16, margin_end=16, margin_top=4, margin_bottom=6)
         self.doc_stat_lbl = Gtk.Label(label="0 words · 0 chars", xalign=0, css_classes=["mk-status"])
         self.status_bar.append(self.doc_stat_lbl)
-        self.save_stat_lbl = Gtk.Label(label="Saved ✓", css_classes=["mk-status"])
+        self.save_stat_lbl = Gtk.Label(label="Saved", css_classes=["mk-status"])
         self.status_bar.append(self.save_stat_lbl)
         self.status_bar.append(Gtk.Box(hexpand=True))
 
-        sb_z_out = Gtk.Button(icon_name="zoom-out-symbolic", tooltip_text="Zoom Out (Ctrl+-)", css_classes=["flat"])
-        sb_z_out.connect("clicked", lambda *_: self.set_zoom(self.zoom - 0.1))
-        self.status_bar.append(sb_z_out)
-
-        self.sb_zoom_reset_btn = Gtk.Button(label="100%", tooltip_text="Reset Zoom to 100% (Ctrl+0)", css_classes=["flat"])
-        self.sb_zoom_reset_btn.connect("clicked", lambda *_: self.set_zoom(1.0))
-        self.status_bar.append(self.sb_zoom_reset_btn)
-
-        sb_z_in = Gtk.Button(icon_name="zoom-in-symbolic", tooltip_text="Zoom In (Ctrl++)", css_classes=["flat"])
-        sb_z_in.connect("clicked", lambda *_: self.set_zoom(self.zoom + 0.1))
-        self.status_bar.append(sb_z_in)
+        # (zoom lives in one place: the floating pill at the page's bottom right, with the page count)
 
         self.doc_col.append(self.status_bar)
         main_hbox.append(self.doc_col)
 
+        # A click anywhere outside a selected table lets go of it: blank paper and the dark space
+        # around the page take no focus, so the table's focus-leave alone missed those clicks.
+        # (Capture phase, only watching: the click still goes where it was going.)
+        outside = Gtk.GestureClick(button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        outside.connect("pressed", self._on_window_press)
+        self.add_controller(outside)
         # Window-level key controller (instant Delete / Backspace for canvas images)
         win_keys = Gtk.EventControllerKey()
         win_keys.connect("key-pressed", self._on_window_key_pressed)
         self.add_controller(win_keys)
+        # one history for everything: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo text, pictures
+        # (added, moved, resized, turned, deleted), text boxes, sticky notes and ink, in the order done
+        self._journal, self._journal_redo, self._obj_last, self._restoring = [], [], None, False
+        self.buffer.connect("changed", self._queue_flow)
+        undo_keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        undo_keys.connect("key-pressed", self._on_undo_key)
+        self.add_controller(undo_keys)
+        self.buffer.connect("changed", lambda *_: None if self._restoring or self.loading else self._journal_redo.clear())
         # a lasso selection takes Delete before the text under it does
         lasso_keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         lasso_keys.connect("key-pressed", self._on_lasso_key)
@@ -3981,7 +4294,193 @@ class NotesWindow(Adw.ApplicationWindow):
             return True
         return False
 
+    def _on_window_press(self, _gesture, _n, x, y):
+        picked = self.pick(x, y, Gtk.PickFlags.DEFAULT)
+        for table in self.table_items:
+            if table.selected and not (picked and (picked is table or picked.is_ancestor(table))):
+                table.select(False)
+
+    def leave_table(self, table):
+        """Esc on a table: unselect it and type on in the text, just below it."""
+        table.select(False)
+        if table.anchor is not None and not table.anchor.get_deleted():
+            it = self.buffer.get_iter_at_child_anchor(table.anchor)
+            it.forward_line()                 # the line under it
+            self.buffer.place_cursor(it)
+        # (the page stays where it is: focusing the text, which is taller than the window, would have
+        # the scrolled window bring all of it into view, i.e. jump to its end)
+        adj = self.page_scroll.get_vadjustment()
+        keep = adj.get_value()
+        self.view.grab_focus()
+        GLib.idle_add(lambda: (adj.set_value(keep), False)[1])
+
+    # ---------- pictures that move with the text
+    def _line_y(self, it):
+        """The top of IT's line, in page units (the same as a picture's y)."""
+        y, _h = self.view.get_line_yrange(it)
+        return (y + self.view.get_top_margin()) / max(0.5, self.zoom)
+
+    def _anchor_image(self, widget):
+        """Pin WIDGET to the line its top sits on: a mark there, and its distance below that line."""
+        if widget.data.get("flow") != "text":
+            return
+        z = max(0.5, self.zoom)
+        it, _top = self.view.get_line_at_y(max(0, round(widget.data.get("y", 0) * z - self.view.get_top_margin())))
+        it.set_line_offset(0)
+        mark = getattr(widget, "flow_mark", None)
+        if mark is None or mark.get_deleted():
+            widget.flow_mark = self.buffer.create_mark(None, it, True)
+        else:
+            self.buffer.move_mark(widget.flow_mark, it)
+        widget.data["anchor"] = it.get_offset()
+        widget.data["dy"] = round(widget.data.get("y", 0) - self._line_y(it), 1)
+
+    def set_image_flow(self, widget, with_text):
+        widget.data["flow"] = "text" if with_text else "fixed"
+        if with_text:
+            self._anchor_image(widget)
+        self.dirty = True
+        self.save_note_meta()
+
+    def _queue_flow(self, *_):
+        if getattr(self, "loading", False) or getattr(self, "_flow_id", 0):
+            return
+        # (a moment later: the text view lays its lines out first)
+        self._flow_id = GLib.timeout_add(40, self._flow_images)
+
+    def _flow_images(self):
+        """Pictures that move with the text: back on their line, as far below it as before."""
+        self._flow_id = 0
+        z = max(0.5, self.zoom)
+        for w in self.canvas_images:
+            mark = getattr(w, "flow_mark", None)
+            if w.data.get("flow") != "text" or mark is None or mark.get_deleted() or w.selected and \
+                    getattr(w, "drag_mode", None):
+                continue
+            it = self.buffer.get_iter_at_mark(mark)
+            it.set_line_offset(0)
+            y = round(self._line_y(it) + w.data.get("dy", 0), 1)
+            w.data["anchor"] = it.get_offset()
+            if abs(y - w.data.get("y", 0)) >= 0.5:
+                w.data["y"] = y
+                self.canvas_fixed.move(w, round(w.data.get("x", 56.0) * z), round(y * z))
+        self.ensure_page_height_for_images()
+        return GLib.SOURCE_REMOVE
+
+    def _anchor_all_images(self):
+        """After loading: each moving picture's mark, at its saved line."""
+        end = self.buffer.get_end_iter().get_offset()
+        for w in self.canvas_images:
+            if w.data.get("flow") != "text":
+                continue
+            if "anchor" in w.data and 0 <= int(w.data["anchor"]) <= end:
+                it = self.buffer.get_iter_at_offset(int(w.data["anchor"]))
+                w.flow_mark = self.buffer.create_mark(None, it, True)
+            else:
+                self._anchor_image(w)
+
+    # ---------- one history (text + objects)
+    def _obj_snapshot(self):
+        return json.dumps([[dict(w.data) for w in self.canvas_images], [dict(w.data) for w in self.sticky_notes],
+                           [dict(w.data) for w in self.pinned_stickies], list(self.ink_canvas.strokes)], default=str)
+
+    def _plain_text(self):
+        return self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
+
+    def _journal_objects(self):
+        """Called whenever the note's objects are saved: a change since the last time goes on
+        the history (what they were, and the text as it was then)."""
+        now = self._obj_snapshot()
+        if self._restoring or self._obj_last is None:
+            self._obj_last = now
+            return
+        if now != self._obj_last:
+            self._journal.append((self._obj_last, self._plain_text()))
+            del self._journal[:-200]
+            self._journal_redo.clear()
+            self._obj_last = now
+
+    def _journal_reset(self):
+        self._journal, self._journal_redo = [], []
+        self._obj_last = self._obj_snapshot()
+
+    def _restore_objects(self, snapshot):
+        images, stickies, pads, strokes = json.loads(snapshot)
+        self._restoring = True
+        try:
+            self._rebuild_canvas_objects(images, stickies, pads)
+            self.ink_canvas.strokes = strokes
+            self.ink_canvas.queue_draw()
+            self.dirty = True
+            self.save_note_meta()
+        finally:
+            self._restoring = False
+        self._obj_last = self._obj_snapshot()
+
+    def undo_all(self):
+        """Ctrl+Z: the latest change, text or object. The newest object change waits until the
+        text is back to what it was when that change was made; until then, text steps undo."""
+        if self._journal and self._journal[-1][0] == "table" and self._plain_text() == self._journal[-1][-1]:
+            self._journal_redo.append(self._table_step(self._journal.pop(), undo=True))
+            return True
+        if self._journal and self._plain_text() == self._journal[-1][1]:
+            snap, text = self._journal.pop()
+            self._journal_redo.append((self._obj_snapshot(), text))
+            self._restore_objects(snap)
+            return True
+        if self.buffer.get_can_undo():
+            self._restoring = True
+            try:
+                self.buffer.undo()
+            finally:
+                self._restoring = False
+            return True
+        return False
+
+    def redo_all(self):
+        """Ctrl+Y / Ctrl+Shift+Z: an undone object change first when the text is where it was
+        undone, otherwise the text's own redo."""
+        if self._journal_redo and self._journal_redo[-1][0] == "table" and \
+                self._plain_text() == self._journal_redo[-1][-1]:
+            self._journal.append(self._table_step(self._journal_redo.pop(), undo=False))
+            return True
+        if self._journal_redo and self._plain_text() == self._journal_redo[-1][1]:
+            snap, text = self._journal_redo.pop()
+            self._journal.append((self._obj_snapshot(), text))
+            self._restore_objects(snap)
+            return True
+        if self.buffer.get_can_redo():
+            self._restoring = True
+            try:
+                self.buffer.redo()
+            finally:
+                self._restoring = False
+            return True
+        return False
+
+    def _on_undo_key(self, _ctrl, keyval, _code, state):
+        focus = self.get_focus()
+        if isinstance(focus, TableItem) and focus.selected and not state & Gdk.ModifierType.CONTROL_MASK:
+            if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_BackSpace):
+                self.delete_table(focus)
+                return True
+            if keyval == Gdk.KEY_Escape:
+                self.leave_table(focus)
+                return True
+        if not state & Gdk.ModifierType.CONTROL_MASK or keyval not in (Gdk.KEY_z, Gdk.KEY_Z, Gdk.KEY_y, Gdk.KEY_Y):
+            return False
+        focus = self.get_focus()
+        if isinstance(focus, Gtk.Text) or (focus is not None and focus is not self.view and isinstance(focus, Gtk.TextView)):
+            return False                     # (a search box or another field: its own undo)
+        redo = keyval in (Gdk.KEY_y, Gdk.KEY_Y) or bool(state & Gdk.ModifierType.SHIFT_MASK)
+        return self.redo_all() if redo else self.undo_all()
+
     def _on_window_key_pressed(self, _ctrl, keyval, _code, _state):
+        if keyval == Gdk.KEY_Escape and (chosen := [t for t in self.table_items if t.selected]):
+            for table in chosen[1:]:
+                table.select(False)
+            self.leave_table(chosen[0])
+            return True
         if self.selected_img and keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace):
             self.remove_canvas_image(self.selected_img)
             return True
@@ -4023,18 +4522,23 @@ class NotesWindow(Adw.ApplicationWindow):
         if show:
             sep.set_visible(True)
         revealer.set_reveal_child(show)
+        # each panel finishes on its own timer (folding both at once used to cancel the first one's,
+        # leaving its separator up); the sheet is refitted when the last one stops
+        slides = self.__dict__.setdefault("_slides", {})
 
         def done():
-            self._slide_done_id = 0
+            slides.pop(revealer, None)
             sep.set_visible(revealer.get_reveal_child())
+            if slides:
+                return False
             self._panel_moving = False
             self.page_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             self._pages_after_slide = False
             self._update_pages()
             return False
-        if getattr(self, "_slide_done_id", 0):
-            GLib.source_remove(self._slide_done_id)
-        self._slide_done_id = GLib.timeout_add(revealer.get_transition_duration() + 30, done)
+        if revealer in slides:
+            GLib.source_remove(slides[revealer])
+        slides[revealer] = GLib.timeout_add(revealer.get_transition_duration() + 30, done)
 
     def _build_ink_subbar(self):
         bar = Gtk.Box(spacing=3, css_classes=["mk-inkbar"])
@@ -4043,14 +4547,14 @@ class NotesWindow(Adw.ApplicationWindow):
         for tool, icon, label, tip in (
             ("pen", "document-edit-symbolic", "Pen", "Freehand Pen"),
             ("highlighter", "marker-symbolic", "Highlighter", "Translucent Marker"),
-            ("eraser", "edit-clear-symbolic", "Stroke Eraser", "Touch any stroke to erase it"),
+            ("eraser", "mk-eraser-symbolic", "Stroke Eraser", "Touch any stroke to erase it"),
             ("lasso", "edit-select-symbolic", "Lasso",
              "Draw round ink, pictures or text to select them: drag to move, a corner to scale, Delete to remove"),
         ):
             b = Gtk.ToggleButton(icon_name=icon, tooltip_text=f"{label}: {tip}", group=grp,
                                  active=tool == "pen", css_classes=["flat", "mk-tool"])
-            if tool == "highlighter":   # a chisel-tip marker (the theme has no marker icon)
-                b.set_child(Gtk.Label(label="🖍"))
+            if tool == "highlighter":   # highlighted letters (the theme has no marker icon)
+                b.set_child(Gtk.Label(use_markup=True, label='<span background="#fde68a" foreground="#1f2937"><b> ab </b></span>'))
             grp = grp or b
             b.connect("toggled", lambda btn, t=tool: btn.get_active() and self._set_ink_tool(t))
             self.ink_tool_btns[tool] = b
@@ -4104,8 +4608,8 @@ class NotesWindow(Adw.ApplicationWindow):
 
     # ---------- the format card over selected text
     def _build_selection_card(self):
-        """The card over selected text: style ▾, B I U S, </> code, 🖍 marker
-        (four pastels), colour ▾, list ▾, 🔗 link, then copy, cut, delete.
+        """The card over selected text: style ▾, B I U S, </> code, the marker
+        (four pastels), colour ▾, list ▾, link, then copy, cut, delete.
         It hangs from the scroll area (always on screen), pointing at the
         middle of the selection: above it, or below near the top."""
         row = Gtk.Box(spacing=1, margin_top=2, margin_bottom=2, margin_start=2, margin_end=2)
@@ -4139,7 +4643,7 @@ class NotesWindow(Adw.ApplicationWindow):
         btn(label("<tt>&lt;/&gt;</tt>"), lambda: self._card_toggle("mono"), "Inline code")
         # the marker: one click uses the last colour; ▾ picks another
         self._card_hl = CARD_HIGHLIGHTS[0]
-        btn(label("🖍"), lambda: self._card_highlight(self._card_hl), "Highlight (the last colour)")
+        btn(Gtk.Label(use_markup=True, label='<span background="#fde68a" foreground="#1f2937"><b> ab </b></span>'), lambda: self._card_highlight(self._card_hl), "Highlight (the last colour)")
         hl_box = Gtk.Box(spacing=4, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         hl_pop = Gtk.Popover(child=hl_box)
         for preset in CARD_HIGHLIGHTS:
@@ -4158,10 +4662,14 @@ class NotesWindow(Adw.ApplicationWindow):
         cm = Gtk.MenuButton(child=_colour_a_label(), css_classes=["flat"], popover=cpop, tooltip_text="Text colour")
         cm.set_focus_on_click(False)
         row.append(cm)
-        menu(Gtk.Label(label="☰ ▾"), [("• Bullets", lambda: self.toggle_line_prefix("• ")),
+        menu(Gtk.Label(label="Lists ▾"), [("• Bullets", lambda: self.toggle_line_prefix("• ")),
                                      ("1. Numbers", lambda: self.toggle_line_prefix("1. ")),
                                      ("☐ Checklist", lambda: self.toggle_line_prefix("☐ "))], "Lists")
-        # 🔗: the selection becomes [words](address)
+        menu(Gtk.Label(label="Align ▾"), [("Left", lambda: self.align_lines(None)),
+                                     ("Centre", lambda: self.align_lines("align-center")),
+                                     ("Right", lambda: self.align_lines("align-right")),
+                                     ("Justify", lambda: self.align_lines("align-justify"))], "Alignment")
+        # link: the selection becomes [words](address)
         link_box = Gtk.Box(spacing=4, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         url = Gtk.Entry(placeholder_text="https://…", width_chars=28)
         link_box.append(url)
@@ -4170,24 +4678,50 @@ class NotesWindow(Adw.ApplicationWindow):
         link_pop = Gtk.Popover(child=link_box)
         go.connect("clicked", lambda *_: (link_pop.popdown(), self._card_link(url.get_text().strip()), url.set_text("")))
         url.connect("activate", lambda *_: go.emit("clicked"))
-        lm = Gtk.MenuButton(child=Gtk.Label(label="🔗"), css_classes=["flat"], popover=link_pop, tooltip_text="Link")
+        lm = Gtk.MenuButton(child=Gtk.Image(icon_name="insert-link-symbolic"), css_classes=["flat"], popover=link_pop, tooltip_text="Link")
         row.append(lm)
         row.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL, margin_start=2, margin_end=2))
         clip = self.view.get_clipboard()
         btn(Gtk.Image(icon_name="edit-copy-symbolic"), lambda: self.buffer.copy_clipboard(clip), "Copy")
         btn(Gtk.Image(icon_name="edit-cut-symbolic"), lambda: self.buffer.cut_clipboard(clip, True), "Cut")
         btn(Gtk.Image(icon_name="user-trash-symbolic"), lambda: self.buffer.delete_selection(True, True), "Delete")
+        # (16 px corners on the popover itself, never 999: GTK sizes a popover around its corner
+        # radius and arrow, and a huge radius made the card a screen-filling circle)
         self.sel_card = Gtk.Popover(child=row, autohide=False, has_arrow=True, position=Gtk.PositionType.TOP,
-                                    css_classes=["mk-sel-card"])
+                                    css_classes=["mk-sel-card"], halign=Gtk.Align.CENTER, valign=Gtk.Align.START,
+                                    hexpand=False, vexpand=False)
         self.sel_card.set_parent(self.scroll_box)
+        # Shown only while words are selected, and gone the instant they aren't. A selection can
+        # end without the cursor's marks being "set" (Delete or Backspace on it, typing over it,
+        # the card's own Delete and Cut, another note loading), so the card follows the buffer's
+        # own has-selection and every change to the text, not just the marks.
         self.buffer.connect("mark-set", lambda _b, _i, mark: mark.get_name() in ("insert", "selection_bound")
-                            and self._queue_sel_card(40))
+                            and self._sel_card_sync(40))
+        self.buffer.connect("notify::has-selection", lambda *_: self._sel_card_sync(40))
+        self.buffer.connect_after("changed", lambda *_: self._sel_card_sync(40, True))
         leave = Gtk.EventControllerFocus()
         leave.connect("leave", lambda *_: GLib.timeout_add(120, self._sel_card_check))
         self.view.add_controller(leave)
+        # (the window itself losing the keyboard: no card left floating over another app)
+        self.connect("notify::is-active", lambda *_: self.is_active() or self._sel_card_hide())
         # scrolling: away at once; back when it stops, if the words are still selected
         self.page_scroll.get_vadjustment().connect("value-changed", lambda *_: (self.sel_card.popdown(),
                                                                                 self._queue_sel_card(300, True)))
+
+    def _sel_card_hide(self):
+        """Down now, and nothing pending that could bring it back."""
+        if getattr(self, "_sel_card_id", 0):
+            GLib.source_remove(self._sel_card_id)
+            self._sel_card_id = 0
+        if self.sel_card.get_visible():
+            self.sel_card.popdown()
+
+    def _sel_card_sync(self, delay, restart=False):
+        """No selection: hidden at once. A selection: shown / moved after the debounce."""
+        if not self.buffer.get_has_selection() or getattr(self, "loading", False):
+            self._sel_card_hide()
+        else:
+            self._queue_sel_card(delay, restart)
 
     def _queue_sel_card(self, delay, restart=False):
         """Debounced: dragging across words doesn't make the card jitter."""
@@ -4336,7 +4870,7 @@ class NotesWindow(Adw.ApplicationWindow):
 
     def _build_shapes_subbar(self):
         bar = Gtk.Box(spacing=6, css_classes=["mk-shapesbar"])
-        bar.append(Gtk.Label(label="📐 Shapes:", css_classes=["mk-row-title"]))
+        bar.append(Gtk.Label(label="Shapes:", css_classes=["mk-row-title"]))
         self.shape_tool_btns = {}
         grp = None
         pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8,
@@ -4418,57 +4952,8 @@ class NotesWindow(Adw.ApplicationWindow):
             self.draw_toggle.set_active(False)
             self.shapes_toggle.set_active(False)
             self.ink_canvas.tool = "laser"
-            self.toast.add_toast(Adw.Toast(title="🔴 Presentation Laser Active · Drag on note to point!", timeout=2))
+            self.toast.add_toast(Adw.Toast(title="Laser pointer on: drag on the note to point", timeout=2))
         self.ink_canvas.set_ink_mode(active)
-
-    def _table_picker(self):
-        """A Word/OneNote-style grid: hover to size the table (up to 8 x 8),
-        click to insert it."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8,
-                      margin_start=8, margin_end=8)
-        label = Gtk.Label(label="Insert a table", css_classes=["heading"])
-        area = Gtk.DrawingArea(content_width=8 * 22, content_height=8 * 22)
-        hover = [0, 0]  # columns, rows
-
-        def draw(_a, cr, _w, _h):
-            fg = area.get_color()
-            for r in range(8):
-                for c in range(8):
-                    lit = c < hover[0] and r < hover[1]
-                    cr.rectangle(c * 22 + 2, r * 22 + 2, 18, 18)
-                    if lit:
-                        cr.set_source_rgba(0.21, 0.52, 0.89, 0.55)
-                        cr.fill_preserve()
-                    cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.85 if lit else 0.3)
-                    cr.set_line_width(1)
-                    cr.stroke()
-        area.set_draw_func(draw)
-
-        def moved(_c, x, y):
-            cell = (min(8, int(x // 22) + 1), min(8, int(y // 22) + 1))
-            if list(cell) != hover:
-                hover[:] = cell
-                label.set_label(f"{cell[0]} x {cell[1]} table")
-                area.queue_draw()
-        motion = Gtk.EventControllerMotion()
-        motion.connect("motion", moved)
-        area.add_controller(motion)
-        click = Gtk.GestureClick()
-
-        def pressed(_g, _n, x, y):
-            # sized from where the click is, not the last motion: a tap
-            # with no hover before it still inserts
-            moved(None, x, y)
-            pop.popdown()
-            self.insert_table(*hover, centre=True)
-        click.connect("pressed", pressed)
-        area.add_controller(click)
-        box.append(label)
-        box.append(area)
-        pop = Gtk.Popover(child=box)
-        pop.connect("closed", lambda *_: (hover.__setitem__(slice(None), [0, 0]), label.set_label("Insert a table"),
-                                          area.queue_draw()))
-        return pop
 
     def _table_menu(self):
         """Right-click items for the Markdown table under the cursor."""
@@ -4618,45 +5103,123 @@ class NotesWindow(Adw.ApplicationWindow):
         return True
 
     def insert_table(self, cols, rows, centre=False):
-        """A COLS x ROWS table (TableItem): a header row, then ROWS - 1 empty
-        rows, under the cursor's line, or with CENTRE in the middle of what's
-        on screen. Drag it by ⠿ Move anywhere; saved with the note."""
+        """A COLS x ROWS table (TableItem) on its own line where the cursor is:
+        a header row, then ROWS - 1 empty rows. It's part of the text (a child
+        anchor), Google Docs style: text above pushes it down, text never runs
+        under it. Drag ⠿ Move table to another line; saved with the note."""
         z = max(0.5, self.zoom)
         col_w = max(TableItem.MIN_COL, min(140, round((self.page_width() / z - 112) / cols)))
-        if centre:
-            adj = self.page_scroll.get_vadjustment()
-            x = max(16.0, round((self.page_width() / z - col_w * cols) / 2))
-            y = max(16.0, round((adj.get_value() + adj.get_page_size() / 2) / z - rows * 18))
-        else:
-            loc = self.view.get_iter_location(self.buffer.get_iter_at_mark(self.buffer.get_insert()))
-            x, y = 56.0, round((loc.y + loc.height) / z + 16)
+        buf = self.buffer
+        if not buf.get_iter_at_mark(buf.get_insert()).starts_line():
+            buf.insert_at_cursor("\n")
         data = {"rows": [[f"Column {i + 1}" for i in range(cols)]] + [[""] * cols for _ in range(max(1, rows - 1))],
-                "col_w": [col_w] * cols, "x": x, "y": y, "z": self._next_z()}
-        widget = self._add_table(data)
+                "col_w": [col_w] * cols}
+        widget = self._add_table(data, buf.get_iter_at_mark(buf.get_insert()))
+        buf.insert_at_cursor("\n")      # (what follows starts on the line below it)
         widget.select(True)
         self.dirty = True
         self.save_note_meta()
-        self.ensure_page_height_for_images()
 
-    def _add_table(self, data):
+    def _add_table(self, data, where):
+        """Put a table into the text at the iter WHERE."""
+        data = {k: v for k, v in data.items() if k not in ("x", "y", "z", "offset")}
+        anchor = self.buffer.create_child_anchor(where)
         widget = TableItem(data, self)
-        widget.anchor = None
-        z = max(0.5, self.zoom)
-        self.canvas_fixed.put(widget, round(data.get("x", 56.0) * z), round(data.get("y", 80.0) * z))
+        widget.anchor = anchor
+        self.view.add_child_at_anchor(widget, anchor)
         self.table_items.append(widget)
         return widget
 
     def _clear_tables(self):
         for old in self.table_items:
-            if old.get_parent() is self.canvas_fixed:
+            parent = old.get_parent()
+            if parent is self.canvas_fixed:
                 self.canvas_fixed.remove(old)
+            elif parent is self.view:
+                self.view.remove(old)
         self.table_items = []
 
     def remove_table(self, widget):
-        if widget.get_parent() is self.canvas_fixed:
+        """Take WIDGET out of the note; True when its line went too."""
+        joined = False
+        if widget.anchor is not None and not widget.anchor.get_deleted():
+            it = self.buffer.get_iter_at_child_anchor(widget.anchor)
+            end = it.copy()
+            end.forward_char()
+            joined = end.ends_line() and not end.is_end()
+            if joined:
+                end.forward_char()           # (and the line it had to itself)
+            self.buffer.delete(it, end)
+        elif widget.get_parent() is self.canvas_fixed:
             self.canvas_fixed.remove(widget)
         if widget in self.table_items:
             self.table_items.remove(widget)
+        self.dirty = True
+        self.save_note_meta()
+        return joined
+
+    def delete_table(self, widget):
+        """Delete / Backspace on a selected table (or ▼ Delete table): gone, and on the
+        Ctrl+Z history, which puts it back where it was, with what was typed in it."""
+        if widget.anchor is None or widget.anchor.get_deleted():
+            self.remove_table(widget)
+            return
+        offset = self.buffer.get_iter_at_child_anchor(widget.anchor).get_offset()
+        data = json.loads(json.dumps(widget.data))
+        joined = self.remove_table(widget)
+        self.buffer.place_cursor(self.buffer.get_iter_at_offset(offset))
+        self.view.grab_focus()
+        self._journal.append(("table", data, offset, joined, self._plain_text()))
+        del self._journal[:-200]
+        self._journal_redo.clear()
+
+    def _table_step(self, entry, undo):
+        """Undo (put the table back) or redo (take it away again) a table deletion."""
+        _kind, data, offset, joined, _text = entry
+        self._restoring = True
+        try:
+            if undo:
+                where = self.buffer.get_iter_at_offset(offset)
+                widget = self._add_table(json.loads(json.dumps(data)), where)
+                if joined:
+                    after = self.buffer.get_iter_at_child_anchor(widget.anchor)
+                    after.forward_char()
+                    self.buffer.insert(after, "\n")
+                widget.select(True)
+                self.dirty = True
+                self.save_note_meta()
+            else:
+                for t in self.table_items:
+                    if t.anchor is not None and not t.anchor.get_deleted() and \
+                            self.buffer.get_iter_at_child_anchor(t.anchor).get_offset() == offset:
+                        self.remove_table(t)
+                        break
+        finally:
+            self._restoring = False
+        return (_kind, data, offset, joined, self._plain_text())
+
+    def move_table(self, widget, window_point):
+        """Re-anchor WIDGET before the line under WINDOW_POINT (window coordinates)."""
+        ok, pt = self.compute_point(self.view, Graphene.Point().init(*window_point))
+        if not ok:
+            return
+        bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(pt.x), int(pt.y))
+        found, target = self.view.get_iter_at_location(bx, by)
+        if not found:
+            return
+        target.set_line_offset(0)
+        buf = self.buffer
+        mark = buf.create_mark(None, target, True)
+        data = dict(widget.data)
+        self.remove_table(widget)
+        where = buf.get_iter_at_mark(mark)
+        buf.delete_mark(mark)
+        moved = self._add_table(data, where)
+        after = buf.get_iter_at_child_anchor(moved.anchor)
+        after.forward_char()
+        if not after.ends_line():
+            buf.insert(after, "\n")         # the line it went before goes under it
+        moved.select(True)
         self.dirty = True
         self.save_note_meta()
 
@@ -4670,7 +5233,17 @@ class NotesWindow(Adw.ApplicationWindow):
             return False
         self._meta_id = GLib.timeout_add(400, run)
 
+    def _table_page_xy(self, table):
+        """Where a table sits on the page (page units), for the PDF: its line in the text."""
+        z = max(0.5, self.zoom)
+        if table.anchor is None or table.anchor.get_deleted():
+            return {"x": table.data.get("x", 56.0), "y": table.data.get("y", 0.0)}
+        loc = self.view.get_iter_location(self.buffer.get_iter_at_child_anchor(table.anchor))
+        return {"x": round(self.view.get_left_margin() / z, 1), "y": round(loc.y / z, 1)}
+
     def _live_tables(self):
+        # (a table whose place in the text was deleted, by Backspace or a cut, is gone)
+        self.table_items = [t for t in self.table_items if t.anchor is None or not t.anchor.get_deleted()]
         return self.table_items
 
     def insert_divider_line(self):
@@ -4693,6 +5266,10 @@ class NotesWindow(Adw.ApplicationWindow):
         add_tag("italic", style=Pango.Style.ITALIC)
         add_tag("underline", underline=Pango.Underline.SINGLE)
         add_tag("strike", strikethrough=True)
+        # paragraph alignment (whole lines; saved with the note like any other style)
+        add_tag("align-center", justification=Gtk.Justification.CENTER)
+        add_tag("align-right", justification=Gtk.Justification.RIGHT)
+        add_tag("align-justify", justification=Gtk.Justification.FILL)
         code_bg = Gdk.RGBA()
         code_bg.parse("rgba(127, 127, 140, 0.22)")
         add_tag("mono", family="Monospace", background_rgba=code_bg)  # inline code: a soft badge
@@ -4886,6 +5463,60 @@ class NotesWindow(Adw.ApplicationWindow):
             self._queue_save()
         self._sync_ribbon_state()
 
+    # The page scrolls itself (the text view sits in an overlay inside it, so GTK's own
+    # scroll-to-cursor never moves it): while you type, the caret stays at least
+    # CARET_BOTTOM px above the bottom edge and CARET_TOP px below the top, gliding
+    # there in 120 ms; arrow keys and clicks scroll only when the caret leaves the view.
+    CARET_BOTTOM, CARET_TOP = 160, 80
+
+    def _insert_sticky_btn(self):
+        """Sticky Note in the Insert deck (it's also a tool of its own beside the modes)."""
+        btn = Gtk.Button(child=Adw.ButtonContent(icon_name="mail-attachment-symbolic", label="Sticky Note"),
+                         css_classes=["flat"], tooltip_text="Sticky note: pastel paper you can put anywhere, "
+                                                            "margins too")
+        btn.connect("clicked", lambda *_: self.add_pinned_sticky())
+        return btn
+
+    def _keyed(self):
+        """Was a key pressed in the text just now (what moved the caret was typing)?"""
+        return GLib.get_monotonic_time() - getattr(self, "_key_at", 0) < 400_000
+
+    def _follow_caret(self, typing):
+        if not self.view.has_focus() or getattr(self, "_follow_id", 0):
+            return
+        self._follow_typing = typing or getattr(self, "_follow_typing", False)
+        self._follow_id = GLib.idle_add(self._scroll_to_cursor)
+
+    def _scroll_to_cursor(self):
+        self._follow_id = 0
+        typing, self._follow_typing = self._follow_typing, False
+        it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
+        rect = self.view.get_iter_location(it)
+        wx, wy = self.view.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, rect.x, rect.y)
+        ok, top = self.view.compute_point(self.page_overlay, Graphene.Point().init(wx, wy))
+        ok2, bottom = self.view.compute_point(self.page_overlay, Graphene.Point().init(wx, wy + rect.height))
+        if not (ok and ok2):
+            return GLib.SOURCE_REMOVE
+        adj = self.page_scroll.get_vadjustment()
+        value, page = adj.get_value(), adj.get_page_size()
+        low, high = (self.CARET_TOP, self.CARET_BOTTOM) if typing else (0, 0)
+        target = value
+        if bottom.y > value + page - high:
+            target = bottom.y - (page - high)
+        elif top.y < value + low:
+            target = top.y - low
+        target = max(adj.get_lower(), min(target, adj.get_upper() - page))
+        if abs(target - value) < 1:
+            return GLib.SOURCE_REMOVE
+        if getattr(self, "_caret_anim", None):
+            self._caret_anim.pause()
+        anim = Adw.TimedAnimation.new(self.page_scroll, value, target, 120,
+                                      Adw.CallbackAnimationTarget.new(lambda v: adj.set_value(v)))
+        anim.set_easing(Adw.Easing.EASE_OUT_CUBIC)
+        self._caret_anim = anim
+        anim.play()
+        return GLib.SOURCE_REMOVE
+
     def _on_cursor_moved(self, _buf, _iter, mark):
         if mark != self.buffer.get_insert():
             return
@@ -4934,6 +5565,25 @@ class NotesWindow(Adw.ApplicationWindow):
     def _sync_ribbon_state(self):
         it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
         self._sync_ribbon_from_iter(it)
+
+    def align_lines(self, tag_name):
+        """The selected lines (or the cursor's) aligned: None = left, else an align-* tag."""
+        buf = self.buffer
+        bounds = buf.get_selection_bounds()
+        start, end = (bounds[0], bounds[1]) if bounds else (buf.get_iter_at_mark(buf.get_insert()),) * 2
+        start = start.copy()
+        start.set_line_offset(0)
+        end = end.copy()
+        if not end.ends_line():
+            end.forward_to_line_end()
+        buf.begin_user_action()
+        for name in ("align-center", "align-right", "align-justify"):
+            buf.remove_tag_by_name(name, start, end)
+        if tag_name:
+            buf.apply_tag_by_name(tag_name, start, end)
+        buf.end_user_action()
+        self.dirty = True
+        self.save_note_meta()
 
     def toggle_line_prefix(self, prefix):
         cursor = self.buffer.get_iter_at_mark(self.buffer.get_insert())
@@ -4984,17 +5634,22 @@ class NotesWindow(Adw.ApplicationWindow):
 
     # ---------- layers: every picture and sticky has a z; higher is in front
     def _layers(self):
-        items = self.canvas_images + self.sticky_notes + self.table_items + self.pinned_stickies
+        items = self.canvas_images + self.sticky_notes + self.pinned_stickies   # (tables are in the text)
         return sorted(items, key=lambda w: (w.data.get("z", 0), items.index(w)))
 
     def _next_z(self):
-        return 1 + max((w.data.get("z", 0) for w in self.canvas_images + self.sticky_notes + self.table_items
+        return 1 + max((w.data.get("z", 0) for w in self.canvas_images + self.sticky_notes
                         + self.pinned_stickies),
                        default=0)
 
     def _apply_z_order(self):
         """Re-add the items in z order: a Gtk.Fixed draws its last child on top."""
         for w in self._layers():
+            if isinstance(w, StickyPad):             # (on the desk, above the page)
+                if w.get_parent() is self.desk_fixed:
+                    self.desk_fixed.remove(w)
+                self.desk_fixed.put(w, *w.place())
+                continue
             if w.get_parent() is self.canvas_fixed:
                 self.canvas_fixed.remove(w)
             self.canvas_fixed.put(w, *(w.place() if hasattr(w, "place") else
@@ -5020,9 +5675,9 @@ class NotesWindow(Adw.ApplicationWindow):
         z = max(0.5, self.zoom)
         data = {"x": float(max(16, self.page_width() / z - 260 - 24 * (len(self.pinned_stickies) % 5))),
                 "y": float(max(60, round(scroll_y + 80 + 24 * (len(self.pinned_stickies) % 5)))),
-                "z": self._next_z(), "color_idx": len(self.pinned_stickies) % TEXT_BOX}
+                "z": self._next_z(), "color_idx": len(self.pinned_stickies) % PAD_COLOURS}
         pad = StickyPad(data, self)
-        self.canvas_fixed.put(pad, round(data["x"] * self.zoom), round(data["y"] * self.zoom))
+        self.desk_fixed.put(pad, *pad.place())
         self.pinned_stickies.append(pad)
         self.dirty = True
         self.save_note_meta()
@@ -5032,11 +5687,30 @@ class NotesWindow(Adw.ApplicationWindow):
     def remove_pinned_sticky(self, pad):
         if pad in self.pinned_stickies:
             self.pinned_stickies.remove(pad)
-            if pad.get_parent() is self.canvas_fixed:
-                self.canvas_fixed.remove(pad)
+            if pad.get_parent() is self.desk_fixed:
+                self.desk_fixed.remove(pad)
             self.dirty = True
             self.save_note_meta()
             self._sync_export_toggle()
+
+    def page_origin(self):
+        """The page's top-left corner on the desk (where x 0, y 0 of a sticky note is)."""
+        ok, p = self.page_overlay.compute_point(self.desk, Graphene.Point().init(0, 0))
+        return (p.x, p.y) if ok else (0.0, 0.0)
+
+    def _queue_place_pads(self):
+        if getattr(self, "_place_pads_id", 0) or not self.pinned_stickies:
+            return
+
+        def run():
+            self._place_pads_id = 0
+            origin = self.page_origin()
+            if origin != getattr(self, "_pads_origin", None):
+                self._pads_origin = origin
+                for pad in self.pinned_stickies:
+                    pad.sync_zoom_geometry()
+            return False
+        self._place_pads_id = GLib.idle_add(run)
 
     def has_sticky_notes(self):
         return bool(self.pinned_stickies)
@@ -5273,7 +5947,7 @@ class NotesWindow(Adw.ApplicationWindow):
             self._rebuild_comments_panel()
             self.dirty = True
             self.save_note_meta()
-            self.toast.add_toast(Adw.Toast(title="Comment resolved ✓", timeout=2))
+            self.toast.add_toast(Adw.Toast(title="Comment resolved", timeout=2))
 
     def _delete_comment(self, idx):
         if 0 <= idx < len(self.comments):
@@ -5382,12 +6056,19 @@ class NotesWindow(Adw.ApplicationWindow):
     def save_note_meta(self):
         if not self.rel or self.loading:
             return
+        if not self._restoring:
+            for w in self.canvas_images:
+                mark = getattr(w, "flow_mark", None)
+                if w.data.get("flow") == "text" and (mark is None or mark.get_deleted() or w.selected):
+                    self._anchor_image(w)            # (new, or moved by hand: pinned to its line)
+        self._journal_objects()
         f = self._meta_file(self.rel)
         if not f:
             return
         spans = []
         table = self.buffer.get_tag_table()
         tag_names = ["bold", "italic", "underline", "strike", "mono", "pdf-chip", "h1", "h2", "h3", "title",
+                     "align-center", "align-right", "align-justify",
                      *(h[0] for h in HIGHLIGHTS),
                      "comment-mark"]
         table.foreach(lambda t: t.get_property("name") and t.get_property("name").startswith("fg-") and tag_names.append(t.get_property("name")))
@@ -5415,7 +6096,8 @@ class NotesWindow(Adw.ApplicationWindow):
             "images": [w.data for w in self.canvas_images],
             "stickies": [s.data for s in self.sticky_notes],
             "pinned_stickies": [p.data for p in self.pinned_stickies],
-            "tables": [dict(t.data) for t in self._live_tables()],
+            "tables": [dict(t.data, offset=self.buffer.get_iter_at_child_anchor(t.anchor).get_offset())
+                       for t in self._live_tables() if t.anchor is not None],
             "comments": self.comments,
             "strokes": self.ink_canvas.strokes,
             "scratch": getattr(self, "scratch_text", ""),
@@ -5550,15 +6232,21 @@ class NotesWindow(Adw.ApplicationWindow):
             clean_txt, _ls, _ei, _el, _et = self._import_markdown_to_clean_doc(raw_md)
             self.buffer.set_text(clean_txt)
             self._clear_tables()
-            # Tables saved inside the text (older MK Notes) each took one
-            # character there: shift the formatting back, put them on the page.
-            anchors = sorted(int(t["offset"]) for t in meta.get("tables", []) if "offset" in t)
-
-            def unshift(o):
-                return o - sum(1 for a in anchors if a < o)
-            if anchors:
-                meta["spans"] = [[n, unshift(a), unshift(b)] for n, a, b in meta.get("spans", [])]
-            pending_tables = meta.get("tables", [])
+            # Tables are part of the text: each goes back into its place first, in order, so the
+            # saved formatting (whose offsets count them) lines up. Tables from the version that
+            # had them floating on the page (an x and y, no place in the text) join the text at
+            # the line they were over, once the text is laid out.
+            saved_tables = meta.get("tables", [])
+            end_off = self.buffer.get_end_iter().get_offset()
+            for t in sorted((t for t in saved_tables if "offset" in t), key=lambda t: int(t["offset"])):
+                end = self.buffer.get_end_iter()
+                if int(t["offset"]) >= end.get_offset() and not end.starts_line():
+                    # (a table at the very end: saving trims the text's last newlines, so the
+                    # line it had to itself comes back here)
+                    self.buffer.insert(end, "\n")
+                self._add_table(t, self.buffer.get_iter_at_offset(max(0, min(int(t["offset"]),
+                                                                            self.buffer.get_end_iter().get_offset()))))
+            floating = [t for t in saved_tables if "offset" not in t]
             table = self.buffer.get_tag_table()
             end_off = self.buffer.get_end_iter().get_offset()
             for tname, s_off, e_off in meta.get("spans", []):
@@ -5576,14 +6264,29 @@ class NotesWindow(Adw.ApplicationWindow):
             self.comments = list(meta.get("comments", []))
             self._rebuild_canvas_objects(meta.get("images", []), meta.get("stickies", []),
                                          meta.get("pinned_stickies", []))
-            for t in pending_tables:
-                data = {k: v for k, v in t.items() if k != "offset"}
-                if "y" not in data:  # an older in-text table: where its line was
-                    it = self.buffer.get_iter_at_offset(min(unshift(int(t.get("offset", 0))), end_off))
-                    data["x"], data["y"] = 56.0, round(self.view.get_iter_location(it).y / max(0.5, self.zoom))
-                self._add_table(data)
+            if floating:
+                rel = self.rel
+
+                def join_text():
+                    if self.rel != rel:
+                        return False
+                    for t in sorted(floating, key=lambda t: t.get("y", 0)):
+                        z = max(0.5, self.zoom)
+                        _found, it = self.view.get_iter_at_location(0, round(t.get("y", 0) * z))
+                        it.set_line_offset(0)
+                        table = self._add_table(t, it)
+                        after = self.buffer.get_iter_at_child_anchor(table.anchor)
+                        after.forward_char()
+                        if not after.ends_line():
+                            self.buffer.insert(after, "\n")
+                    self.dirty = True
+                    self.save_note_meta()
+                    return False
+                GLib.timeout_add(300, join_text)
             self.ink_canvas.strokes = list(meta.get("strokes", []))
             self.loading = False
+            GLib.timeout_add(60, lambda: (self._anchor_all_images(), False)[1])
+            self._journal_reset()
 
         self._rebuild_comments_panel()
         self.comments_toggle.set_active(bool(self.comments))
@@ -5606,7 +6309,7 @@ class NotesWindow(Adw.ApplicationWindow):
     def _rebuild_canvas_objects(self, images_list, stickies_list, pads_list=()):
         for w in self.canvas_images + self.sticky_notes + self.pinned_stickies:
             try:
-                self.canvas_fixed.remove(w)
+                w.get_parent().remove(w)
             except Exception:
                 pass
         self.canvas_images = []
@@ -5614,7 +6317,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.pinned_stickies = []
         for item in pads_list:
             pad = StickyPad(dict(item), self)
-            self.canvas_fixed.put(pad, round(pad.data["x"] * self.zoom), round(pad.data["y"] * self.zoom))
+            self.desk_fixed.put(pad, *pad.place())
             self.pinned_stickies.append(pad)
         self._sync_export_toggle()
         self.selected_img = None
@@ -5634,6 +6337,8 @@ class NotesWindow(Adw.ApplicationWindow):
 
         self._apply_z_order()
         self.ensure_page_height_for_images()
+        if not getattr(self, "loading", False):
+            self._anchor_all_images()
 
     # ---------- pages
     def page_width(self):
@@ -5667,8 +6372,6 @@ class NotesWindow(Adw.ApplicationWindow):
         bottom = (text_h - self.view.get_bottom_margin()) / z + 40  # (the margin is room for the items)
         for w in self.canvas_images + self.sticky_notes + self.pinned_stickies:
             bottom = max(bottom, w.data.get("y", 0) + w.data.get("h", 160) + PAGE_GAP / 2)
-        for t in self.table_items:
-            bottom = max(bottom, t.data.get("y", 0) + t.get_height() / z + PAGE_GAP / 2)
         return bottom
 
     # ---------- pagination: nothing on a page gap
@@ -5780,6 +6483,9 @@ class NotesWindow(Adw.ApplicationWindow):
             self._paginated = key
         z = max(0.5, self.zoom)
         width = self.page_width()
+        if self.page_overlay.sheet_w != width:
+            self.page_overlay.sheet_w = width
+            self.page_overlay.queue_resize()
         self.page_overlay.set_size_request(width, -1)
         # the title over the sheet: as wide as its text column (the sheet less its 32 px margins), and
         # centred on the sheet's column (the comments panel, when open, narrows that column on the right)
@@ -5810,10 +6516,6 @@ class NotesWindow(Adw.ApplicationWindow):
             b = int((s.data.get("y", 0) + s.data.get("h", 160) + 120) * self.zoom)
             if b > max_bottom:
                 max_bottom = b
-        for t in self.table_items:
-            b = int(t.data.get("y", 0) * self.zoom + t.get_height() + 120)
-            if b > max_bottom:
-                max_bottom = b
         self.view.set_bottom_margin(max_bottom)
         self._queue_pages()
 
@@ -5831,6 +6533,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 pass
             self.selected_img = None
             self.dirty = True
+            self.save_note_meta()            # (on the history: Ctrl+Z brings it back)
             self.save_note_meta()
             self._save_now()
 
@@ -5844,8 +6547,8 @@ class NotesWindow(Adw.ApplicationWindow):
         return self.vault.path(rel) if rel else None
 
     def _sync_padlock(self):
-        """🔓 while the open note is locked (itself or by its notebook) but
-        unlocked for now; 🔒 otherwise."""
+        """Unlocked while the open note is locked (itself or by its notebook) but
+        unlocked for now; locked otherwise."""
         rel = self.rel
         if not rel or not hasattr(self, "lock_btn"):
             return
@@ -5864,13 +6567,13 @@ class NotesWindow(Adw.ApplicationWindow):
         words = len(re.findall(r"\w+", txt))
         nb = Path(self.rel).parent.as_posix()
         nb_str = "Notes" if nb == "." else nb
-        self.meta_label.set_text(f"📚 {nb_str}  ·  {words} words")
+        self.meta_label.set_text(f"{nb_str}  ·  {words} words")
 
         while (c := self.links_bar.get_first_child()) is not None:
             self.links_bar.remove(c)
         for target in getattr(self, "note_links", []):
             pill_box = Gtk.Box(spacing=2, css_classes=["mk-link-pill"])
-            open_b = Gtk.Button(label=f"🔗 {target}", css_classes=["flat"],
+            open_b = Gtk.Button(child=Adw.ButtonContent(icon_name="insert-link-symbolic", label=target), css_classes=["flat"],
                                 tooltip_text=f"Jump to connected note “{target}”")
             open_b.connect("clicked", lambda _b, t=target: self.open_note(self.vault.resolve(t) or self.vault.create("", t)))
             del_b = Gtk.Button(label="×", css_classes=["flat"], tooltip_text="Remove link")
@@ -5941,7 +6644,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.save_note_meta()
         self.dirty = False
         if hasattr(self, "save_stat_lbl"):
-            self.save_stat_lbl.set_text("Saved ✓")
+            self.save_stat_lbl.set_text("Saved")
         row = self.rows.get(self.rel)
         if row:
             row.sub_lbl.set_text(f"{when_short(time.time())}  ·  {clean_preview(body)}")
@@ -6089,7 +6792,7 @@ class NotesWindow(Adw.ApplicationWindow):
         path = self.vault.path(rel)
         scroll_y = self.page_scroll.get_vadjustment().get_value() / max(0.5, self.zoom)
         item = {"name": name, "x": 56.0, "y": max(80.0, round(scroll_y + 90.0)), "w": 400.0, "angle": 0,
-                "z": self._next_z()}
+                "z": self._next_z(), "flow": "text"}
         widget = FreeCanvasImage(path, item, self)
         self.canvas_fixed.put(widget, round(item["x"] * self.zoom), round(item["y"] * self.zoom))
         self.canvas_images.append(widget)
@@ -6181,8 +6884,8 @@ class NotesWindow(Adw.ApplicationWindow):
         dlg = Adw.AlertDialog(heading=f"Insert “{src.name}”",
                               body="Attach it as a file, or lay its pages on the note to write on them.")
         dlg.add_response("cancel", "Cancel")
-        dlg.add_response("attach", "📎 Attach file")
-        dlg.add_response("printout", "📄 Insert as printout")
+        dlg.add_response("attach", "Attach file")
+        dlg.add_response("printout", "Insert as printout")
         dlg.set_response_appearance("printout", Adw.ResponseAppearance.SUGGESTED)
         dlg.set_default_response("printout")
 
@@ -6319,7 +7022,7 @@ class NotesWindow(Adw.ApplicationWindow):
         rel = note["rel"]
         locked = self._is_note_protected(rel)
         raw = "" if locked else self.vault.read(rel)
-        preview = "🔒 Locked Note" if locked else clean_preview(raw)
+        preview = "Locked note" if locked else clean_preview(raw)
         row = Gtk.ListBoxRow(activatable=True, tooltip_text=note["title"])
         row.rel = rel
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -6414,17 +7117,17 @@ class NotesWindow(Adw.ApplicationWindow):
             return
         kind, val = row.scope
         titles = {"all": "All Notes", "pinned": "Pinned Notes", "daily": "Daily Journal"}
-        t = titles.get(kind) or (f"#{val}" if kind == "tag" else f"📚 {val.split('/')[-1]}")
+        t = titles.get(kind) or (f"#{val}" if kind == "tag" else f"{val.split('/')[-1]}")
         self.set_scope(row.scope, t)
 
     def _popup_notebook_menu(self, row, folder, x, y):
         menu = Gio.Menu()
         is_locked = folder in self._locked_folders()
-        menu.append("🔓 Unlock Notebook" if is_locked else "🔒 Lock Entire Notebook", f"win.nb-lock::{folder}")
+        menu.append("Unlock Notebook" if is_locked else "Lock Entire Notebook", f"win.nb-lock::{folder}")
         c_menu = Gio.Menu()
         for name, hex_c in NOTEBOOK_COLORS:
             c_menu.append(name, f"win.nb-color::{folder}|{hex_c}")
-        menu.append_submenu("🎨 Change Notebook Color", c_menu)
+        menu.append_submenu("Change Notebook Color", c_menu)
 
         if not self.lookup_action("nb-lock"):
             a_lock = Gio.SimpleAction.new("nb-lock", GLib.VariantType("s"))
@@ -6465,7 +7168,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 self._unlocked_items.discard(f"folder:{folder}")
                 self.vault.save_state()
                 self.refresh_lists()
-                self.toast.add_toast(Adw.Toast(title=f"Notebook “{folder}” locked 🔒", timeout=2))
+                self.toast.add_toast(Adw.Toast(title=f"Notebook “{folder}” locked", timeout=2))
                 if self.rel and Path(self.rel).parent.as_posix() == folder:
                     self.open_note(self._first_note(), record_history=False)
             if nv.load_conf().get("NOTE_LOCK_HASH", ""):
@@ -6479,15 +7182,15 @@ class NotesWindow(Adw.ApplicationWindow):
         menu.append("Unpin" if self.vault.is_pinned(rel) else "Pin to Top", f"win.row-pin::{rel}")
         if rel in self._locked_notes():
             if rel in self._unlocked_items:
-                menu.append("Lock Now 🔒", f"win.row-relock::{rel}")
+                menu.append("Lock Now", f"win.row-relock::{rel}")
             menu.append("Remove Lock Permanently", f"win.row-lock::{rel}")
         else:
-            menu.append("Lock Note 🔒", f"win.row-lock::{rel}")
+            menu.append("Lock Note", f"win.row-lock::{rel}")
         move = Gio.Menu()
         move.append("Main Workspace", f"win.row-move::{rel}|")
         for f in self.vault.folders():
             if f not in ("Daily", "Templates", ".ink", ".mknotes_v3"):
-                move.append(f"📚 {f}", f"win.row-move::{rel}|{f}")
+                move.append(f"{f}", f"win.row-move::{rel}|{f}")
         menu.append_submenu("Move to Notebook", move)
         menu.append("Export to PDF / DOCX", f"win.row-exp::{rel}")
         menu.append("Delete Note…", f"win.row-del::{rel}")
@@ -6569,13 +7272,13 @@ class NotesWindow(Adw.ApplicationWindow):
                 folder = self.vault.create_folder(name, "")
                 self._nb_colors()[folder] = chosen_color[0]
                 self.vault.save_state()
-                self.set_scope(("folder", folder), f"📚 {folder}")
+                self.set_scope(("folder", folder), f"{folder}")
 
         dlg.connect("response", done)
         dlg.present(self)
 
     def prompt_link_note(self):
-        items = [(n["title"], f"📚 {n['folder'] or 'Notes'}", Path(n["rel"]).stem)
+        items = [(n["title"], f"{n['folder'] or 'Notes'}", Path(n["rel"]).stem)
                  for n in self.vault.notes() if n["rel"] != self.rel and n["folder"] != "Daily"]
 
         def add_link(stem):
@@ -6653,7 +7356,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 locked.remove(rel)
                 self.vault.save_state()
                 self.refresh_lists()
-                self.toast.add_toast(Adw.Toast(title="Note unlocked 🔓", timeout=2))
+                self.toast.add_toast(Adw.Toast(title="Note unlocked", timeout=2))
             self._authenticate(f"Unlock Note “{Path(rel).stem}”", do_unlock)
         else:
             def do_lock():
@@ -6662,7 +7365,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 self._unlocked_items.discard(rel)  # locked now, not after the next restart
                 self.vault.save_state()
                 self.refresh_lists()
-                self.toast.add_toast(Adw.Toast(title="Note locked 🔒", timeout=2))
+                self.toast.add_toast(Adw.Toast(title="Note locked", timeout=2))
                 if self.rel == rel:  # don't leave it on screen
                     self.open_note(self._first_note(), record_history=False)
             # Locking asks nothing; only the very first lock sets up the PIN.
@@ -6698,7 +7401,7 @@ class NotesWindow(Adw.ApplicationWindow):
         """Unlocked notes lock again after a minute without typing or the pointer."""
         if self._unlocked_items and time.monotonic() - getattr(self, "_last_activity", time.monotonic()) > AUTOLOCK_S:
             self.relock_note()
-            self.toast.add_toast(Adw.Toast(title="Locked again after a minute away 🔒", timeout=3))
+            self.toast.add_toast(Adw.Toast(title="Locked again after a minute away", timeout=3))
         return GLib.SOURCE_CONTINUE
 
     def _toggle_current_note_lock(self):
@@ -6733,7 +7436,7 @@ class NotesWindow(Adw.ApplicationWindow):
             if len(val) >= 4:
                 conf_set("NOTE_LOCK_HASH", auth.hash_pin(val))
                 dlg.close()
-                self.toast.add_toast(Adw.Toast(title="Lock PIN updated ✓", timeout=2))
+                self.toast.add_toast(Adw.Toast(title="Lock PIN updated", timeout=2))
 
         entry.connect("activate", save_it)
         dlg.connect("response", lambda _d, r: r == "save" and save_it())
@@ -6821,7 +7524,7 @@ class NotesWindow(Adw.ApplicationWindow):
         d = cal.get_date()
         rel = f"Daily/{d.get_year():04d}-{d.get_month():02d}-{d.get_day_of_month():02d}.md"
         if self.vault.path(rel).exists():
-            self.cal_status.set_text(f"📓 Entry exists: {clean_preview(self.vault.read(rel))}")
+            self.cal_status.set_text(f"Entry exists: {clean_preview(self.vault.read(rel))}")
         else:
             self.cal_status.set_text(f"No entry for {d.get_year():04d}-{d.get_month():02d}-{d.get_day_of_month():02d} yet.")
 
@@ -6862,7 +7565,9 @@ class NotesWindow(Adw.ApplicationWindow):
                         attrs.append(f'foreground="#{name[3:]}"')
                 parts.append(f"<span {' '.join(attrs)}>{text}</span>" if attrs else text)
                 it = nxt
-            out.append(("".join(parts), kind))
+            # where the line sits on the sheets (page units), for the PDF's exact layout
+            y_buf, _h = self.view.get_line_yrange(self.buffer.get_iter_at_line(n)[1])
+            out.append(("".join(parts), kind, (y_buf + self.view.get_top_margin()) / max(0.5, self.zoom)))
         return out
 
     def _export_job(self, out_path, fmt):
@@ -6889,9 +7594,12 @@ class NotesWindow(Adw.ApplicationWindow):
             meta += " · " + " ".join(f"#{t}" for t in tags)
         lines = self._export_lines()
         stickies = [dict(st.data) for st in self.sticky_notes]
-        tables = [dict(t.data) for t in self._live_tables()]
+        tables = [dict(t.data, **self._table_page_xy(t)) for t in self._live_tables()]
         pads = [dict(p.data) for p in self.pinned_stickies] if self.export_pads.get_active() else []
-        return lambda: export_pdf_direct(title, meta, lines, imgs, out_path, resolve, stickies, tables, pads)
+        z = max(0.5, self.zoom)
+        page_w = self.page_width() / z
+        geometry = {"page_w": page_w, "stride": page_w * 1.414 + PAGE_GAP, "left": self.view.get_left_margin() / z}
+        return lambda: export_pdf_direct(title, meta, lines, imgs, out_path, resolve, stickies, tables, pads, geometry)
 
     def _do_export(self, out_path, fmt):
         self._export_job(out_path, fmt)()
@@ -7027,7 +7735,7 @@ class NotesWindow(Adw.ApplicationWindow):
         elif not on and self.server:
             self.server.stop()
             self.server = None
-        self.sync_label.set_text(f"📱 Phone Sync Active\n{self.server.url}" if self.server else "")
+        self.sync_label.set_text(f"Phone Sync Active\n{self.server.url}" if self.server else "")
 
     def show_phone_dialog(self):
         dlg = Adw.Dialog(title="Phone Wi-Fi Sync", content_width=460, content_height=280)
@@ -7123,6 +7831,14 @@ class NotesApp(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        # MK's own tool icons (eraser, shapes, table, laser), from the repo or the installed copy
+        disp = Gdk.Display.get_default()
+        if disp:
+            theme = Gtk.IconTheme.get_for_display(disp)
+            for folder in (Path(__file__).resolve().parent.parent / "assets/icons/symbolic",
+                           Path(GLib.get_user_data_dir()) / "mk-workstation/assets/icons/symbolic"):
+                if folder.is_dir():
+                    theme.add_search_path(str(folder))
         prov = Gtk.CssProvider()
         prov.load_from_string(BASE_CSS)
         disp = Gdk.Display.get_default()

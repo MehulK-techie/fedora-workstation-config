@@ -3,29 +3,47 @@
 
   camera-controls            open the booth (app grid: Photo Booth, Super+C)
 
-Camera page: a live, mirrored preview; looks (Polaroid, Thermal, Pop Art,
-Noir, Comic, Neon...) applied as you watch, sorted into Vintage, Artistic and
-Fun with a search box; Adjust opens the webcam's own
+Camera page: a live, mirrored preview; looks applied as you watch, in a strip
+of live thumbnails sorted into Distort / Fun (fish-eye bulge, pinch, twirl,
+stretch & squeeze, kaleidoscope...), Vintage Film and Artistic, with a search
+box; Open Photo decorates a picture from disk instead of the camera; Adjust opens the webcam's own
 hardware controls (brightness, contrast, saturation, gamma, sharpness, white
 balance) with Reset to hardware defaults. Space or the shutter button takes
 the photo, after an optional 3-2-1 countdown.
 
-G shows nine looks at once, live (3 x 3); click one to use it.
+G shows every look at once, live: a scrollable gallery of all of them (looks, AR
+effects and frames), filtered by the same kind pills and search as the strip;
+click one to use it. The camera frame is shrunk once per tick (192 x 108) for
+the tiles, and the tiles share a 14 ms budget a tick, so the camera never lags.
+
+AR & Hearts (lib/mkworkstation/booth_ar.py) follow your face (OpenCV YuNet):
+Love Hearts AR, Hand Heart Burst (raise your hands: hearts puff up from them;
+bring them together near your face: a burst), Golden Crown, Neon Halo, Emoji
+Orbit and Spidey-Sense. Frames show live and go on the photo: 4-Shot Photo
+Strip (the shutter takes four, a second apart), Polaroid with a date stamp,
+Sweetheart Pink, Cyberpunk Neon HUD, Vintage 35mm. The gallery drawer above
+the shutter shows your latest photos.
 
 Decorate page (the camera and its light are off here; Retake turns them
-back on): type text or pick an emoji sticker, then click the photo to
-place it. A placed layer can be selected and moved, resized from its
+back on): pick a look for the photo, type text or pick a vector badge or
+stamp (MK crest, MK WORKSTATION plate, Stick Havoc shield, 1st place crown;
+GG, CLUTCH, MVP, SQUAD) or an emoji (Faces, Gestures, Reactions, Symbols),
+then click the photo, or the frame's border and chin, to place it. A placed layer can be selected and moved, resized from its
 corners and turned from the knob on top (the angle shows as you turn);
 bring it forward or send it back, or delete it. With a Polaroid frame,
 write a caption on it; add a date stamp (90s digital, typewriter or
-handwritten). Save: the photo goes to ~/Pictures/MK Booth/.
+handwritten). Ratio (16:9 Wide, 4:3, Square, Auto) and Fit (Crop / fill, or
+Full image / contain: all of the camera picture on dark metal bars) make room
+for big groups. Save PNG: ~/Pictures/MK Booth/, with an MK footer (switchable);
+Copy puts it on the clipboard.
 
-The looks come from lib/mkworkstation/photo.py; text and stickers are drawn
-with Pango and cairo (colour emoji). Hardware controls use v4l2-ctl.
+The looks come from lib/mkworkstation/photo.py; text is drawn with Pango and
+cairo, the badges and stamps by lib/mkworkstation/decals.py (vector). An emoji
+is drawn upright on a canvas of its own and that canvas turned, so no angle
+clips its corners. Hardware controls use v4l2-ctl.
 """
 import datetime
 import glob
-import io
 import math
 import os
 import re
@@ -57,25 +75,37 @@ def _add_lib_path():
 
 
 _add_lib_path()
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageOps  # noqa: E402
 
-from mkworkstation import photo  # noqa: E402
+from mkworkstation import booth_ar, decals, photo  # noqa: E402
 
 APP_ID = "io.github.mehulk.MkCamera"
 OUT_DIR = Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or Path.home() / "Pictures") / "MK Booth"
 PREVIEW_W = 640
-GRID_W = 240  # each of the nine looks: small enough for all nine at 24 fps
+TILE_W, TILE_H = 192, 108  # each tile of the gallery: the frame is shrunk to this once per tick
 # The looks tray's kinds (photo.py's names); a look missing here shows under All only.
 LOOK_CATEGORIES = {
-    "Vintage": ("polaroid", "instant", "portra", "film", "noir", "retro"),
+    "Distort / Fun": ("distort", "pinch", "twirl", "squeeze", "kaleido", "stretch", "mirror", "comic", "vhs",
+                      "pixel", "thermal"),
+    "Vintage Film": ("polaroid", "instant", "portra", "film", "noir", "retro"),
     "Artistic": ("cyberpunk", "popart", "flash", "vignette", "duotone", "neon", "hue", "glow"),
-    "Fun": ("distort", "comic", "vhs", "pixel", "stretch", "thermal", "mirror"),
+    "AR & Hearts": tuple(booth_ar.AR_LOOKS),
+    "Frames": tuple(booth_ar.FRAMES),
 }
-# The 3 x 3 grid: one row per kind.
-GRID_ROWS = (("🎞️ Vintage", ("polaroid", "portra", "noir")),
-             ("🎨 Artistic", ("cyberpunk", "popart", "duotone")),
-             ("🤪 Fun", ("distort", "vhs", "pixel")))
-GRID_LOOKS = [key for _name, row in GRID_ROWS for key in row]
+# every look: photo.py's, the AR effects, the frames
+ALL_LOOKS = [(None, "Original")] + [(k, f.label) for k, f in photo.FILTERS.items()] + \
+    list(booth_ar.AR_LOOKS.items()) + list(booth_ar.FRAMES.items())
+BAKED = set(booth_ar.AR_LOOKS) | set(booth_ar.FRAMES)    # drawn into the photo when it's taken
+# The emoji board in the sticker drawer, by kind.
+EMOJI = {"Faces": "😀😂🤣😍🥰😎🤩😜🤪😇🥳😏😴🤯🥺😭😡🤠👻🤖",
+         "Gestures": "👍👎👌✌️🤞🤘🤙👋🙌👏🙏💪🫶🤝✍️👀",
+         "Reactions": "🔥💯✨🎉🎊💥💫⭐🌟💖💔😱🙈🤡👑🏆",
+         "Symbols": "❤️🧡💛💚💙💜🖤🤍✅❌⚡☀️🌙🌈🎵🎈🍕🌸🦄"}
+THUMB_W = 112  # the looks strip's live thumbnails
+CARD_THUMB = (88, 60)  # every look card's picture, exactly: a look of another shape is fitted inside
+STRIP_SIZE = (96, 54)  # the strip's tiles are worked out from the frame shrunk once to this
+STRIP_FPS = 15         # passes a second, on a worker thread (the viewfinder runs at the camera's rate)
+STRIP_BATCH = 6        # tiles a pass, round robin
 STICKERS = "😀😂😍🥳😎🤩😜🥰🤪😇👻🤖👑🎉🎈🎂🌈⭐✨🔥💖💯👍✌️🙌🍕🍿🌸🦄🐶🐱"
 COLORS = [("White", (1, 1, 1)), ("Black", (0.08, 0.08, 0.1)), ("Pink", (1, 0.35, 0.65)),
           ("Yellow", (1, 0.85, 0.15)), ("Blue", (0.25, 0.6, 1)), ("Green", (0.3, 0.9, 0.45)),
@@ -95,7 +125,18 @@ CSS = b"""
 .mk-booth-shutter { min-width: 64px; min-height: 64px; border-radius: 32px; padding: 0;
                     background: #ff4757; color: white; border: 4px solid alpha(white, 0.85); }
 .mk-booth-sticker { font-size: 22px; padding: 2px 6px; min-width: 36px; }
+.mk-booth-look { padding: 6px; border-radius: 12px; min-height: 0; }
+.mk-booth-look picture { border-radius: 8px; }
+.mk-booth-look label { font-size: 0.8em; font-weight: 600; }
+.mk-booth-look:checked { padding: 6px; border-radius: 12px; min-height: 0;
+  background: alpha(@accent_bg_color, 0.35); box-shadow: inset 0 0 0 2px @accent_color; }
 .mk-booth-photo { border-radius: 12px; }
+.mk-booth-bar { background: alpha(#10121a, 0.72); border-radius: 22px; border: 1px solid alpha(white, 0.08);
+                padding: 8px 14px; }
+.mk-booth-cats button { border-radius: 99px; padding: 4px 12px; margin: 0 2px; }
+.mk-booth-tile { border-radius: 10px; }
+.mk-booth-gallery { background: alpha(#10121a, 0.72); border-radius: 18px; padding: 8px; }
+.mk-booth-gallery picture { border-radius: 8px; }
 .mk-booth-cell-label { background: alpha(black, 0.55); color: white; border-radius: 99px; padding: 2px 10px;
                        font-weight: 700; font-size: 0.9em; }
 .mk-booth-angle { background: alpha(black, 0.65); color: white; border-radius: 8px; padding: 2px 8px;
@@ -105,6 +146,19 @@ CSS = b"""
 .mk-booth-chip:checked { border: 3px solid @accent_color; }
 """ + "".join(f".mk-chip-{name.lower()} {{ background: rgb({round(r * 255)}, {round(g * 255)}, {round(b * 255)}); }}\n"
               for name, (r, g, b) in COLORS).encode()
+
+def render_look(img, key, tracker=None, stamp=None):
+    """IMG with look KEY: a photo.py look, an AR effect or a frame."""
+    if not key:
+        return img
+    if key == "polaroid":
+        return photo.polaroid_photo(img)
+    if key in booth_ar.AR_LOOKS:
+        return booth_ar.render(img, key, tracker)
+    if key in booth_ar.FRAMES:
+        return booth_ar.frame(img, key, stamp)
+    return photo.apply(img, key)
+
 
 # ---------------------------------------------------------------- webcam hardware controls (v4l2)
 CTRL_RE = re.compile(r"^\s*(\w+)\s+0x[0-9a-f]+\s+\((int|bool)\)\s*:\s*(?:min=(-?\d+)\s+max=(-?\d+)\s+step=(\d+)\s+)?"
@@ -146,7 +200,20 @@ def set_control(dev, name, value):
 
 
 # ---------------------------------------------------------------- drawing helpers
+def card_fit(img):
+    """IMG fitted (whole, centred) into a transparent CARD_THUMB picture: a look card's picture is
+    always that size, so a tall frame (the 4-cut strip) can never stretch its card."""
+    img = img.convert("RGBA")
+    img.thumbnail(CARD_THUMB, Image.Resampling.BILINEAR)
+    out = Image.new("RGBA", CARD_THUMB, (0, 0, 0, 0))
+    out.paste(img, ((CARD_THUMB[0] - img.width) // 2, (CARD_THUMB[1] - img.height) // 2))
+    return out
+
+
 def to_texture(img):
+    if img.mode == "RGBA":                     # (a card's picture: transparent around a fitted look)
+        data = GLib.Bytes.new(img.tobytes())
+        return Gdk.MemoryTexture.new(img.width, img.height, Gdk.MemoryFormat.R8G8B8A8, data, img.width * 4)
     img = img.convert("RGB")
     data = GLib.Bytes.new(img.tobytes())
     return Gdk.MemoryTexture.new(img.width, img.height, Gdk.MemoryFormat.R8G8B8, data, img.width * 3)
@@ -216,8 +283,53 @@ def draw_items(img, items, caption=None, caption_box=None, date=None, photo_box=
         px = round(item["size"] * w)
         angle = item.get("angle", 0.0)
         if item["kind"] == "sticker":
-            tw, th = text_at(item["text"], item["x"] * w, item["y"] * h, px, (1, 1, 1), "Noto Color Emoji",
-                             outline=False, angle=angle)
+            # A colour emoji is a bitmap glyph, and cairo clips a turned bitmap glyph to its
+            # unturned box (the corners went missing). Draw it upright on a canvas of its own,
+            # big enough for any angle (w|cos| + h|sin| by w|sin| + h|cos|), then turn that.
+            # The glyph's canvas is sized by its INK, not its advance: a colour emoji's
+            # picture is often wider than the space Pango gives it, and an advance-sized
+            # canvas cut its left and right sides off (whatever the angle). The ink plus a
+            # 30 % margin each side; the turned canvas is the diagonal plus 16 px, so no
+            # angle clips it.
+            layout = PangoCairo.create_layout(cr)
+            layout.set_font_description(Pango.FontDescription.from_string(f"Noto Color Emoji {max(6, px)}px"))
+            layout.set_text(item["text"], -1)
+            tw, th = layout.get_pixel_size()
+            ink, logical = layout.get_pixel_extents()
+            gw = max(tw, ink.width) + 2 * round(max(tw, ink.width) * 0.3) + 4
+            gh = max(th, ink.height) + 2 * round(max(th, ink.height) * 0.3) + 4
+            a = math.radians(angle)
+            diag = math.ceil(math.hypot(gw, gh)) + 16
+            rw = rh = diag
+            glyph = cairo.ImageSurface(cairo.FORMAT_ARGB32, gw, gh)
+            gcr = cairo.Context(glyph)
+            glayout = PangoCairo.create_layout(gcr)
+            glayout.set_font_description(layout.get_font_description())
+            glayout.set_text(item["text"], -1)
+            # the ink centred on the canvas (its box can start left of the pen: a negative x)
+            gcr.move_to(gw / 2 - (ink.x + ink.width / 2), gh / 2 - (ink.y + ink.height / 2))
+            PangoCairo.show_layout(gcr, glayout)
+            glyph.flush()
+            turned = cairo.ImageSurface(cairo.FORMAT_ARGB32, rw, rh)
+            tcr = cairo.Context(turned)
+            tcr.translate(rw / 2, rh / 2)
+            tcr.rotate(a)
+            tcr.set_source_surface(glyph, -gw / 2, -gh / 2)
+            tcr.get_source().set_filter(cairo.FILTER_GOOD)
+            tcr.paint()
+            turned.flush()
+            cr.set_source_surface(turned, item["x"] * w - rw / 2, item["y"] * h - rh / 2)
+            cr.paint()
+            tw, th = max(tw, ink.width), max(th, ink.height)     # (the selection box: the whole glyph)
+        elif item["kind"] == "decal":    # a vector badge or stamp: SIZE is its height, its width follows its shape
+            th = px
+            tw = round(px * decals.DECALS[item["key"]][2])
+            cr.save()
+            cr.translate(item["x"] * w, item["y"] * h)
+            cr.rotate(math.radians(angle))
+            cr.translate(-tw / 2, -th / 2)
+            decals.draw(cr, item["key"], tw, th)
+            cr.restore()
         else:
             font = FONTS.get(item.get("font", "sans"), FONTS["sans"])[1]
             tw, th = text_at(item["text"], item["x"] * w, item["y"] * h, px, item["colour"], font,
@@ -264,6 +376,8 @@ class Booth(Adw.ApplicationWindow):
         self.items = []
         self.shot = None           # the captured photo (PIL), before decorations
         self.crop_offset = (0.5, 0.5)  # which part of it a frame shows (dragged)
+        self.tracker = booth_ar.Tracker()   # your face and hands, for the AR effects
+        self.tile_next = 0             # the gallery's round robin
 
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
@@ -278,6 +392,13 @@ class Booth(Adw.ApplicationWindow):
                                            tooltip_text="Mirror the preview and the photo, like a mirror")
         self.mirror_btn.connect("toggled", lambda b: setattr(self, "mirror", b.get_active()))
         head.pack_end(self.mirror_btn)
+        # fullscreen (F11): the viewfinder and the gallery fill the screen; Esc or F11 again leaves
+        self.full_btn = Gtk.ToggleButton(icon_name="view-fullscreen-symbolic", tooltip_text="Fullscreen (F11)")
+        self.full_btn.connect("toggled", lambda b: self.fullscreen() if b.get_active() else self.unfullscreen())
+        self.connect("notify::fullscreened", lambda w, _p: self.full_btn.get_active() != w.is_fullscreen()
+                     and self.full_btn.set_active(w.is_fullscreen()))
+        head.pack_end(self.full_btn)
+        self.set_resizable(True)
         view.add_top_bar(head)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.stack.add_named(self._camera_page(), "camera")
@@ -303,39 +424,35 @@ class Booth(Adw.ApplicationWindow):
                                    css_classes=["mk-booth-photo"])
         self.countdown = Gtk.Label(css_classes=["mk-booth-countdown"], visible=False)
         self.flash = Gtk.Box(css_classes=["mk-booth-flash"], opacity=0, can_target=False)
-        # 3 x 3: nine looks live at once, click one to use it.
+        # The gallery: every look live at once (192 x 108 tiles), scrolling; click one to use it.
         self.grid_mode = False
-        self.grid = Gtk.Grid(row_spacing=12, column_spacing=12, hexpand=True, vexpand=True,
-                             row_homogeneous=True, column_homogeneous=True)
-        row_names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, homogeneous=True, spacing=12)
+        self.gallery = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=6,
+                                   min_children_per_line=2, row_spacing=10, column_spacing=10, valign=Gtk.Align.START)
         self.grid_cells = []
-        for name, _keys in GRID_ROWS:
-            row_names.append(Gtk.Label(label=name, css_classes=["heading"], xalign=0, valign=Gtk.Align.CENTER,
-                                       width_chars=10))
-        for n, key in enumerate(GRID_LOOKS):
-            pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["mk-booth-photo"],
-                              cursor=Gdk.Cursor.new_from_name("pointer"))
-            label = Gtk.Label(label=photo.FILTERS[key].label if key else "Original",
-                              css_classes=["mk-booth-cell-label"], valign=Gtk.Align.END, halign=Gtk.Align.CENTER,
-                              margin_bottom=6)
+        for key, label in ALL_LOOKS:
+            pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["mk-booth-tile"], can_shrink=True,
+                              width_request=TILE_W, height_request=TILE_H, cursor=Gdk.Cursor.new_from_name("pointer"))
             cell = Gtk.Overlay(child=pic)
-            cell.add_overlay(label)
+            cell.add_overlay(Gtk.Label(label=label, css_classes=["mk-booth-cell-label"], valign=Gtk.Align.END,
+                                       halign=Gtk.Align.CENTER, margin_bottom=6, ellipsize=3, max_width_chars=18))
             click = Gtk.GestureClick()
             click.connect("released", lambda *_a, k=key: self._pick_from_grid(k))
             cell.add_controller(click)
-            self.grid.attach(cell, n % 3, n // 3, 1, 1)
-            self.grid_cells.append((key, pic))
+            self.gallery.append(cell)
+            self.grid_cells.append((key, pic, cell.get_parent()))
+        gallery_scroll = Gtk.ScrolledWindow(child=self.gallery, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                            hexpand=True, vexpand=True)
         self.view_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
         self.view_stack.add_named(self.preview, "single")
-        grid_page = Gtk.Box(spacing=12)
-        grid_page.append(row_names)
-        grid_page.append(self.grid)
-        self.view_stack.add_named(grid_page, "grid")
+        self.view_stack.add_named(gallery_scroll, "grid")
         overlay = Gtk.Overlay(child=self.view_stack, margin_start=16, margin_end=16, margin_top=16)
         overlay.add_overlay(self.flash)
         overlay.add_overlay(self.countdown)
 
-        side = self._adjust_panel()
+        # (scrolling, so its height never sets the window's: a window whose smallest size is taller
+        # than the screen can't be maximized, which greyed the button out on a 125 % laptop screen)
+        side = Gtk.ScrolledWindow(child=self._adjust_panel(), hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                  propagate_natural_width=True, vexpand=True)
         revealer = Gtk.Revealer(child=side, transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT)
         self.adjust_btn.bind_property("active", revealer, "reveal-child", 0)
         top = Gtk.Box()
@@ -344,11 +461,11 @@ class Booth(Adw.ApplicationWindow):
 
         # Room under the pills for the scrollbar, so they never overlap.
         # The looks, by kind, with a search box: All / Vintage / Artistic / Fun.
-        tray = Gtk.Box(spacing=12, margin_start=16, margin_end=16, margin_top=12)
+        tray = Gtk.Box(spacing=12, margin_start=16, margin_end=16, margin_top=12, css_classes=["mk-booth-bar"])
         self.look_search = Gtk.SearchEntry(placeholder_text="Find a look…", width_chars=16)
         self.look_search.connect("search-changed", lambda *_: self._filter_looks())
         tray.append(self.look_search)
-        cats = Gtk.Box(css_classes=["linked"])
+        cats = Gtk.Box(css_classes=["mk-booth-cats"])
         self.look_cat = "All"
         cat_group = None
         for cat in ("All",) + tuple(LOOK_CATEGORIES):
@@ -363,8 +480,20 @@ class Booth(Adw.ApplicationWindow):
         looks = Gtk.Box(spacing=8, margin_start=16, margin_end=16, margin_top=8, margin_bottom=16)
         group = None
         self.look_buttons = {}
-        for key, label in [(None, "Original")] + [(k, f.label) for k, f in photo.FILTERS.items()]:
-            b = Gtk.ToggleButton(label=label, css_classes=["pill"], active=key is None)
+        self.look_thumbs = {}
+        for key, label in ALL_LOOKS:
+            # a card: the look live on a small copy of the camera, and its name
+            # (every card the same size: the picture is always CARD_THUMB, a tall frame fitted inside it)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER, vexpand=False)
+            thumb = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, width_request=CARD_THUMB[0],
+                                height_request=CARD_THUMB[1], can_shrink=True, hexpand=False, vexpand=False,
+                                halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            card.append(thumb)
+            card.append(Gtk.Label(label=label, ellipsize=3, max_width_chars=14))
+            self.look_thumbs[key] = thumb
+            b = Gtk.ToggleButton(child=card, css_classes=["flat", "mk-booth-look"], active=key is None,
+                                 tooltip_text=label, valign=Gtk.Align.CENTER, vexpand=False)
+            b.label_text = label
             if group:
                 b.set_group(group)
             group = group or b
@@ -375,10 +504,10 @@ class Booth(Adw.ApplicationWindow):
                                       hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True,
                                       overlay_scrolling=False, margin_start=4, margin_end=4)
 
-        bottom = Gtk.CenterBox(margin_top=12, margin_bottom=16, margin_start=16, margin_end=16)
+        bottom = Gtk.CenterBox(margin_top=12, margin_bottom=16, margin_start=16, margin_end=16, css_classes=["mk-booth-bar"])
         self.timer_btn = Gtk.ToggleButton(icon_name="alarm-symbolic", tooltip_text="3-2-1 countdown",
                                           css_classes=["circular"], valign=Gtk.Align.CENTER)
-        self.grid_btn = Gtk.ToggleButton(icon_name="view-grid-symbolic", tooltip_text="Nine looks at once (G)",
+        self.grid_btn = Gtk.ToggleButton(icon_name="view-grid-symbolic", tooltip_text="Every look at once (G)",
                                          css_classes=["circular"], valign=Gtk.Align.CENTER)
         self.grid_btn.connect("toggled", lambda b: self._set_grid(b.get_active()))
         left = Gtk.Box(spacing=16)
@@ -389,23 +518,72 @@ class Booth(Adw.ApplicationWindow):
                              tooltip_text="Take the photo (Space)")
         shutter.connect("clicked", lambda *_: self.take())
         bottom.set_center_widget(shutter)
-        folder = Gtk.Button(icon_name="folder-pictures-symbolic", tooltip_text="Your photos",
-                            css_classes=["circular"], valign=Gtk.Align.CENTER)
-        folder.connect("clicked", lambda *_: self._open_folder())
-        bottom.set_end_widget(folder)
+        folder = Gtk.ToggleButton(icon_name="folder-pictures-symbolic", tooltip_text="Your latest photos",
+                                  css_classes=["circular"], valign=Gtk.Align.CENTER)
+        # the gallery drawer: your latest photos, a click opens one; Open Folder for the rest
+        self.drawer_box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=12,
+                                      min_children_per_line=4, column_spacing=8, row_spacing=8)
+        drawer_inner = Gtk.Box(spacing=10, css_classes=["mk-booth-gallery"], margin_start=16, margin_end=16)
+        drawer_inner.append(Gtk.ScrolledWindow(child=self.drawer_box, hexpand=True, propagate_natural_height=True,
+                                               vscrollbar_policy=Gtk.PolicyType.NEVER))
+        open_folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text="Open the folder",
+                                 css_classes=["circular"], valign=Gtk.Align.CENTER)
+        open_folder.connect("clicked", lambda *_: self._open_folder())
+        drawer_inner.append(open_folder)
+        self.drawer = Gtk.Revealer(child=drawer_inner, transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+        folder.connect("toggled", lambda b: (self._fill_drawer() if b.get_active() else None,
+                                             self.drawer.set_reveal_child(b.get_active())))
+        open_photo = Gtk.Button(child=Adw.ButtonContent(icon_name="document-open-symbolic", label="Open Photo"),
+                                css_classes=["pill"], valign=Gtk.Align.CENTER,
+                                tooltip_text="Decorate a picture from disk: looks, frames, light leaks, stickers")
+        open_photo.connect("clicked", lambda *_: self.import_photo())
+        right = Gtk.Box(spacing=12)
+        right.append(open_photo)
+        right.append(folder)
+        bottom.set_end_widget(right)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         page.append(top)
         page.append(tray)
         page.append(scroller)
+        page.append(self.drawer)
         page.append(bottom)
         return page
+
+    def _fill_drawer(self):
+        """The drawer: the twelve latest photos in ~/Pictures/MK Booth."""
+        child = self.drawer_box.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.drawer_box.remove(child)
+            child = nxt
+        try:
+            shots = sorted((p for p in OUT_DIR.glob("*.png")), key=lambda p: p.stat().st_mtime, reverse=True)[:12]
+        except OSError:
+            shots = []
+        if not shots:
+            self.drawer_box.append(Gtk.Label(label="No photos yet: take one!", css_classes=["dim-label"]))
+        for path in shots:
+            try:
+                thumb = Image.open(path)
+                thumb.thumbnail((120, 120))
+            except (OSError, ValueError):
+                continue
+            pic = Gtk.Picture(paintable=to_texture(thumb), can_shrink=False, cursor=Gdk.Cursor.new_from_name("pointer"),
+                              tooltip_text=path.name)
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_a, p=path: Gio.AppInfo.launch_default_for_uri(p.as_uri(), None))
+            pic.add_controller(click)
+            self.drawer_box.append(pic)
 
     def _filter_looks(self):
         query = self.look_search.get_text().strip().lower()
         for key, b in self.look_buttons.items():
             in_cat = key is None or self.look_cat == "All" or key in LOOK_CATEGORIES.get(self.look_cat, ())
-            b.set_visible(in_cat and (not query or query in b.get_label().lower()))
+            b.set_visible(in_cat and (not query or query in b.label_text.lower()))
+        for key, _pic, cell in self.grid_cells:
+            if cell:
+                cell.set_visible(self.look_buttons[key].get_visible())
 
     def _adjust_panel(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, width_request=280,
@@ -509,28 +687,138 @@ class Booth(Adw.ApplicationWindow):
         if self.stack.get_visible_child_name() != "camera":
             return GLib.SOURCE_REMOVE
         now = time.monotonic()
-        if now - self.last_shown < 1 / 30:  # 30 fps is plenty, and kinder to the battery
+        if now - self.last_shown < 1 / 60:  # up to 60 fps (as fast as the camera sends)
             return GLib.SOURCE_REMOVE
         self.last_shown = now
+        if self.grid_mode:
+            return GLib.SOURCE_REMOVE              # (nothing on the window's thread: see _grid_worker)
         img = self._latest()
         if img is None:
             return GLib.SOURCE_REMOVE
-        if self.grid_mode:
-            if now - getattr(self, "last_grid", 0) < 1 / 30:  # nine looks at 30 fps on 240 px tiles
-                return GLib.SOURCE_REMOVE
-            self.last_grid = now
-            tiny = img.resize((GRID_W, round(GRID_W * img.height / img.width)), Image.Resampling.BILINEAR)
-            for key, pic in self.grid_cells:
-                look = photo.polaroid_photo(tiny) if key == "polaroid" else photo.apply(tiny, key) if key else tiny
-                pic.set_paintable(to_texture(look))
-            return GLib.SOURCE_REMOVE
         small = img.resize((PREVIEW_W, round(PREVIEW_W * img.height / img.width)), Image.Resampling.BILINEAR)
-        self.preview.set_paintable(to_texture(photo.apply(small, self.look) if self.look else small))
+        # the face and hands, only while something needs them (an AR look, or the gallery's AR tiles)
+        if self.look in booth_ar.AR_LOOKS or (self.grid_mode and self.look_cat in ("All", "AR & Hearts")):
+            if now - getattr(self, "last_track", 0) > 1 / 20:
+                self.last_track = now
+                self.tracker.update(small, now)
+        if self.grid_mode:
+            return GLib.SOURCE_REMOVE              # (the grid's own worker does everything: _grid_worker)
+        # the look is worked out on a worker thread (the window never waits on a filter);
+        # a frame that comes while one is still being worked on is skipped, never queued
+        if not getattr(self, "_rendering", False):
+            self._rendering = True
+            look, tracker = self.look, self.tracker
+
+            def work(img=small):
+                try:
+                    out = render_look(img, look, tracker)
+                except Exception as e:                  # noqa: BLE001 (a filter failing: show the frame as it is)
+                    print(f"photo booth: {look}: {e}", file=sys.stderr)
+                    out = img
+                texture = to_texture(out)
+                GLib.idle_add(lambda: (setattr(self, "_rendering", False), self.preview.set_paintable(texture), False)[2])
+            threading.Thread(target=work, daemon=True).start()
+        # The looks strip, decoupled from the viewfinder: the frame shrunk ONCE to 96 x 54, the
+        # tiles' looks worked out on a worker thread at about 15 a second (a few tiles a pass,
+        # round robin), only the finished pictures handed to the window. The viewfinder never
+        # waits on the strip (it used to redo every tile on the main loop twice a second).
+        if now - getattr(self, "last_thumbs", 0) > 1 / STRIP_FPS and not getattr(self, "_strip_busy", False):
+            self.last_thumbs = now
+            visible = [(k, pic) for k, pic in self.look_thumbs.items() if self.look_buttons[k].get_visible()]
+            if visible:
+                self._strip_busy = True
+                tiny = small.resize(STRIP_SIZE, Image.Resampling.BILINEAR)
+                start = getattr(self, "strip_next", 0) % len(visible)
+                batch = [visible[(start + i) % len(visible)] for i in range(min(STRIP_BATCH, len(visible)))]
+                self.strip_next = start + len(batch)
+                tracker = self.tracker
+
+                def strip_work():
+                    done = []
+                    for key, pic in batch:
+                        try:
+                            done.append((pic, to_texture(card_fit(render_look(tiny, key, tracker)))))
+                        except Exception:              # noqa: BLE001 (one tile failing leaves it as it was)
+                            pass
+
+                    def hand_over():
+                        for pic, texture in done:
+                            pic.set_paintable(texture)
+                        self._strip_busy = False
+                        return GLib.SOURCE_REMOVE
+                    GLib.idle_add(hand_over, priority=GLib.PRIORITY_LOW)
+                threading.Thread(target=strip_work, daemon=True).start()
         return GLib.SOURCE_REMOVE
 
     def _set_grid(self, on):
         self.grid_mode = on
         self.view_stack.set_visible_child_name("grid" if on else "single")
+        if on:
+            self._grid_start()
+        # (off: the worker sees grid_mode and ends; the tick callback removes itself. Nothing runs.)
+
+    # ----- the gallery's engine: every tile live, none of it on the window's thread
+    # A worker thread (only while the gallery shows) takes the newest camera frame, shrinks it
+    # ONCE to a tile (192 x 108), works out the visible looks in parallel on a small pool (PIL,
+    # NumPy and OpenCV let go of Python's lock while they compute) and leaves the finished
+    # textures in a tray. The window picks the tray up on its frame clock: one cheap swap per
+    # frame, never a filter. Back in the single view the worker has ended: no idle cost.
+    def _grid_start(self):
+        if getattr(self, "_grid_thread", None) and self._grid_thread.is_alive():
+            return
+        self._grid_tray, self._grid_lock = {}, threading.Lock()
+        self._grid_visible = [key for key, _pic, cell in self.grid_cells if cell is None or cell.get_visible()]
+        self._grid_pics = {key: pic for key, pic, _cell in self.grid_cells}
+        self._grid_thread = threading.Thread(target=self._grid_worker, daemon=True)
+        self._grid_thread.start()
+        self.gallery.add_tick_callback(self._grid_tick)
+
+    def _grid_tick(self, _widget, _clock):
+        if not self.grid_mode:
+            return GLib.SOURCE_REMOVE
+        # (which tiles show: asked of GTK here, on its own thread, for the worker to read)
+        self._grid_visible = [key for key, _pic, cell in self.grid_cells if cell is None or cell.get_visible()]
+        with self._grid_lock:
+            tray, self._grid_tray = self._grid_tray, {}
+        for key, texture in tray.items():
+            self._grid_pics[key].set_paintable(texture)
+        return GLib.SOURCE_CONTINUE
+
+    def _grid_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(max_workers=max(2, min(4, (os.cpu_count() or 4) - 1)))
+        tracker, last_track = self.tracker, 0.0
+
+        def one(args):
+            key, tile = args
+            try:
+                return key, to_texture(render_look(tile, key, tracker))
+            except Exception:                      # noqa: BLE001 (one look failing leaves its tile as it was)
+                return key, None
+        try:
+            while self.grid_mode and self.pipeline is not None:
+                start = time.monotonic()
+                img = self._latest()
+                keys = list(self._grid_visible)
+                if img is None or not keys:
+                    time.sleep(0.03)
+                    continue
+                tile = img.resize((TILE_W, TILE_H), Image.Resampling.BILINEAR)
+                # the face and hands for the AR tiles, 20 times a second at most
+                if start - last_track > 1 / 20 and any(k in booth_ar.AR_LOOKS for k in keys):
+                    last_track = start
+                    try:                           # (on a preview-sized copy: a tile is too small to find a face in)
+                        tracker.update(img.resize((PREVIEW_W, round(PREVIEW_W * img.height / img.width)),
+                                                  Image.Resampling.BILINEAR), start)
+                    except Exception:              # noqa: BLE001
+                        pass
+                done = {key: tex for key, tex in pool.map(one, [(k, tile) for k in keys]) if tex is not None}
+                with self._grid_lock:
+                    self._grid_tray.update(done)
+                # as fast as the looks allow, 60 passes a second at most
+                time.sleep(max(0.0, 1 / 60 - (time.monotonic() - start)))
+        finally:
+            pool.shutdown(wait=False)
 
     def _pick_from_grid(self, key):
         self.look_buttons[key].set_active(True)
@@ -539,6 +827,9 @@ class Booth(Adw.ApplicationWindow):
     # ----- taking the photo
     def take(self):
         if self.stack.get_visible_child_name() != "camera" or self.countdown.get_visible():
+            return
+        if self.look == "frame-strip":
+            self._take_strip()
             return
         if not self.timer_btn.get_active():
             self._snap()
@@ -557,11 +848,8 @@ class Booth(Adw.ApplicationWindow):
         tick()
         GLib.timeout_add(1000, tick)
 
-    def _snap(self):
-        img = self._latest()
-        if img is None:
-            return
-        # A white flash, fading out.
+    def _flash(self):
+        """A white flash, fading out."""
         self.flash.set_opacity(1)
         start = time.monotonic()
 
@@ -570,14 +858,53 @@ class Booth(Adw.ApplicationWindow):
             self.flash.set_opacity(max(0.0, 1 - k))
             return k < 1
         self.flash.add_tick_callback(fade)
-        if self.look == "polaroid":
-            # The look without its frame: the frame (with room for a caption)
-            # is added on the decorate page, where it can be switched off.
-            self.shot = photo.polaroid_photo(img)
-            self.frame_on = True
-        else:
-            self.shot = photo.apply(img, self.look) if self.look else img
-            self.frame_on = False
+
+    def _snap(self):
+        img = self._latest()
+        if img is None:
+            return
+        self._flash()
+        if self.look in BAKED:
+            # an AR effect or a frame goes into the photo itself (where your face is now),
+            # then the photo is decorated like any other
+            self.tracker.update(img)
+            self._begin_decorating(render_look(img, self.look, self.tracker, time.strftime("%d %b %Y")), None)
+            return
+        self._begin_decorating(img, self.look)
+
+    def _take_strip(self):
+        """The 4-shot strip: 3-2-1, then four photos a second apart (a flash each), on one strip."""
+        shots = []
+        steps = iter(["3", "2", "1", "shot", "1/4", "shot", "2/4", "shot", "3/4", "shot"])
+
+        def tick():
+            step = next(steps, None)
+            if step is None:
+                self.countdown.set_visible(False)
+                if shots:
+                    self._begin_decorating(booth_ar.strip(shots), None)
+                return GLib.SOURCE_REMOVE
+            if step == "shot":
+                img = self._latest()
+                if img is not None:
+                    shots.append(img)
+                    self._flash()
+                return GLib.SOURCE_CONTINUE
+            self.countdown.set_label(step)
+            self.countdown.set_visible(True)
+            return GLib.SOURCE_CONTINUE
+        tick()
+        GLib.timeout_add(500, tick)
+
+    def _begin_decorating(self, img, look):
+        """The decorate page for IMG (straight from the camera, or opened from
+        disk), with LOOK on it (the Look menu there changes it)."""
+        self.original = img
+        self._set_look(look, compose=False)
+        self.frame_on = look == "polaroid"
+        self._syncing_look = True
+        self.edit_look.set_selected(self.look_keys.index(look))
+        self._syncing_look = False
         self.crop_offset = (0.5, 0.5)
         self.items = []
         self.selected = None
@@ -592,6 +919,50 @@ class Booth(Adw.ApplicationWindow):
         self._stop_camera()
         with self.frame_lock:
             self.frame = None
+
+    def _set_look(self, look, compose=True):
+        """The photo on the decorate page with LOOK (None: as taken). The Polaroid
+        look is the film without its card: the card is the frame, switched on."""
+        img = self.original
+        self.shot = photo.polaroid_photo(img) if look == "polaroid" else photo.apply(img, look) if look else img
+        if compose:
+            if look == "polaroid" and not self.frame_on:
+                self.frame_switch.set_active(True)
+            self._compose()
+
+    def import_photo(self):
+        """Open Photo: a PNG / JPEG / WebP from disk, onto the decorate page."""
+        dialog = Gtk.FileDialog(title="Open a photo to decorate")
+        filt = Gtk.FileFilter(name="Pictures")
+        for mime in ("image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"):
+            filt.add_mime_type(mime)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(filt)
+        dialog.set_filters(filters)
+        pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        if pictures:
+            dialog.set_initial_folder(Gio.File.new_for_path(pictures))
+
+        def done(d, res):
+            try:
+                file = d.open_finish(res)
+            except GLib.Error:
+                return                      # cancelled
+            self.open_path(file.get_path())
+        dialog.open(self, None, done)
+
+    def open_path(self, path):
+        try:
+            img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        except (OSError, ValueError) as e:
+            self.toast.add_toast(Adw.Toast(title=f"Couldn't open it: {e}", timeout=4))
+            return
+        img.thumbnail((2400, 2400))
+        self._stop_camera()
+        with self.frame_lock:
+            self.frame = None
+        self._begin_decorating(img, None)
+        self.taken_at = time.localtime(os.path.getmtime(path))      # (a date stamp shows when it was taken)
 
     def _develop(self):
         """The print develops: the slate over it clears over 3 s, slowly at
@@ -631,8 +1002,17 @@ class Booth(Adw.ApplicationWindow):
 
         tools = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=320,
                         margin_start=16, margin_end=16, margin_top=12, margin_bottom=16)
-        tools.append(Gtk.Label(label="Add text or a sticker, then click the photo", css_classes=["heading"],
-                               xalign=0, wrap=True))
+        look_row = Gtk.Box(spacing=8)
+        look_row.append(Gtk.Label(label="Look", xalign=0, hexpand=True, css_classes=["heading"]))
+        self.look_keys = [None] + list(photo.FILTERS)
+        self.edit_look = Gtk.DropDown.new_from_strings(["Original"] + [f.label for f in photo.FILTERS.values()])
+        self.edit_look.set_tooltip_text("The look on this photo: change it as often as you like")
+        self.edit_look.connect("notify::selected", lambda dd, _p: getattr(self, "_syncing_look", False) or
+                               self._set_look(self.look_keys[dd.get_selected()]))
+        look_row.append(self.edit_look)
+        tools.append(look_row)
+        tools.append(Gtk.Label(label="Add text, a stamp or an emoji, then click the photo (or its frame)",
+                               css_classes=["heading"], xalign=0, wrap=True))
         self.text_entry = Gtk.Entry(placeholder_text="Your text")
         tools.append(self.text_entry)
         colours = Gtk.Box(spacing=6)
@@ -668,13 +1048,37 @@ class Booth(Adw.ApplicationWindow):
         self.shadow.connect("notify::active", lambda sw, _p: self._style_selected("shadow", sw.get_active()))
         size_row.append(self.shadow)
         tools.append(size_row)
-        flow = Gtk.FlowBox(max_children_per_line=8, selection_mode=Gtk.SelectionMode.NONE)
+        # The sticker drawer: vector badges, stamps (decals.py) and an emoji board, as tabs
         self.sticker = None
-        for ch in self._split_emoji(STICKERS):
-            b = Gtk.Button(label=ch, css_classes=["flat", "mk-booth-sticker"])
-            b.connect("clicked", lambda _b, c=ch: self._pick_sticker(c))
-            flow.append(b)
-        tools.append(flow)
+        self.emoji = None
+        drawer = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vhomogeneous=False)
+        tools.append(Gtk.StackSwitcher(stack=drawer, halign=Gtk.Align.START))
+        tools.append(drawer)
+        for group, title in (("badges", "Badges"), ("stamps", "Stamps")):
+            flow = Gtk.FlowBox(max_children_per_line=4, selection_mode=Gtk.SelectionMode.NONE, column_spacing=4,
+                               row_spacing=4)
+            drawer.add_titled(flow, group, title)
+            for key, (label, g, aspect, _fn) in decals.DECALS.items():
+                if g != group:
+                    continue
+                area = Gtk.DrawingArea(content_height=40, content_width=round(40 * aspect))
+                area.set_draw_func(lambda _a, cr, w, h, k=key: decals.draw(cr, k, w, h))
+                b = Gtk.Button(child=area, tooltip_text=label, css_classes=["flat"])
+                b.connect("clicked", lambda _b, k=key: self._pick_decal(k))
+                flow.append(b)
+        emoji_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        kinds = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vhomogeneous=False)
+        emoji_page.append(Gtk.StackSwitcher(stack=kinds, halign=Gtk.Align.START, css_classes=["caption"]))
+        emoji_page.append(kinds)
+        for kind, chars in EMOJI.items():
+            flow = Gtk.FlowBox(max_children_per_line=7, selection_mode=Gtk.SelectionMode.NONE, column_spacing=2,
+                               row_spacing=2)
+            for ch in self._split_emoji(chars):
+                b = Gtk.Button(label=ch, css_classes=["flat", "mk-booth-sticker"], tooltip_text="Stamp this emoji")
+                b.connect("clicked", lambda _b, c=ch: self._pick_emoji(c))
+                flow.append(b)
+            kinds.add_titled(flow, kind.lower(), kind)
+        drawer.add_titled(emoji_page, "emoji", "Emoji")
         layer = Gtk.Box(spacing=6, css_classes=["linked"])
         for icon, tip, cb in (("go-up-symbolic", "Bring forward", lambda: self._restack(1)),
                               ("go-down-symbolic", "Send backward", lambda: self._restack(-1)),
@@ -702,12 +1106,33 @@ class Booth(Adw.ApplicationWindow):
         stock.append(Gtk.Label(label="Style", xalign=0, hexpand=True))
         stock.append(self.frame_colour)
         tools.append(stock)
+        self.ratio_keys = list(photo.RATIOS)
+        self.ratio = Gtk.DropDown.new_from_strings([v[0] for v in photo.RATIOS.values()])
+        self.ratio.set_tooltip_text("The picture's shape. Auto follows the camera, so a wide group is never cropped")
+        self.ratio.set_selected(self.ratio_keys.index("auto"))     # (a group shot is framed wide from the start)
+        self.ratio.connect("notify::selected", lambda *_: self._compose())
+        shape_row = Gtk.Box(spacing=8)
+        shape_row.append(Gtk.Label(label="Ratio", xalign=0, hexpand=True))
+        shape_row.append(self.ratio)
+        tools.append(shape_row)
+        self.fit_mode = Gtk.DropDown.new_from_strings(["Crop / fill", "Full image / contain"])
+        self.fit_mode.set_tooltip_text("Contain keeps the whole camera picture, on dark metal bars: nobody is cut out")
+        self.fit_mode.connect("notify::selected", lambda *_: self._compose())
+        fit_row = Gtk.Box(spacing=8)
+        fit_row.append(Gtk.Label(label="Fit", xalign=0, hexpand=True))
+        fit_row.append(self.fit_mode)
+        tools.append(fit_row)
         leak_row = Gtk.Box(spacing=8)
         leak_row.append(Gtk.Label(label="Light leak", xalign=0, hexpand=True))
         self.leak = Gtk.DropDown.new_from_strings(["None"] + list(photo.LEAKS.values()))
         self.leak.connect("notify::selected", lambda *_: self._compose())
         leak_row.append(self.leak)
         tools.append(leak_row)
+        footer_row = Gtk.Box(spacing=8)
+        footer_row.append(Gtk.Label(label="MK footer on the saved print", xalign=0, hexpand=True))
+        self.footer = Gtk.Switch(valign=Gtk.Align.CENTER, active=True)
+        footer_row.append(self.footer)
+        tools.append(footer_row)
         self.caption = Gtk.Entry(placeholder_text="Caption on the frame")
         self.caption.connect("changed", lambda *_: self._compose())
         tools.append(self.caption)
@@ -741,9 +1166,12 @@ class Booth(Adw.ApplicationWindow):
         row = Gtk.Box(spacing=12, margin_top=12)
         retake = Gtk.Button(label="Retake", css_classes=["pill"])
         retake.connect("clicked", lambda *_: self._back_to_camera())
-        save = Gtk.Button(label="Save", css_classes=["pill", "suggested-action"], hexpand=True)
+        copy = Gtk.Button(label="Copy", css_classes=["pill"], tooltip_text="Copy the finished picture to paste anywhere")
+        copy.connect("clicked", lambda *_: self.copy_result())
+        save = Gtk.Button(label="Save PNG", css_classes=["pill", "suggested-action"], hexpand=True)
         save.connect("clicked", lambda *_: self.save())
         row.append(retake)
+        row.append(copy)
         row.append(save)
         tools.append(row)
 
@@ -764,10 +1192,15 @@ class Booth(Adw.ApplicationWindow):
                 out.append(ch)
         return out
 
-    def _pick_sticker(self, ch):
-        self.sticker = ch
+    def _pick_emoji(self, ch):
+        self.emoji, self.sticker = ch, None
         self.text_entry.set_text("")
-        self.toast.add_toast(Adw.Toast(title=f"{ch} picked: click the photo to place it", timeout=2))
+        self.toast.add_toast(Adw.Toast(title=f"{ch} picked: click the photo (or its frame) to stamp it", timeout=2))
+
+    def _pick_decal(self, key):
+        self.sticker, self.emoji = key, None
+        self.text_entry.set_text("")
+        self.toast.add_toast(Adw.Toast(title=f"{decals.DECALS[key][0]} picked: click the photo to place it", timeout=2))
 
     def _font_key(self):
         return list(FONTS)[self.font.get_selected()]
@@ -794,10 +1227,12 @@ class Booth(Adw.ApplicationWindow):
         leak = self.leak.get_selected()
         if leak:
             shot = photo.light_leak(shot, list(photo.LEAKS)[leak - 1])
+        ratio = photo.RATIOS[self.ratio_keys[self.ratio.get_selected()]][1]
+        contain = self.fit_mode.get_selected() == 1
         if self.frame_on:
             style = self.frame_styles[self.frame_colour.get_selected()]
-            return photo.frame(shot, style, self.crop_offset)
-        return shot, (0, 0, shot.width, shot.height), None
+            return photo.frame(shot, style, self.crop_offset, ratio, contain)
+        return photo.plain(shot, ratio, self.crop_offset, contain)
 
     def _render(self, base_photo):
         base, (px, py, pw, ph), caption_box = self._composed_parts(base_photo)
@@ -910,7 +1345,7 @@ class Booth(Adw.ApplicationWindow):
         self.drag_start = (x, y)
         hit = self._hit(x, y)
         self.drag_mode = hit[0] if hit else None
-        if not hit and self.frame_on and self.shot is not None:
+        if not hit and self.shot is not None:
             self.drag_mode, self.selected = "pan", None   # move the photo inside its frame
             self.drag_offset = self.crop_offset
         if hit:
@@ -931,11 +1366,11 @@ class Booth(Adw.ApplicationWindow):
             return
         it, start = self.items[self.selected], self.drag_item
         x, y = self.drag_start[0] + dx, self.drag_start[1] + dy
-        base, (_px, _py, pw, ph), _cap = self._composed_parts(self.view_photo_size())
+        base, (px, py, pw, ph), _cap = self._composed_parts(self.view_photo_size())
         k, _ox, _oy = self._to_view()
-        if self.drag_mode == "move":
-            it["x"] = min(1.0, max(0.0, start["x"] + dx / k / pw))
-            it["y"] = min(1.0, max(0.0, start["y"] + dy / k / ph))
+        if self.drag_mode == "move":            # (anywhere on the print: the frame's margins too)
+            it["x"] = min((base.width - px) / pw, max(-px / pw, start["x"] + dx / k / pw))
+            it["y"] = min((base.height - py) / ph, max(-py / ph, start["y"] + dy / k / ph))
         elif self.drag_mode == "scale":
             it["size"] = min(0.9, max(0.02, start["size"] * math.dist((x, y), self.drag_centre) / self.drag_dist))
         else:
@@ -959,6 +1394,8 @@ class Booth(Adw.ApplicationWindow):
 
     def _pan(self, dx, dy):
         """Dragging the photo inside its frame: the crop follows the hand."""
+        if self.fit_mode.get_selected() == 1:
+            return                      # (contain shows all of it: nothing to slide)
         small = self.view_photo_size()
         _base, (_px, _py, pw, ph), _cap = self._composed_parts(small)
         k, _ox, _oy = self._to_view()
@@ -984,7 +1421,8 @@ class Booth(Adw.ApplicationWindow):
         base, (px, py, pw, ph), _cap = self._composed_parts(self.view_photo_size())
         k, ox, oy = self._to_view()
         bx, by = (x - ox) / k, (y - oy) / k
-        if not (px <= bx <= px + pw and py <= by <= py + ph):
+        # anywhere on the print: the photo, or the frame's border and caption chin
+        if not (0 <= bx <= base.width and 0 <= by <= base.height):
             self.selected = None
             self.handles.queue_draw()
             return
@@ -994,12 +1432,15 @@ class Booth(Adw.ApplicationWindow):
             self.items.append({"kind": "text", "text": text, "colour": self.colour, "size": self.size.get_value() / 100,
                                "font": self._font_key(), "shadow": self.shadow.get_active(), **rel})
             self.text_entry.set_text("")
+        elif self.emoji:
+            self.items.append({"kind": "sticker", "text": self.emoji, "size": 0.1, **rel})
         elif self.sticker:
-            self.items.append({"kind": "sticker", "text": self.sticker, "size": 0.12, **rel})
+            self.items.append({"kind": "decal", "key": self.sticker, "size": 0.12 if decals.DECALS[self.sticker][2] < 1.2
+                               else 0.08, **rel})
         else:
             self.selected = None
             self.handles.queue_draw()
-            self.toast.add_toast(Adw.Toast(title="Type some text or pick a sticker first", timeout=2))
+            self.toast.add_toast(Adw.Toast(title="Type some text, or pick a stamp or an emoji first", timeout=2))
             return
         self.selected = len(self.items) - 1
         self._compose()
@@ -1021,19 +1462,34 @@ class Booth(Adw.ApplicationWindow):
 
     def save(self):
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        path = OUT_DIR / time.strftime("booth-%Y%m%d-%H%M%S.jpg")
+        path = OUT_DIR / time.strftime("booth-%Y%m%d-%H%M%S.png")
         final, _boxes = self._render(self.shot)  # full size for the file
-        final.save(path, "JPEG", quality=92)
+        if self.footer.get_active():
+            final = photo.watermark(final)
+        final.save(path, "PNG")
         toast = Adw.Toast(title=f"Saved {path.name}", button_label="Open", timeout=4)
         toast.connect("button-clicked", lambda *_: Gio.AppInfo.launch_default_for_uri(path.as_uri(), None))
         self.toast.add_toast(toast)
         self._back_to_camera()
+
+    def copy_result(self):
+        final, _boxes = self._render(self.shot)
+        if self.footer.get_active():
+            final = photo.watermark(final)
+        Gdk.Display.get_default().get_clipboard().set_texture(to_texture(final))
+        self.toast.add_toast(Adw.Toast(title="Copied: paste it anywhere", timeout=3))
 
     def _open_folder(self):
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         Gio.AppInfo.launch_default_for_uri(OUT_DIR.as_uri(), None)
 
     def _on_key(self, _c, keyval, _code, _state):
+        if keyval == Gdk.KEY_F11:
+            self.full_btn.set_active(not self.is_fullscreen())
+            return True
+        if keyval == Gdk.KEY_Escape and self.is_fullscreen() and self.stack.get_visible_child_name() == "camera":
+            self.full_btn.set_active(False)
+            return True
         focus = self.get_focus()
         if focus and (focus is self.look_search or focus.is_ancestor(self.look_search)):
             return False  # typing in the looks search: Space and G are letters there

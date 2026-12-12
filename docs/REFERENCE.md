@@ -28,9 +28,9 @@ Every command, file and format. How the parts fit together is in
 | `mk fingerprint [enroll [FINGER]\|list\|delete\|settings\|check]` | Fingerprint enrollment for login and sudo; `check` reports why the lock screen may not use it |
 | `mk focus [DURATION] ["LABEL"]` | Start the focus timer in the background (`25`, `1:30`, `90s`) |
 | `mk power [status\|on\|off]` | Smart power profiles on laptops |
-| `mk effects [full\|lite\|auto]` | Show or set the visual effects profile |
 | `mk screensaver [on \| off \| show [SCENE] \| scene NAME \| delay SECONDS \| list]` | Screensaver scenes when you step away |
 | `mk welcome variety on\|off` · `birthday [YYYY-]MM-DD` · `lines` | A different greeting each time; a birthday greeting and countdown; edit your own lines |
+| `mk wallpaper [next \| set FILE \| list]` | The still wallpaper: Pictures/Wallpapers, the pictures directly in Pictures, then MK's own six (`Super+W` opens the 3 x 3 grid to pick one; `random` takes any one; with the contour-trace transition; `wallpaper-shuffle-minutes` shuffles on a timer) |
 | `mk accent [auto \| #rrggbb \| system on\|off \| status]` | Accent colour: from the wallpaper, or fixed; also sets GNOME's accent |
 | `mk rename "NAME" [TAG]` | Rename MK's windows, notifications and top-bar tag |
 | `mk lock app NAME` · `mk unlock app NAME` | The app's launcher asks for your fingerprint or password before it starts (polkit `auth_self`) · stop asking |
@@ -39,10 +39,10 @@ Every command, file and format. How the parts fit together is in
 | `mk guest on\|off` | A Guest login: no password, no admin rights, home emptied at every login (sudo) |
 | `mk speedtest [--ping] [--gui] [--ookla]` | Ping, jitter, download and upload (speed.cloudflare.com, several streams); `--gui` a gauge window; `--ookla` uses speedtest-cli |
 | `mk center [actions\|lock\|security]` | MK Control Center |
-| `mk tasks badge on\|off` | The top-bar to-do pill ("📋 N Left" / "✓ All Done") |
+| `mk tasks badge on\|off` | The top-bar to-do pill ("📋 N Left"; hidden when nothing's left) |
 | `mk nap` | Apps App Nap has paused |
 | `mk keyring [open]` | Why apps ask for the keyring after fingerprint or face login, and the two fixes |
-| `mk tour` | The walkthrough (also Super+Shift+/) |
+| `mk tour` | The walkthrough (also in the Control Center) |
 | `mk security [fix NAME]` | Security check (pkexec runs `/usr/local/libexec/mk-security-scan`); fixes: selinux, firewall, updates, autoupdates, ssh, permissions (root) and sharing, lock (your account) |
 | `mk vault` | Open or close `~/.vault`, an encrypted hidden folder made the first time |
 | `mk lock password set\|remove app NAME \| folder PATH` | An item's own password (10+ characters), typed instead of the fingerprint |
@@ -77,7 +77,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `mk-users` | | `mk users`, `mk guest` |
 | `mk-speedtest` | | `mk speedtest` |
 | `mk-center` | | `mk center`: Control Center |
-| `mk-tour [--first-run]` | Super+Shift+/ | The walkthrough; `--first-run` shows it only once |
+| `mk-tour [--first-run]` | (Control Center, app grid) | The walkthrough; `--first-run` shows it only once |
 | `mk-doctor` | | Same as `mk doctor` |
 | `mk-apps missing \| capture` | | Used by `mk update` / `mk save` |
 | `mk-scratchpad` | | Old name; opens the Companion |
@@ -94,7 +94,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `config/welcome.conf` | `WELCOME`, `GREETING` (`{title}`, `{name}`), `TITLE` (sir/maam/name/none), `SUBTITLE`, `VOICE`, `EDGE_NOTIFY`, `COLOR_A/B` (`auto` or `#rrggbb`), `TASKS` (pinned tasks and next reminder under the greeting), `VARIETY`, `BIRTHDAY` (`MM-DD` or `YYYY-MM-DD`), `BIRTHDAY_COUNTDOWN` (on/off) | mk-indicator, mk-voice |
 | `config/theme.conf` | `ACCENT=` (`auto` or `#rrggbb`), `SYSTEM_ACCENT=` (on/off), `CURSOR=` (cursor theme) | mk-indicator (`accent.js`), `mk accent`, `sync.sh` |
 | `config/notes.conf` | `NOTES_DIR=`, `SYNC=`, `SYNC_PORT=`, `HISTORY=`; look: `THEME=`, `FONT=`, `FONT_SIZE=`, `WIDTH=`, `SPACING=`, `FORMAT_BAR=`, `OPEN_IN=`, `SORT=` | `mk-notes` (Preferences writes them) |
-| `config/monitor.conf` | `PANEL=` (cpu, mem, temp, net, disk, power), `INTERVAL=` (s) | mk-indicator system monitor |
+| `config/monitor.conf` | `PANEL=` (cpu, mem, temp, net, disk, power), `COMPACT=` (yes: two dots, numbers on hover), `INTERVAL=` (s) | mk-indicator system monitor |
 | `config/appnap.conf` | `APP_NAP=` (on/off), `MEM_THRESHOLD=` (%), `PSI_THRESHOLD=` (% memory stall, /proc/pressure/memory), `CPU_THRESHOLD=` (%), `IDLE_MINUTES=`, `NEVER=` (comma-separated app ids or parts) | mk-indicator App Nap |
 | `assets/polkit/io.github.mehulk.mk-lock.policy` | polkit action (`auth_self`) | `setup.sh` installs it; `mk-lock` asks it |
 | `config/screensaver.conf` | `SCREENSAVER=` (on/off), `DELAY=` (s, 30+), `LOCKSCREEN=` (on/off: the scene behind the lock screen's clock), `SCENE=` (random, aurora, web, knight, matrix) | `mk-screensaver`, `mk screensaver` |
@@ -107,10 +107,8 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `config/dock.conf` | `MAGNIFY=`, `MAGNIFY_SPREAD=`, `MAGNIFY_MS=` | mk-indicator (dock magnification) |
 | `~/.config/mk-workstation/timer.conf` | `SILENCE=`, `AMBIENT=`, `AMBIENT_IDLE=` (s), `SOUND=` (none, chime, bell, soft, alarm); the scene comes from `screensaver.conf` | `mk-timer` (written by its window) |
 | `config/power.conf` | `ON_AC=`, `ON_BATTERY=`, `LOW_BATTERY=`, `LOW_PERCENT=` | `mk-power` |
-| `config/effects.conf` | `HEAVY=` UUIDs, `AUTO_LITE_BELOW_GB=` | `sync.sh` |
 | `config/enabled-extensions.txt` | one UUID per line | `sync.sh` |
 | `config/extension-settings/<uuid>.dconf` | `# dconf path: …` header, then `dconf dump` output | `sync.sh` |
-| `config/tiling-layouts.json` | Tiling Assistant layouts | `sync.sh` (only if you have none) |
 | `config/burn-my-windows-profile.conf` | Burn My Windows profile keyfile | `sync.sh` |
 | `config/*-full.dconf`, `keybindings.dconf` | reference dumps from `mk export`; not applied | you |
 | `apps/dnf-packages.txt`, `apps/flatpaks.txt` | one name per line | `setup.sh`, `mk update`, `mk save` |

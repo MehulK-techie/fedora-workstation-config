@@ -4,13 +4,15 @@ resize, and a few Photo Booth style looks.
   thermal   a heat-camera palette: cold blues to hot yellows
   vignette, hue (shift), noir, retro (sepia), comic, neon, mirror, glow (dreamy)
   popart    four posterised copies in bright duotones, 2 x 2
-  distort   a fisheye bulge from the middle
+  warps     fish-eye bulge (distort), pinch, twirl, stretch & squeeze,
+            kaleidoscope: real optical distortions (a mesh transform)
   polaroid  a warm, faded vintage print (lifted blacks, grain in the
             shadows, a slightly soft plastic lens) on an instant-photo card:
             3:4, a square photo recessed in the card, a thick bottom edge;
             white, cream or noir card stock (FRAME_COLOURS)
-  light_leak(img, kind)  warm streak, corner flare, red burn, or dust and
-            scratches (LEAKS)
+  light_leak(img, kind)  layered film light: warm amber streak, 35mm red
+            edge burn, prism flare, anamorphic streak (screen / add blends,
+            with fine grain), or dust and scratches (LEAKS)
 
 Every function takes a PIL image and returns a new one; nothing is written
 to disk here.
@@ -19,6 +21,12 @@ import math
 import random
 
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
+
+try:                                  # (faster warps when OpenCV is there; Pillow otherwise)
+    import cv2 as _cv2
+    import numpy as _np
+except ImportError:
+    _cv2 = _np = None
 
 FILTERS = {}
 
@@ -101,29 +109,118 @@ def popart(img):
     return out
 
 
-@look("distort", "Funhouse Warp")
-def distort(img, strength=0.55, grid=24):
-    """Fisheye bulge: each output point looks closer to the middle of the source."""
+_MESHES = {}
+
+
+def _warp(img, source, grid=32):
+    """IMG remapped: each output point (x, y) shows the source at
+    source(x, y, w, h). A mesh of GRID x GRID quads (Pillow interpolates
+    inside each), so smooth warps stay smooth at any size. The mesh depends only
+    on the warp and the size, so it's worked out once and reused (the live
+    preview asks for the same one 30 times a second)."""
     src = rgb(img)
     w, h = src.size
-    cx, cy, radius = w / 2, h / 2, min(w, h) / 2
+    key = (source.__code__, tuple(c.cell_contents for c in source.__closure__ or ()), w, h, grid)
+    if _cv2 is not None:
+        # OpenCV: the warp sampled on the grid's corners once, spread to every pixel (two float
+        # maps, made once per warp and size), then one remap a frame: ~10x faster than the mesh
+        maps = _MESHES.get(("cv2",) + key)
+        if maps is None:
+            xs = [w * gx / grid for gx in range(grid + 1)]
+            ys = [h * gy / grid for gy in range(grid + 1)]
+            pts = [[source(x, y, w, h) for x in xs] for y in ys]
+            mx = _np.array([[p[0] for p in row] for row in pts], _np.float32)
+            my = _np.array([[p[1] for p in row] for row in pts], _np.float32)
+            maps = (_cv2.resize(mx, (w, h), interpolation=_cv2.INTER_LINEAR),
+                    _cv2.resize(my, (w, h), interpolation=_cv2.INTER_LINEAR))
+            if len(_MESHES) > 96:
+                _MESHES.clear()
+            _MESHES[("cv2",) + key] = maps
+        out = _cv2.remap(_np.asarray(src), maps[0], maps[1], _cv2.INTER_LINEAR, borderMode=_cv2.BORDER_REFLECT)
+        return Image.fromarray(out, "RGB")
+    mesh = _MESHES.get(key)
+    if mesh is None:
+        mesh = []
+        for gy in range(grid):
+            for gx in range(grid):
+                x0, x1 = w * gx / grid, w * (gx + 1) / grid
+                y0, y1 = h * gy / grid, h * (gy + 1) / grid
+                quad = (*source(x0, y0, w, h), *source(x0, y1, w, h), *source(x1, y1, w, h), *source(x1, y0, w, h))
+                mesh.append(((round(x0), round(y0), round(x1), round(y1)), quad))
+        if len(_MESHES) > 96:
+            _MESHES.clear()
+        _MESHES[key] = mesh
+    return src.transform((w, h), Image.Transform.MESH, mesh, Image.Resampling.BICUBIC)
 
-    def source(x, y):
+
+def _radial(power):
+    """A radial remap inside the circle around the middle: d ** POWER (with d
+    the distance over the radius). POWER > 1 magnifies the middle (bulge),
+    < 1 squeezes it (pinch)."""
+    def source(x, y, w, h):
+        cx, cy, radius = w / 2, h / 2, min(w, h) / 2
         dx, dy = x - cx, y - cy
         d = math.hypot(dx, dy) / radius
         if d >= 1 or d == 0:
             return x, y
-        k = d ** (1 + strength) / d  # < 1 near the middle: magnified
+        k = d ** power / d
         return cx + dx * k, cy + dy * k
+    return source
 
-    mesh = []
-    for gy in range(grid):
-        for gx in range(grid):
-            x0, x1 = w * gx / grid, w * (gx + 1) / grid
-            y0, y1 = h * gy / grid, h * (gy + 1) / grid
-            quad = (*source(x0, y0), *source(x0, y1), *source(x1, y1), *source(x1, y0))
-            mesh.append(((round(x0), round(y0), round(x1), round(y1)), quad))
-    return src.transform((w, h), Image.Transform.MESH, mesh, Image.Resampling.BICUBIC)
+
+@look("distort", "Fish-Eye Bulge")
+def distort(img, strength=0.55, grid=32):
+    """Fisheye bulge: each output point looks closer to the middle of the source."""
+    return _warp(img, _radial(1 + strength), grid)
+
+
+@look("pinch", "Pinch")
+def pinch(img, strength=0.45):
+    """The middle pulled in, as if sucked toward a point."""
+    return _warp(img, _radial(1 - strength))
+
+
+@look("twirl", "Twirl")
+def twirl(img, turns=0.45):
+    """A vortex: points near the middle turned furthest (TURNS of a full turn), none at the edge."""
+    def source(x, y, w, h):
+        cx, cy, radius = w / 2, h / 2, min(w, h) / 2
+        dx, dy = x - cx, y - cy
+        d = math.hypot(dx, dy) / radius
+        if d >= 1:
+            return x, y
+        a = 2 * math.pi * turns * (1 - d) ** 2
+        c, s_ = math.cos(a), math.sin(a)
+        return cx + dx * c - dy * s_, cy + dx * s_ + dy * c
+    return _warp(img, source, 40)
+
+
+@look("squeeze", "Stretch & Squeeze")
+def squeeze(img):
+    """A funhouse mirror: wide through the middle, narrow at the top and bottom,
+    with a gentle wave down the sides."""
+    def source(x, y, w, h):
+        cx = w / 2
+        widen = 1 + 0.38 * math.sin(math.pi * y / h)          # 1.38x in the middle row
+        sx = cx + (x - cx) / widen
+        sy = y + 0.035 * h * math.sin(2 * math.pi * x / w)
+        return min(w - 1, max(0, sx)), min(h - 1, max(0, sy))
+    return _warp(img, source)
+
+
+@look("kaleido", "Kaleidoscope")
+def kaleidoscope(img):
+    """The top-left quarter, reflected into all four: a mirrored-quadrant pattern."""
+    photo = rgb(img)
+    w, h = photo.size
+    qw, qh = w // 2, h // 2
+    q = photo.crop((w // 4, h // 4, w // 4 + qw, h // 4 + qh))    # the middle, where faces are
+    out = Image.new("RGB", (2 * qw, 2 * qh))
+    out.paste(q, (0, 0))
+    out.paste(ImageOps.mirror(q), (qw, 0))
+    out.paste(ImageOps.flip(q), (0, qh))
+    out.paste(ImageOps.flip(ImageOps.mirror(q)), (qw, qh))
+    return out.resize((w, h))
 
 
 _CACHE = {}
@@ -143,7 +240,7 @@ def _vignette_mask(w, h, start=0.45, strength=0.55):
 
 
 # Card stock: (paper, its grain) colours.
-FRAME_COLOURS = {"white": ("Classic white", (244, 241, 233), (222, 217, 205)),
+FRAME_COLOURS = {"white": ("Polaroid Classic 600", (244, 241, 233), (222, 217, 205)),
                  "aged": ("Aged paper", (226, 211, 178), (196, 176, 136)),
                  "noir": ("Matte noir", (30, 29, 32), (46, 44, 48)),
                  "cream": ("Pastel cream", (246, 236, 210), (226, 214, 184)),
@@ -182,6 +279,75 @@ def fit(photo, aspect, offset=(0.5, 0.5)):
     return photo.crop((x, y, x + cw, y + ch))
 
 
+# The frame's shape: (label, aspect). None is each frame's own (the Polaroid's square, the film strip's 3:2...).
+RATIOS = {"classic": ("Classic (the frame's own)", None), "auto": ("Auto (follow the camera)", "auto"),
+          "wide": ("16:9 Wide", 16 / 9), "standard": ("4:3 Standard", 4 / 3), "square": ("Square", 1.0)}
+
+
+def auto_ratio(photo):
+    """The nearest of 16:9, 4:3 and square to the camera's own shape, so a wide
+    camera frame gets a wide frame (a shape match, not face detection)."""
+    r = photo.width / photo.height
+    return 16 / 9 if r >= 1.55 else 4 / 3 if r >= 1.15 else 1.0
+
+
+def metal(w, h):
+    """Dark brushed metal for the bars of a full-image (contain) frame."""
+    key = ("metal", w, h)
+    if key not in _CACHE:
+        from PIL import ImageChops, ImageOps
+        base = ImageOps.colorize(Image.linear_gradient("L").resize((w, h)), (46, 49, 58), (22, 24, 30))
+        streaks = Image.effect_noise((16, h), 40).resize((w, h), Image.Resampling.BILINEAR)
+        streaks = streaks.filter(ImageFilter.GaussianBlur(0.6)).point(lambda v: v // 12)
+        _CACHE[key] = ImageChops.add(base, Image.merge("RGB", (streaks,) * 3), 1.0, -9)
+    return _CACHE[key]
+
+
+def shape(photo, aspect, offset=(0.5, 0.5), contain=False):
+    """PHOTO as an ASPECT (width / height) picture. Crop (the default): the
+    largest part of it, placed by OFFSET (fit). Contain: all of it, set on
+    dark metal bars (top and bottom, or the sides) so nobody is cut out."""
+    if not contain:
+        return fit(photo, aspect, offset)
+    w, h = photo.size
+    cw, ch = (w, round(w / aspect)) if w / h > aspect else (round(h * aspect), h)
+    if (cw, ch) == (w, h):
+        return photo
+    out = metal(cw, ch).copy()
+    out.paste(photo.convert("RGB"), (round((cw - w) * min(1.0, max(0.0, offset[0]))),
+                                      round((ch - h) * min(1.0, max(0.0, offset[1])))))
+    return out
+
+
+def watermark(img):
+    """The MK footer for a saved print: a dark metal strip under the picture
+    with the booth's name and its maker."""
+    from PIL import ImageDraw, ImageFont
+    w, h = img.size
+    bar = max(34, round(w * 0.034))
+    out = Image.new("RGB", (w, h + bar))
+    out.paste(img, (0, 0))
+    out.paste(metal(w, bar), (0, h))
+    d = ImageDraw.Draw(out)
+    d.rectangle((0, h, w, h + max(1, bar // 28)), fill=(34, 211, 238))
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", round(bar * 0.38))
+    except OSError:
+        font = ImageFont.load_default()
+    pad = round(bar * 0.5)
+    d.text((pad, h + bar / 2), "MK PHOTO BOOTH", fill=(236, 244, 248), font=font, anchor="lm")
+    d.text((w - pad, h + bar / 2), "MK Workstation · made by Mehul", fill=(34, 211, 238), font=font, anchor="rm")
+    return out
+
+
+def plain(photo, ratio=None, offset=(0.5, 0.5), contain=False):
+    """No frame: PHOTO as it is, or in RATIO (see shape). Returns (image, photo box, None)."""
+    if ratio == "auto":
+        ratio = auto_ratio(photo)
+    img = shape(photo, ratio, offset, contain) if ratio else photo
+    return img, (0, 0, img.width, img.height), None
+
+
 def _recess(w, h):
     """An L mask darkest along the cutout's top and left edges: the photo sits
     a little below the card, so the card's edge casts a shadow on it."""
@@ -200,25 +366,27 @@ def _recess(w, h):
     return _CACHE[key]
 
 
-def polaroid_frame(photo, colour="white", offset=(0.5, 0.5)):
-    """The instant-photo card, 3:4: the photo cut square and set into the
-    card (a soft shadow inside the cutout, a light edge on the card), with a
-    thick bottom edge for a caption. Returns (card, (x, y, w, h) of the
-    photo, (x, y, w, h) of the caption area)."""
-    photo = square(photo, offset)
-    s = photo.width
+def polaroid_frame(photo, colour="white", offset=(0.5, 0.5), ratio=None, contain=False):
+    """The instant-photo card, 3:4 with the classic square photo: the photo
+    set into the card (a soft shadow inside the cutout, a light edge on the
+    card), with a thick bottom edge for a caption. With a RATIO the card
+    widens to hold it (borders still sized by the shorter side). Returns
+    (card, (x, y, w, h) of the photo, (x, y, w, h) of the caption area)."""
+    photo = shape(photo, ratio or 1.0, offset, contain)
+    pw, ph = photo.size
+    s = min(pw, ph)
     side = top = round(s * 0.06)
-    card_w = s + 2 * side
-    card_h = round(card_w * 4 / 3)
-    bottom = card_h - top - s
+    card_w = pw + 2 * side
+    bottom = round(card_w * 4 / 3) - top - ph if pw == ph else round(s * 0.4333)
+    card_h = top + ph + bottom
     card = _paper(card_w, card_h, colour=colour).copy()
-    shaded = Image.composite(Image.new("RGB", photo.size, (0, 0, 0)), photo, _recess(s, s))
+    shaded = Image.composite(Image.new("RGB", photo.size, (0, 0, 0)), photo, _recess(pw, ph))
     card.paste(shaded, (side, top))
     # the cut edge of the card catches the light along the bottom and right
     edge = (255, 255, 255) if colour != "noir" else (90, 88, 94)
     lip = max(1, round(s * 0.003))
-    card.paste(Image.new("RGB", (s + lip, lip), edge), (side, top + s))
-    card.paste(Image.new("RGB", (lip, s), edge), (side + s, top))
+    card.paste(Image.new("RGB", (pw + lip, lip), edge), (side, top + ph))
+    card.paste(Image.new("RGB", (lip, ph), edge), (side + pw, top))
     if colour == "aged":  # weathered: darker, tea-stained edges and a few spots
         mask = _vignette_mask(card_w, card_h, 0.3, 0.75)
         card = Image.composite(Image.new("RGB", card.size, (150, 118, 72)), card, mask)
@@ -227,56 +395,65 @@ def polaroid_frame(photo, colour="white", offset=(0.5, 0.5)):
         rand = random.Random(card_w)
         d = ImageDraw.Draw(card, "RGBA")
         for _ in range(14):
-            x, y, r = rand.uniform(0, card_w), rand.uniform(top + s, card_h), rand.uniform(2, card_w * 0.02)
+            x, y, r = rand.uniform(0, card_w), rand.uniform(top + ph, card_h), rand.uniform(2, card_w * 0.02)
             d.ellipse((x - r, y - r, x + r, y + r), fill=(120, 90, 50, rand.randint(20, 60)))
     elif colour == "rainbow":  # the 70s/80s instant-film stripe along the bottom
         band = max(2, round(bottom * 0.05))
         y0 = card_h - round(bottom * 0.34)
         for i, rgb in enumerate(RAINBOW):
             card.paste(Image.new("RGB", (card_w - 2 * side, band), rgb), (side, y0 + i * band))
-    return card, (side, top, s, s), (side, top + s, s, bottom - (round(bottom * 0.3) if colour == "rainbow" else 0))
+    return card, (side, top, pw, ph), (side, top + ph, pw, bottom - (round(bottom * 0.3) if colour == "rainbow" else 0))
 
 
 # Frames beyond the instant-photo card: (label, function)
-FRAME_STYLES_EXTRA = {"dual": "Dual border", "film": "35mm film strip", "postcard": "Postcard stamp"}
+FRAME_STYLES_EXTRA = {"instax": "Polaroid Wide / Instax Wide", "film": "35mm film strip",
+                      "matte": "Studio matte", "dual": "Dual border", "postcard": "Postcard stamp"}
 
 
-def frame(photo, style, offset=(0.5, 0.5)):
+def frame(photo, style, offset=(0.5, 0.5), ratio=None, contain=False):
     """PHOTO in frame STYLE (a FRAME_COLOURS card or a FRAME_STYLES_EXTRA
-    one), the photo placed by OFFSET. Returns (image, photo box, caption box
-    or None), as polaroid_frame."""
+    one), the photo placed by OFFSET, in RATIO (a width / height, "auto", or
+    None for the frame's own) and, with CONTAIN, whole on metal bars instead
+    of cropped. Returns (image, photo box, caption box or None)."""
+    if ratio == "auto":
+        ratio = auto_ratio(photo)
     if style == "dual":
-        return dual_frame(photo, offset)
+        return dual_frame(photo, offset, ratio, contain)
     if style == "film":
-        return film_frame(photo, offset)
+        return film_frame(photo, offset, ratio, contain)
     if style == "postcard":
-        return postcard_frame(photo, offset)
-    return polaroid_frame(photo, style, offset)
+        return postcard_frame(photo, offset, ratio, contain)
+    if style == "instax":
+        return instax_wide_frame(photo, offset, ratio, contain)
+    if style == "matte":
+        return matte_frame(photo, offset, ratio, contain)
+    return polaroid_frame(photo, style, offset, ratio, contain)
 
 
-def dual_frame(photo, offset=(0.5, 0.5)):
+def dual_frame(photo, offset=(0.5, 0.5), ratio=None, contain=False):
     """Minimal: a wide white mat, a hairline dark rule a little way out
     from the photo, equal borders all round (4:5)."""
     from PIL import ImageDraw
-    photo = fit(photo, 4 / 5, offset)
+    photo = shape(photo, ratio or 4 / 5, offset, contain)
     w, h = photo.size
-    pad = round(w * 0.09)
+    m = min(w, h)
+    pad = round(m * 0.09)
     card = Image.new("RGB", (w + 2 * pad, h + 2 * pad), (248, 247, 244))
     card.paste(photo, (pad, pad))
     d = ImageDraw.Draw(card)
-    gap, line = round(pad * 0.35), max(1, round(w * 0.003))
+    gap, line = round(pad * 0.35), max(1, round(m * 0.003))
     d.rectangle((pad - gap, pad - gap, pad + w + gap - 1, pad + h + gap - 1), outline=(40, 40, 46), width=line)
     return card, (pad, pad, w, h), None
 
 
-def film_frame(photo, offset=(0.5, 0.5)):
+def film_frame(photo, offset=(0.5, 0.5), ratio=None, contain=False):
     """A 35mm negative strip: black film, a row of rounded sprocket holes
     along the top and bottom, edge print, the photo 3:2 in the middle."""
     from PIL import ImageDraw, ImageFont
-    photo = fit(photo, 3 / 2, offset)
+    photo = shape(photo, ratio or 3 / 2, offset, contain)
     w, h = photo.size
-    band = round(h * 0.17)
-    side = round(w * 0.04)
+    band = round(min(w, h) * 0.17)
+    side = round(min(w, h) * 0.06)
     card = Image.new("RGB", (w + 2 * side, h + 2 * band), (18, 16, 15))
     card.paste(photo, (side, band))
     d = ImageDraw.Draw(card)
@@ -294,14 +471,49 @@ def film_frame(photo, offset=(0.5, 0.5)):
     return card, (side, band, w, h), None
 
 
-def postcard_frame(photo, offset=(0.5, 0.5)):
+def instax_wide_frame(photo, offset=(0.5, 0.5), ratio=None, contain=False):
+    """A wide instant print: the photo 16:9 (unless a RATIO is picked), set into
+    white card stock with narrow sides and top and a deep chin for a caption."""
+    photo = shape(photo, ratio or 16 / 9, offset, contain)
+    pw, ph = photo.size
+    side = top = round(ph * 0.09)
+    chin = round(ph * 0.34)
+    card = _paper(pw + 2 * side, top + ph + chin).copy()
+    card.paste(Image.composite(Image.new("RGB", photo.size, (0, 0, 0)), photo, _recess(pw, ph)), (side, top))
+    lip = max(1, round(ph * 0.003))
+    card.paste(Image.new("RGB", (pw + lip, lip), (255, 255, 255)), (side, top + ph))
+    return card, (side, top, pw, ph), (side, top + ph, pw, chin)
+
+
+def matte_frame(photo, offset=(0.5, 0.5), ratio=None, contain=False):
+    """A gallery mount: a wide off-white matte (a touch deeper below), a fine
+    bevel line around the opening; the photo in its own shape or RATIO."""
+    from PIL import ImageDraw
+    if ratio:
+        photo = shape(photo, ratio, offset, contain)
+    pw, ph = photo.size
+    m = min(pw, ph)
+    side = round(m * 0.13)
+    bottom = round(m * 0.17)
+    card = Image.new("RGB", (pw + 2 * side, side + ph + bottom), (246, 244, 239))
+    d = ImageDraw.Draw(card)
+    bevel = max(2, round(m * 0.008))
+    d.rectangle((side - bevel, side - bevel, side + pw + bevel - 1, side + ph + bevel - 1), fill=(255, 254, 250))
+    d.rectangle((side - bevel, side - bevel, side + pw + bevel - 1, side + ph + bevel - 1),
+                outline=(214, 210, 200), width=1)
+    card.paste(photo, (side, side))
+    return card, (side, side, pw, ph), (side, side + ph + bevel, pw, bottom - bevel)
+
+
+def postcard_frame(photo, offset=(0.5, 0.5), ratio=None, contain=False):
     """A postage stamp: a white border with a perforated (scalloped) edge,
     on a soft shadow, the photo 4:5."""
     from PIL import ImageDraw
-    photo = fit(photo, 4 / 5, offset)
+    photo = shape(photo, ratio or 4 / 5, offset, contain)
     w, h = photo.size
-    border = round(w * 0.07)
-    tooth = max(4, round(w * 0.022))     # the perforation's radius
+    m = min(w, h)
+    border = round(m * 0.07)
+    tooth = max(4, round(m * 0.022))     # the perforation's radius
     margin = tooth * 2
     cw, ch = w + 2 * border, h + 2 * border
     mask = Image.new("L", (cw + 2 * margin, ch + 2 * margin), 0)
@@ -365,28 +577,54 @@ def polaroid(img):
 
 # ---------------------------------------------------------------- light leaks
 
-LEAKS = {"warm": "Warm streak", "flare": "Corner flare", "burn": "Red burn", "dust": "Dust & scratches"}
+LEAKS = {"amber": "Warm amber streak", "redburn": "35mm red edge burn", "prism": "Prism flare",
+         "anamorphic": "Anamorphic streak", "dust": "Dust & scratches"}
+LEAK_RES = (192, 128)       # light is built small (it's all soft) and scaled up
 
 
-def _leak_mask(kind, w, h):
-    key = ("leak", kind, w, h)
+def _light(kind, w, h):
+    """The light of leak KIND as an RGB layer (black: no light), w x h; cached.
+    Several soft layers each, like light through a camera's seams."""
+    key = ("light", kind, w, h)
     if key in _CACHE:
         return _CACHE[key]
-    if kind == "warm":  # a soft band down the left third, leaning
-        band = Image.linear_gradient("L").rotate(90).resize((64, 64))
-        band = band.point(lambda v: round(255 * max(0, 1 - abs(v - 200) / 70) ** 1.5))
-        mask = band.rotate(-14, resample=Image.Resampling.BICUBIC, expand=False).resize((w, h), Image.Resampling.BICUBIC)
-    elif kind == "flare":  # a glow from the top-right corner
-        glow = ImageOps.invert(Image.radial_gradient("L")).resize((128, 128))
-        mask = Image.new("L", (128, 128))
-        mask.paste(glow.point(lambda v: min(255, round(v * 1.25))), (40, -40))
-        mask = mask.resize((w, h), Image.Resampling.BICUBIC)
-    else:  # burn: the bottom edge and a corner, burned red
-        ramp = Image.linear_gradient("L").resize((64, 64))
-        mask = ramp.point(lambda v: round(255 * max(0, (v - 150) / 105) ** 1.6)).resize((w, h), Image.Resampling.BICUBIC)
-    mask = mask.filter(ImageFilter.GaussianBlur(max(1, w / 60)))
-    _CACHE[key] = mask
-    return mask
+    lw, lh = LEAK_RES
+    px = []
+    for y in range(lh):
+        v = y / (lh - 1)
+        for x in range(lw):
+            u = x / (lw - 1)
+            if kind == "amber":       # two leaning bands from the left edge: amber, then a paler gold
+                a = math.exp(-((u + 0.35 * v - 0.28) / 0.11) ** 2)
+                b = 0.55 * math.exp(-((u + 0.35 * v - 0.5) / 0.07) ** 2)
+                edge = max(0.0, 1 - u / 0.22) ** 2
+                px.append((min(255, round(255 * (a + b * 0.9 + edge * 0.7))), round(150 * a + 210 * b + 90 * edge),
+                           round(40 * a + 120 * b + 20 * edge)))
+            elif kind == "redburn":   # the film's edge burned: red at the very edge, orange inside it
+                d = min(u, 1 - u)
+                burn = max(0.0, 1 - d / 0.16) ** 2.2 * (0.75 + 0.25 * math.sin(v * 9 + u * 3))
+                halo = max(0.0, 1 - d / 0.3) ** 3
+                px.append((min(255, round(240 * burn + 200 * halo)), round(30 * burn + 90 * halo), round(10 * burn)))
+            elif kind == "prism":     # a rainbow arc off the top-right corner, and its glow
+                r = math.hypot((u - 0.92) * 1.5, v + 0.1)
+                ring = math.exp(-((r - 0.62) / 0.09) ** 2)
+                hue = (r - 0.5) * 2.4
+                rr, gg, bb = (0.5 + 0.5 * math.cos(2 * math.pi * (hue + k)) for k in (0, -1 / 3, 1 / 3))
+                glow = 0.5 * math.exp(-(r / 0.35) ** 2)
+                px.append((round(255 * min(1, ring * rr + glow)), round(255 * min(1, ring * gg + glow * 0.85)),
+                           round(255 * min(1, ring * bb + glow * 0.6))))
+            else:                     # anamorphic: a long, thin, blue streak with a hot core
+                band = math.exp(-((v - 0.42) / 0.025) ** 2)
+                along = 0.35 + 0.65 * math.exp(-((u - 0.55) / 0.3) ** 2)
+                core = math.exp(-((u - 0.55) / 0.04) ** 2 - ((v - 0.42) / 0.05) ** 2)
+                i_ = band * along
+                px.append((min(255, round(90 * i_ + 255 * core)), min(255, round(180 * i_ + 245 * core)),
+                           min(255, round(255 * i_ + 235 * core))))
+    small = Image.new("RGB", LEAK_RES)
+    small.putdata(px)
+    layer = small.resize((w, h), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(max(1, w / 300)))
+    _CACHE[key] = layer
+    return layer
 
 
 def _dust(w, h, seed=11):
@@ -410,18 +648,20 @@ def _dust(w, h, seed=11):
 
 
 def light_leak(img, kind):
-    """IMG with a light leak (warm, flare, burn) or dust and scratches."""
+    """IMG with a light leak (LEAKS): the light screened over the photo (the
+    edge burn added, so it scorches), then fine analog grain over it all;
+    or dust and scratches."""
     photo = rgb(img)
     w, h = photo.size
     if kind == "dust":
         light, dark = _dust(w, h)
         photo = Image.composite(Image.new("RGB", (w, h), (250, 246, 236)), photo, light)
         return Image.composite(Image.new("RGB", (w, h), (20, 16, 14)), photo, dark)
-    colour = {"warm": (255, 150, 60), "flare": (255, 214, 140), "burn": (235, 40, 25)}.get(kind)
-    if not colour:
+    if kind not in LEAKS:
         return photo
-    lit = ImageChops.screen(photo, Image.new("RGB", (w, h), colour))
-    return Image.composite(lit, photo, _leak_mask(kind, w, h).point(lambda v: round(v * 0.85)))
+    light = _light(kind, w, h)
+    lit = ImageChops.add(photo, light) if kind == "redburn" else ImageChops.screen(photo, light)
+    return ImageChops.overlay(lit, Image.merge("RGB", [_grain((w, h), seed=9)] * 3).point(lambda v: 128 + (v - 128) // 2))
 
 
 @look("flash", "High-Contrast Flash")

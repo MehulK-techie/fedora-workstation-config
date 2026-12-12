@@ -1,0 +1,19 @@
+{
+  "uuid": "mk-shell-engine@mehulk",
+  "name": "MK Shell Engine",
+  "description": "MK Workstation's own shell pieces in one place: the glass dock, native blur, snap layouts (Super+Z), the top bar, a live wallpaper and more. On the lock screen only the live wallpaper runs.",
+  "shell-version": [
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.mk-shell-engine",
+  "url": "https://github.com/MehulK-techie/fedora-workstation-config",
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "author": "MehulK",
+  "version-name": "v18.0 — MehulK Personal Edition"
+}

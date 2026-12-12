@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.mk-shell-engine" path="/org/gnome/shell/extensions/mk-shell-engine/">
+    <key name="finder-show-button" type="b">
+      <default>true</default>
+      <summary>Finder button</summary>
+      <description>A logo at the top bar's far left with the system menu (About This System, Settings, App Store, Extensions, Sleep, Restart, Shut Down). Stands aside while WACK Shell shows its own logo.</description>
+    </key>
+    <key name="finder-logo-mode" type="s">
+      <choices>
+        <choice value="fedora"/>
+        <choice value="mk"/>
+        <choice value="apple"/>
+        <choice value="distro"/>
+        <choice value="custom"/>
+        <choice value="none"/>
+      </choices>
+      <default>'fedora'</default>
+      <summary>Finder logo</summary>
+      <description>fedora: Fedora's emblem, in monochrome. mk: the MK emblem. apple: an apple. distro: your distribution's own logo (os-release). custom: the image in finder-custom-logo-path. none: the label only.</description>
+    </key>
+    <key name="finder-custom-logo-path" type="s">
+      <default>''</default>
+      <summary>Finder custom logo</summary>
+      <description>An SVG or PNG (for example ~/.config/mk/logo.svg), used when finder-logo-mode is custom.</description>
+    </key>
+    <key name="finder-icon-size" type="i">
+      <range min="14" max="30"/>
+      <default>22</default>
+      <summary>Finder logo size (px)</summary>
+      <description>The logo's size in the top bar, 14 to 30 px (follows the slider live).</description>
+    </key>
+    <key name="finder-logo-circular" type="b">
+      <default>true</default>
+      <summary>Round custom logo</summary>
+      <description>A custom picture as the logo is cropped to a circle (like an avatar), filling it.</description>
+    </key>
+    <key name="finder-show-label" type="b">
+      <default>true</default>
+      <summary>Finder label</summary>
+      <description>Text beside the logo (finder-label-text).</description>
+    </key>
+    <key name="finder-label-text" type="s">
+      <default>'Finder'</default>
+      <summary>Finder label text</summary>
+      <description>Finder, MK, Workspace, your name... Empty: the logo only.</description>
+    </key>
+    <key name="calendar-quick-add" type="as">
+      <default><![CDATA[['<Super><Alt>a']]]></default>
+      <summary>Calendar quick add</summary>
+      <description>Opens the calendar with the reminder box ready to type in (again: closes it).</description>
+    </key>
+    <key name="deep-focus" type="as">
+      <default><![CDATA[['<Super><Alt>f']]]></default>
+      <summary>Deep Focus</summary>
+      <description>Do Not Disturb, the live wallpaper dimmed and paused, the dock tucked away and a 50-minute MK Companion focus session; again: everything back as it was.</description>
+    </key>
+    <key name="snap-layouts" type="as">
+      <default><![CDATA[['<Super>z']]]></default>
+      <summary>Snap layouts</summary>
+      <description>Five layouts; 1-5 tiles the focused window and the others on this desktop.</description>
+    </key>
+    <key name="coder-desktop" type="as">
+      <default><![CDATA[['<Shift><Super>z']]]></default>
+      <summary>Coder desktop</summary>
+      <description>An editor, a terminal and a browser on localhost onto a fresh desktop, side by side.</description>
+    </key>
+    <key name="panel-blur-enabled" type="b">
+      <default>true</default>
+      <summary>Frosted glass</summary>
+      <description>The blur behind the top bar's capsules, the dock and MK's popovers.</description>
+    </key>
+    <key name="panel-blur-sigma" type="i">
+      <range min="0" max="64"/>
+      <default>38</default>
+      <summary>Frost strength</summary>
+      <description>0: clear glass; 64: heavy frost. 38 is MK's own.</description>
+    </key>
+    <key name="panel-tint-color" type="s">
+      <default>'auto'</default>
+      <summary>Glass tint</summary>
+      <description>auto (the wallpaper's accent) or #rrggbb: the colour the shell's glass takes on.</description>
+    </key>
+    <key name="panel-tint-opacity" type="i">
+      <range min="0" max="45"/>
+      <default>0</default>
+      <summary>Glass tint strength</summary>
+      <description>0-45 %: how much of the tint colour the top bar's capsules, the dock and MK's popovers take on (never application windows).</description>
+    </key>
+    <key name="command-palette" type="as">
+      <default><![CDATA[['<Super>space']]]></default>
+      <summary>Command palette</summary>
+      <description>Windows on every workspace, the shell's actions, math and S.P.I.D.E.Y, in one search bar.</description>
+    </key>
+    <key name="focus-ring" type="b">
+      <default>true</default>
+      <summary>Focus outline</summary>
+      <description>A 2 px accent-coloured outline around the window you're working in (not when it's maximized or full screen).</description>
+    </key>
+    <key name="wallpaper-shuffle" type="as">
+      <default><![CDATA[['<Super>w']]]></default>
+      <summary>Next wallpaper</summary>
+      <description>Shows the next picture from Pictures/Wallpapers (and MK's own) with the contour-trace transition.</description>
+    </key>
+    <key name="wallpaper-shuffle-minutes" type="i">
+      <range min="0" max="1440"/>
+      <default>0</default>
+      <summary>Shuffle the wallpaper every N minutes</summary>
+      <description>0: only when asked (Super+W).</description>
+    </key>
+    <key name="dock" type="b">
+      <default>true</default>
+      <summary>MK dock</summary>
+      <description>The glass dock. It only shows while Dash to Dock is off.</description>
+    </key>
+    <key name="dock-style" type="s">
+      <choices>
+        <choice value="obsidian-glass"/>
+        <choice value="cupertino-frost"/>
+        <choice value="spider-glow"/>
+        <choice value="minimal-flat"/>
+        <choice value="crystal-clear"/>
+        <choice value="tahoe-pill"/>
+        <choice value="cyber-neon"/>
+        <choice value="floating-icons"/>
+      </choices>
+      <default>'obsidian-glass'</default>
+      <summary>Dock style</summary>
+      <description>obsidian-glass: Obsidian Frosted Glass. crystal-clear: Crystal Clear Translucent. tahoe-pill: macOS Tahoe Pill (fully round ends). cyber-neon: Cyberpunk Neon Edge. floating-icons: Minimal Floating Icons (no backplate). Also cupertino-frost, spider-glow, minimal-flat.</description>
+    </key>
+    <key name="dock-opacity" type="d">
+      <range min="0.10" max="0.95"/>
+      <default>0.46</default>
+      <summary>Dock glass opacity</summary>
+      <description>How solid the glass styles' tint is (obsidian-glass, crystal-clear, tahoe-pill, cyber-neon): 0.10 nearly clear, 0.95 nearly solid.</description>
+    </key>
+    <key name="dock-glow-color" type="s">
+      <default>'#ef4444'</default>
+      <summary>Dock glow colour</summary>
+      <description>A hex colour (#rrggbb) for the running dots and the focused app's under-glow, and the edge glow of the glow looks (spider-glow: Spider-Verse Crimson Glow, cyber-neon).</description>
+    </key>
+    <key name="dock-corner-radius" type="i">
+      <range min="12" max="32"/>
+      <default>22</default>
+      <summary>Dock corner radius (px)</summary>
+      <description>The shelf's corners (the Tahoe pill is always fully round).</description>
+    </key>
+    <key name="dock-focused-raise" type="b">
+      <default>true</default>
+      <summary>Raise the focused app</summary>
+      <description>The app you're working in sits a little higher and larger (1.15x, 9 px up) on a tile in the glow colour; the others stay at rest.</description>
+    </key>
+    <key name="panel-backdrop-mode" type="s">
+      <choices><choice value="adaptive-solid"/><choice value="always-blurred"/></choices>
+      <default>'adaptive-solid'</default>
+      <summary>Top bar backdrop</summary>
+      <description>The full-width strip behind the top bar's capsules: adaptive-solid (frosted on a clean desktop, solid black while an app window is open), always-blurred (frosted everywhere).</description>
+    </key>
+    <key name="dock-animation-style" type="s">
+      <choices><choice value="fade-scale"/><choice value="elastic-slide"/><choice value="magnetic-wave"/><choice value="instant-glass"/></choices>
+      <default>'fade-scale'</default>
+      <summary>Dock animation</summary>
+      <description>How the dock goes away when a window overlaps it and comes back: fade-scale (Soft Fade), elastic-slide (Elastic Slide), magnetic-wave (Magnetic Wave: the icons near the pointer swell too), instant-glass (Instant Glass).</description>
+    </key>
+    <key name="dock-icon-glass" type="b">
+      <default>false</default>
+      <summary>Frosted glass behind each icon</summary>
+      <description>Each dock icon on a small pane of frosted glass (8 % white, a 16 % edge, 14 px corners, a soft shadow); the running dots glow in the glow colour.</description>
+    </key>
+    <key name="dock-indicator-style" type="s">
+      <choices><choice value="glowing-dot"/><choice value="wide-pill"/><choice value="underline"/></choices>
+      <default>'glowing-dot'</default>
+      <summary>Running indicator</summary>
+      <description>glowing-dot, wide-pill (a short dash), underline (a thin line).</description>
+    </key>
+    <key name="dock-icon-size" type="i">
+      <range min="36" max="68"/>
+      <default>40</default>
+      <summary>Dock icon size (px)</summary>
+      <description>The icons' size at rest; they grow under the pointer (dock-hover-scale).</description>
+    </key>
+    <key name="dock-hover-scale" type="d">
+      <range min="1.00" max="1.50"/>
+      <default>1.32</default>
+      <summary>Dock magnification</summary>
+      <description>How much the icon right under the pointer grows (and it lifts 12 px); only that one icon, so the dock never shifts. 1.00: off.</description>
+    </key>
+    <key name="blur" type="b">
+      <default>true</default>
+      <summary>Native blur</summary>
+      <description>Blur behind the top bar islands, the dock and the switcher. Paused while a window is full screen; off while Blur my Shell is on.</description>
+    </key>
+    <key name="fresh-snip" type="b">
+      <default>true</default>
+      <summary>Fresh area screenshots</summary>
+      <description>The screenshot tool opens with no box (not last time's): drag any area.</description>
+    </key>
+    <key name="snip-auto-capture" type="b">
+      <default>true</default>
+      <summary>Capture on release</summary>
+      <description>Letting go of a new area takes the screenshot at once (saved and copied).</description>
+    </key>
+    <key name="top-bar-style" type="s">
+      <choices><choice value="islands"/><choice value="edge"/></choices>
+      <default>'islands'</default>
+      <summary>Top bar style</summary>
+      <description>islands: three floating glass capsules. edge: one seamless glass bar.</description>
+    </key>
+    <key name="show-active-app" type="b">
+      <default>true</default>
+      <summary>Active app in the top bar</summary>
+      <description>The focused app's icon (in its own colours) and name, with a menu for its window.</description>
+    </key>
+    <key name="tray-collapsed" type="b">
+      <default>true</default>
+      <summary>Fold the tray icons</summary>
+      <description>Apps' tray icons sit behind the chevron at the start of the right island; a click shows them.</description>
+    </key>
+    <key name="media-previous" type="as">
+      <default><![CDATA[['XF86AudioPrev']]]></default>
+      <summary>Previous track</summary>
+      <description>One press, one skip: key repeat is ignored and presses within 350 ms count once.</description>
+    </key>
+    <key name="media-next" type="as">
+      <default><![CDATA[['XF86AudioNext']]]></default>
+      <summary>Next track</summary>
+      <description>One press, one skip: key repeat is ignored and presses within 350 ms count once.</description>
+    </key>
+    <key name="qs-hidden" type="as">
+      <default><![CDATA[['dark-style', 'welcome-light']]]></default>
+      <summary>Left out of Quick Settings</summary>
+      <description>Any of dark-style, airplane-mode, welcome-light. [] shows everything.</description>
+    </key>
+  </schema>
+</schemalist>

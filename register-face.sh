@@ -29,11 +29,62 @@ while (( $# )); do
         --user) TARGET_USER="${2:?--user needs a name}"; shift ;;
         --models) MODEL_COUNT="${2:?--models needs a number}"; shift ;;
         --tune-only) TUNE_ONLY=1 ;;
+        --selinux) SELINUX_ONLY=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "[-] Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
     shift
 done
+
+# Howdy checks the face inside GDM's own worker (SELinux domain xdm_t), so on the lock screen that
+# worker opens the camera itself. One policy module lets xdm_t use video devices (nothing else);
+# SELinux stays Enforcing. (Fedora 45 no longer has the authlogin_camera boolean.) Only while
+# Howdy's PAM module is installed: MK's own face engine needs no camera access from GDM at all.
+howdy_selinux() {
+    [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]] || return 0
+    command -v getenforce &> /dev/null && [[ "$(getenforce)" != Disabled ]] || return 0
+    command -v checkmodule &> /dev/null || dnf install -y checkpolicy > /dev/null || return 1
+    local dir
+    dir=$(mktemp -d)
+    cat > "$dir/mkhowdy.te" << 'TE'
+module mkhowdy 1.0;
+require {
+    type xdm_t;
+    type v4l_device_t;
+    type device_t;
+    class chr_file { open read write ioctl getattr map };
+    class dir { search getattr read open };
+}
+# the lock screen's Howdy (pam_howdy in GDM's worker) opens /dev/video*
+allow xdm_t v4l_device_t:chr_file { open read write ioctl getattr map };
+allow xdm_t device_t:dir { search getattr read open };
+TE
+    if checkmodule -M -m -o "$dir/mkhowdy.mod" "$dir/mkhowdy.te" > /dev/null &&
+        semodule_package -o "$dir/mkhowdy.pp" -m "$dir/mkhowdy.mod" && semodule -i "$dir/mkhowdy.pp"; then
+        echo "    [+] SELinux: the lock screen's Howdy may use the camera (module mkhowdy; Enforcing stays on)"
+    else
+        echo "    [!] SELinux module mkhowdy not installed" >&2
+    fi
+    rm -rf "$dir"
+}
+if (( ${SELINUX_ONLY:-0} )); then
+    [[ $EUID -eq 0 ]] || { echo "[-] Run it with sudo." >&2; exit 1; }
+    howdy_selinux
+    exit $?
+fi
+
+# Never enrolled as root: the face belongs to the account that will use it.
+if [[ "$TARGET_USER" == root ]]; then
+    echo "[-] Run it with sudo from your own account (or --user NAME): faces aren't enrolled for root." >&2
+    exit 2
+fi
+# Fedora 45 has no Howdy: MK's own face engine (OpenCV) does face unlock instead, for sudo, the
+# lock screen and login, through scripts/setup-face-auth.sh (enrolls TARGET_USER).
+if ! command -v howdy &> /dev/null; then
+    echo "==> Howdy isn't available here: setting up MK's own face engine for $TARGET_USER"
+    [[ $EUID -eq 0 ]] || { echo "[-] Run it with sudo." >&2; exit 1; }
+    SUDO_USER="$TARGET_USER" exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/scripts/setup-face-auth.sh"
+fi
 
 if [[ ! "$MODEL_COUNT" =~ ^[1-5]$ ]]; then
     echo "[-] Error: --models must be a number from 1 to 5." >&2
@@ -69,7 +120,9 @@ if [[ -z "$HOWDY_CONF" ]]; then
 fi
 
 PAM_FILES=(/etc/pam.d/gdm-password /etc/pam.d/sudo /etc/pam.d/polkit-1)
-HOWDY_LINE="auth        sufficient    pam_howdy.so"
+# "-auth": if Howdy is ever removed, PAM skips the missing module instead of
+# logging "faulty module" on every login (the password keeps working either way).
+HOWDY_LINE="-auth       sufficient    pam_howdy.so"
 
 # Set one key in Howdy's config (keys are unique across its sections).
 set_howdy() {
@@ -237,7 +290,7 @@ fi
 # also removes it if an earlier run (or an IR camera) had enabled it.
 SUDO_FACE=1
 sudo_has_howdy() {
-    grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' /etc/pam.d/sudo 2>/dev/null
+    grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' /etc/pam.d/sudo 2>/dev/null
 }
 if [[ "$CAM_TYPE" == "rgb" ]] && { (( !TUNE_ONLY )) || sudo_has_howdy; }; then
     answer=""
@@ -245,9 +298,9 @@ if [[ "$CAM_TYPE" == "rgb" ]] && { (( !TUNE_ONLY )) || sudo_has_howdy; }; then
     if [[ ! "$answer" =~ ^[yY] ]]; then
         SUDO_FACE=0
         for pam in /etc/pam.d/sudo /etc/pam.d/polkit-1; do
-            if grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
+            if grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" 2>/dev/null; then
                 [[ -f "$pam.bak" ]] || cp -a "$pam" "$pam.bak"
-                sed -i -E '/^[[:space:]]*auth[[:space:]].*pam_howdy\.so/d' "$pam"
+                sed -i -E '/^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so/d' "$pam"
                 echo "    [+] Removed face unlock from ${pam##*/}; it now asks for your password."
             fi
         done
@@ -271,10 +324,10 @@ if (( EXISTING > 0 )); then
 fi
 
 SCENES=(
-    "Normal light|Sit the way you usually do, in your normal room light."
-    "Dim light|Dim the room: switch off the main light or close the curtains."
+    "Eye level|Sit square to the screen, the camera level with your eyes, in your usual room light."
+    "Screen glow|Turn the room light down so the screen lights your face, the way it does at night."
+    "Slight angle|While it records, turn your head a little to the left, then a little to the right."
     "Bright or side light|Sit near a window or lamp, or put on glasses if you wear them."
-    "Different angle|Lean back a little or tilt your head slightly."
     "Extra condition|Any other look you often have (hat, headphones, makeup)."
 )
 recorded=0
@@ -329,10 +382,22 @@ echo "[+] Recorded ${recorded} new face model(s) for ${TARGET_USER}."
 # ------------------------------------------------------------------------------
 echo "==> Step 4/4: Enabling face unlock..."
 (( SUDO_FACE )) || PAM_FILES=(/etc/pam.d/gdm-password)
+# console login (a text terminal) too, from its packaged stack if there's no /etc copy yet
+PAM_FILES+=(/etc/pam.d/login)
+if [[ ! -f /etc/pam.d/login && -f /usr/lib/pam.d/login ]]; then
+    cp -a /usr/lib/pam.d/login /etc/pam.d/login
+fi
 # polkit's PAM stack (GNOME's "confirm it's you" prompt: Vault, MK Lock, admin
 # tasks) ships in /usr/lib/pam.d; a copy in /etc/pam.d takes its place.
 if (( SUDO_FACE )) && [[ ! -f /etc/pam.d/polkit-1 && -f /usr/lib/pam.d/polkit-1 ]]; then
     cp -a /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1
+fi
+# Fedora 45 moved GDM's login stack to /usr/lib/pam.d too (an upgrade sets an
+# edited /etc copy aside as gdm-password.rpmsave): without a copy in
+# /etc/pam.d, face unlock would silently never reach the login screen.
+if [[ ! -f /etc/pam.d/gdm-password && -f /usr/lib/pam.d/gdm-password ]]; then
+    cp -a /usr/lib/pam.d/gdm-password /etc/pam.d/gdm-password
+    echo "    [+] Copied GDM's login stack to /etc/pam.d/gdm-password (Fedora 45 keeps it in /usr/lib/pam.d)."
 fi
 if [[ ! -e /usr/lib64/security/pam_howdy.so ]] && [[ ! -e /usr/lib/security/pam_howdy.so ]]; then
     echo "⚠ pam_howdy.so not found — skipping PAM changes to prevent lockout."
@@ -344,7 +409,7 @@ else
         fi
 
         has_howdy=0 has_stale=0
-        grep -qE '^[[:space:]]*auth[[:space:]].*pam_howdy\.so' "$pam" && has_howdy=1
+        grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam" && has_howdy=1
         grep -qE '^[[:space:]]*auth[[:space:]].*pam_python\.so.*howdy' "$pam" && has_stale=1
 
         if (( has_howdy && !has_stale )); then
@@ -359,7 +424,7 @@ else
 
         if (( !has_howdy )); then
             # Insert before the first auth line so face auth is tried first.
-            sed -i "0,/^[[:space:]]*auth/s//${HOWDY_LINE}\n&/" "$pam"
+            sed -i -E "0,/^[[:space:]]*-?auth[[:space:]]/s//${HOWDY_LINE}\n&/" "$pam"
             echo "    [+] ${pam} updated with pam_howdy.so (backup: ${pam}.bak)."
         else
             echo "    [+] ${pam} cleaned of stale Howdy 2.x line (backup: ${pam}.bak)."
@@ -367,9 +432,7 @@ else
     done
 fi
 
-if command -v getenforce &>/dev/null && [[ "$(getenforce)" == "Enforcing" ]]; then
-    setsebool -P authlogin_camera 1 2>/dev/null || true
-fi
+howdy_selinux
 
 echo ""
 echo "================================================="

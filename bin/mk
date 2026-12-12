@@ -44,6 +44,73 @@ updates_available() {
     [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" != "$(git -C "$REPO_DIR" rev-parse '@{u}')" ]]
 }
 
+# A short sound (the desktop's sound theme), in the background; silent if there's no player.
+chime() {
+    if command -v canberra-gtk-play &> /dev/null; then
+        canberra-gtk-play -i "$1" &> /dev/null &
+    fi
+}
+
+# How many touches the fingerprint reader wants for one finger (fprintd says, over D-Bus; 10 if it won't).
+enroll_stages() {
+    local dev stages
+    dev=$(gdbus call --system --dest net.reactivated.Fprint --object-path /net/reactivated/Fprint/Manager \
+        --method net.reactivated.Fprint.Manager.GetDefaultDevice 2> /dev/null | grep -o "/net/[^']*") || true
+    if [[ -n "$dev" ]]; then
+        stages=$(gdbus introspect --system --dest net.reactivated.Fprint --object-path "$dev" \
+            --only-properties 2> /dev/null | grep -oP 'num-enroll-stages = \K[0-9]+') || true
+    fi
+    echo "${stages:-10}"
+}
+
+# [████░░░░░░]: n of w filled
+progress_bar() {
+    local bar="" i
+    for (( i = 0; i < $2; i++ )); do
+        if (( i < $1 )); then bar+="█"; else bar+="░"; fi
+    done
+    printf '[%s]' "$bar"
+}
+
+# Enroll one finger with a progress bar, [████░░░░░░] 40% (touch 4/10), a chime for each good touch,
+# and what to do when one doesn't take. $1: the finger; any further words run first (sudo).
+# Prints the result (enroll-completed, enroll-failed, ...) last; returns 3 if polkit refused.
+enroll_finger() {
+    local finger=$1 total good=0 line result=""
+    shift
+    total=$(enroll_stages)
+    echo "[1/${total}] Touch the sensor with your ${finger//-/ }..."
+    while IFS= read -r line; do
+        case "$line" in
+            *"not authorized"*|*"not authorised"*|*PermissionDenied*) return 3 ;;
+            *enroll-stage-passed*)
+                good=$((good + 1))
+                if (( good > total )); then total=$good; fi
+                printf '\r\e[K%s %d%% (touch %d/%d) ' "$(progress_bar $((good * 20 / total)) 20)" \
+                    $((good * 100 / total)) "$good" "$total"
+                chime message
+                ;;
+            *enroll-retry-scan*) echo; echo "  ↻ That touch didn't count: lift your finger and press again." ;;
+            *enroll-swipe-too-short*|*enroll-finger-not-centered*)
+                echo; echo "  ↻ Off-centre: press the middle of your fingertip flat on the sensor." ;;
+            *enroll-remove-and-retry*) echo; echo "  ↻ Lift your finger off completely, then press again." ;;
+        esac
+        if [[ "$line" == *"Enroll result: "* ]]; then
+            result=${line##*Enroll result: }
+        fi
+    done < <("$@" fprintd-enroll -f "$finger" "$USER" 2>&1)
+    if [[ "$result" == enroll-completed ]]; then   # (some readers finish before the count says so)
+        printf '\r\e[K%s 100%% (done)' "$(progress_bar 20 20)"
+    fi
+    echo
+    case "$result" in
+        enroll-completed) chime complete ;;
+        "") ;;
+        *) chime dialog-error ;;
+    esac
+    echo "${result:-no-result}"
+}
+
 case "${1:-help}" in
     update)
         # One command keeps everything current: the repo, any app added to
@@ -165,8 +232,22 @@ case "${1:-help}" in
         ;;
 
     face)
+        # Howdy where it still exists (Fedora 44 and older); MK's own OpenCV engine
+        # (mk-face-auth) on Fedora 45, set up once with scripts/setup-face-auth.sh.
         shift
-        sudo "$REPO_DIR/register-face.sh" "$@"
+        if command -v howdy &> /dev/null; then
+            sudo "$REPO_DIR/register-face.sh" "$@"
+        elif [[ ! -x /usr/local/libexec/mk-face || "${1:-}" == --setup ]]; then
+            echo "Face unlock: MK's own engine (Howdy isn't available on this Fedora). Setting it up..."
+            sudo "$REPO_DIR/scripts/setup-face-auth.sh"
+        else
+            case "${1:-}" in
+                --verify|--status|--forget) "$HOME/.local/bin/mk-face-auth" "$1" ;;
+                --list) "$HOME/.local/bin/mk-face-auth" --status ;;
+                --remove) sudo "$REPO_DIR/scripts/setup-face-auth.sh" --remove ;;
+                *) "$HOME/.local/bin/mk-face-auth" --enroll ;;       # (also --tune-only: record it again)
+            esac
+        fi
         ;;
 
     shortcuts|hud)
@@ -183,15 +264,26 @@ case "${1:-help}" in
         case "${1:-enroll}" in
             enroll)
                 finger="${2:-right-index-finger}"
-                echo "Enrolling $finger. Lift and touch the sensor each time it asks (about 8-12 times),"
-                echo "moving your finger slightly so the whole fingertip gets recorded."
+                if ! fprintd-list "$USER" 2> /dev/null | grep -q '^Device at'; then
+                    echo "[-] No fingerprint reader found. 'mk fingerprint check' shows what the system sees." >&2
+                    exit 1
+                fi
+                echo "Enrolling your ${finger//-/ }. Lift and press each time, moving your finger a little"
+                echo "so the whole fingertip gets recorded."
                 # GNOME asks for your password first (polkit). If that's refused
                 # or no prompt appears (SSH, some terminals), enroll through sudo.
-                out=$(fprintd-enroll -f "$finger" "$USER" 2>&1 | tee /dev/tty) || true
-                if grep -qiE "not authori[sz]ed|PermissionDenied" <<< "$out"; then
+                status=0
+                result=$(enroll_finger "$finger" | tee /dev/tty | tail -1) || status=$?
+                if (( status == 3 )); then
                     echo "[*] The password prompt was refused or didn't appear. Trying again with sudo..."
-                    sudo fprintd-enroll -f "$finger" "$USER"
+                    result=$(enroll_finger "$finger" sudo | tee /dev/tty | tail -1) || true
                 fi
+                case "$result" in
+                    enroll-completed) echo "✔ Recorded." ;;
+                    enroll-duplicate) echo "[*] That finger is already enrolled (for you or someone else)." ;;
+                    enroll-data-full) echo "[-] The reader's memory is full: delete a print first (mk fingerprint delete)." >&2 ;;
+                    *) echo "[*] The reader stopped (${result}). Try again; 'mk fingerprint check' shows why." ;;
+                esac
                 if ! fprintd-list "$USER" 2> /dev/null | grep -q '^ - '; then
                     echo "[-] No finger was saved. Run 'mk fingerprint' again; 'mk fingerprint check' shows why." >&2
                     exit 1
@@ -251,7 +343,14 @@ case "${1:-help}" in
         # mk biometrics list-faces | list-fingers: what's enrolled, one kind at a time
         case "${2:-}" in
             list-faces)
-                command -v howdy &> /dev/null || { echo "[-] Howdy (Face ID) isn't installed. Run: mk face" >&2; exit 1; }
+                if ! command -v howdy &> /dev/null; then
+                    if [[ -x /usr/local/libexec/mk-face ]]; then
+                        "$HOME/.local/bin/mk-face-auth" --status
+                        exit 0
+                    fi
+                    echo "[-] Face unlock isn't set up. Run: mk face" >&2
+                    exit 1
+                fi
                 echo "Face models for $USER (Howdy keeps them where only root can read: sudo asks once)"
                 list=$(sudo howdy -U "$USER" --plain list 2> /dev/null | grep -E '^[0-9]+,' || true)
                 if [[ -z "$list" ]]; then
@@ -470,24 +569,9 @@ case "${1:-help}" in
         ;;
 
     effects)
-        # full: every effect · lite: blur, wobbly windows and genie off (the glide stays) · auto: lite on weak hardware
-        shift
-        EFFECTS_FILE="$HOME/.config/mk-workstation/effects"
-        case "${1:-}" in
-            full|lite|auto)
-                mkdir -p "$(dirname "$EFFECTS_FILE")"
-                echo "$1" > "$EFFECTS_FILE"
-                echo "==> Effects: $1. Applying..."
-                "$REPO_DIR/sync.sh" | grep -E "Effects|✔|log out" || true
-                ;;
-            "")
-                echo "Effects: $(cat "$EFFECTS_FILE" 2>/dev/null || echo auto)   (mk effects full | lite | auto)"
-                ;;
-            *)
-                echo "Usage: mk effects full | lite | auto" >&2
-                exit 2
-                ;;
-        esac
+        # (retired: the wobbly-window and genie extensions it switched are no longer part of MK;
+        # MK Shell Engine's own effects are light enough for any machine)
+        echo "mk effects is retired: MK's window effects are MK Shell Engine's own, light on any machine."
         ;;
 
     rename)
@@ -546,10 +630,17 @@ case "${1:-help}" in
         esac
         ;;
 
+    wallpaper)
+        # mk wallpaper [next | set FILE | list]: the still wallpaper (Super+W: next, with its transition)
+        shift
+        exec "$HOME/.local/bin/mk-wallpaper" "${@:-next}"
+        ;;
+
     accent)
-        # mk accent [auto | #rrggbb | status | system on|off]: the desktop's
-        # accent colour. auto follows the wallpaper (mk-indicator picks its
-        # most vivid colour and updates when the wallpaper changes).
+        # mk accent [settings | auto | #rrggbb | status | system on|off]: the
+        # desktop's accent colour. settings (the default) follows the accent you
+        # pick in Settings > Appearance; auto follows the wallpaper (mk-indicator
+        # picks its most vivid colour and updates when the wallpaper changes).
         shift
         conf="$HOME/.config/mk-workstation/theme.conf"
         set_key() {
@@ -562,6 +653,10 @@ case "${1:-help}" in
             fi
         }
         case "${1:-status}" in
+            settings)
+                set_key ACCENT settings
+                echo "✔ Accent follows Settings > Appearance (change it there; MK follows at once)."
+                ;;
             auto)
                 set_key ACCENT auto
                 echo "✔ Accent follows your wallpaper."
@@ -578,12 +673,12 @@ case "${1:-help}" in
             status)
                 mode=$(sed -n 's/^ACCENT=//p' "$conf" 2> /dev/null | tail -1)
                 css="$HOME/.cache/mk-workstation/accent.css"
-                echo "Accent: ${mode:-auto}"
+                echo "Accent: ${mode:-settings}"
                 [[ -f "$css" ]] && echo "Colour now: rgb($(grep -om1 'rgba([0-9]*,[0-9]*,[0-9]*' "$css" | sed 's/rgba(//'))"
                 echo "GNOME accent: $(gsettings get org.gnome.desktop.interface accent-color | tr -d "'")"
                 ;;
             *)
-                echo "Usage: mk accent [auto | #rrggbb | system on|off | status]" >&2
+                echo "Usage: mk accent [settings | auto | #rrggbb | system on|off | status]" >&2
                 exit 2
                 ;;
         esac
@@ -623,8 +718,14 @@ case "${1:-help}" in
             gsettings set "$MEDIA_KEYS" custom-keybindings "@as []"
         fi
 
-        gnome-extensions disable mk-indicator@mehulk &>/dev/null || true
-        rm -rf "$HOME/.local/share/gnome-shell/extensions/mk-indicator@mehulk"
+        # the engine took Previous / Next from GNOME's media keys: give them back
+        for key in previous next previous-static next-static; do
+            gsettings reset "$MEDIA_KEYS" "$key" 2>/dev/null || true
+        done
+        for ext in mk-indicator@mehulk mk-shell-engine@mehulk; do
+            gnome-extensions disable "$ext" &>/dev/null || true
+            rm -rf "$HOME/.local/share/gnome-shell/extensions/$ext"
+        done
         rm -rf "$HOME/.local/share/mk-workstation/lib" "$HOME/.local/share/mk-workstation/config" "$HOME/.local/share/mk-workstation/assets"
         for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
             camera-controls fix-alt-tab close-workspace-apps; do
@@ -666,7 +767,7 @@ case "${1:-help}" in
         ;;
 
     tasks)
-        # mk tasks badge on|off: the top-bar to-do pill (tasks left, or All Done)
+        # mk tasks badge on|off: the top-bar to-do pill (tasks left; hidden when none)
         if [[ "${2:-}" == badge && "${3:-}" =~ ^(on|off)$ ]]; then
             conf="$HOME/.config/mk-workstation/welcome.conf"
             mkdir -p "$(dirname "$conf")"
@@ -918,9 +1019,9 @@ KEYRING
         echo "  fingerprint  Enroll a finger for login and sudo (list, delete, settings)"
         echo "  focus      Start the focus timer: mk focus 25 \"Writing\" (also 1:30, 90s)"
         echo "  power      Smart power profiles on laptops: status, on, off; or comfort, quiet, performance"
-        echo "  effects    Visual effects: full, lite (smooth on older machines) or auto"
         echo "  screensaver  Scenes when you step away: on, off, show, scene web|knight|matrix|aurora, delay N"
         echo "  notes      MK Notes: mk notes, mk notes today, mk notes serve (phone sync)"
+        echo "  wallpaper  Next wallpaper (Super+W animates it), set FILE, list"
         echo "  accent     Desktop colour: auto (from your wallpaper), #rrggbb, status"
         echo "  rename     Rename MK's windows and top-bar tag: mk rename \"My Desk\" MD"
         echo "  storage    Storage Sense: old caches, orphan thumbnails, journal, unused Flatpaks (--deep, --dry-run, --last)"

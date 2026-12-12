@@ -82,7 +82,7 @@ export class EmojiBoard {
         this._grid = new St.Widget({layout_manager: new Clutter.GridLayout({column_homogeneous: true}),
             style_class: 'mk-emoji-grid'});
         // A ScrollView needs a scrollable child: the grid sits in a box.
-        const holder = new St.BoxLayout({vertical: true});
+        const holder = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL});
         holder.add_child(this._grid);
         const scroll = new St.ScrollView({style_class: 'mk-emoji-scroll', child: holder,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
@@ -176,7 +176,7 @@ export class EmojiBoard {
         }
         // The app doesn't take input-method text: paste it instead.
         St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, ch);
-        const seat = Clutter.get_default_backend().get_default_seat();
+        const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();   // (GNOME 51)
         this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         const terminal = TERMINALS.test(target?.get_wm_class() ?? '');
         const t = GLib.get_monotonic_time();

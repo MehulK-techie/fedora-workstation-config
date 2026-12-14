@@ -154,9 +154,11 @@
         "dspPreset": {
           "enum": [
             "auto",
+            "easyeffects",
             "bang-olufsen",
             "off"
-          ]
+          ],
+          "description": "auto: chosen by sync for this laptop; easyeffects: MK Laptop Speakers; bang-olufsen: the PipeWire filter chain; off."
         },
         "autoPause": {
           "type": "boolean"

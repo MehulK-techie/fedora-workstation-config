@@ -130,6 +130,9 @@ APPS=(
     "control-center-modules|bin/mk-center|modules"
     "control-center-audio|bin/mk-center|audio"
     "control-center-health|bin/mk-center|health"
+    "control-center-wallpaper|bin/mk-center|studio"
+    "control-center-topbar|bin/mk-center|topbar"
+    "control-center-security|bin/mk-center|security"
     "notes|bin/mk-notes|"
     "notes-quick-capture|bin/mk-notes --quick|"
     "photo-booth|bin/camera-controls|"
@@ -150,11 +153,25 @@ if (( SHOTS )); then
         if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
             command -v xvfb-run > /dev/null || { fail "no display and no xvfb-run"; WRAP=(false); }
             WRAP=(xvfb-run -a -s "-screen 0 1600x1000x24")
+            export GDK_BACKEND=x11     # (mkcommon.verify grabs the window from the X server)
             command -v dbus-run-session > /dev/null && WRAP=(dbus-run-session -- "${WRAP[@]}")
         fi
         # a private home: screenshots never read or touch your notes, config or vault
         SANDBOX=$(mktemp -d)
         mkdir -p "$SANDBOX/config" "$SANDBOX/data" "$SANDBOX/cache" "$SANDBOX/home/Documents"
+        # the repo's extension schemas, compiled into the sandbox (pages that edit them show real
+        # controls), a fake Legion in conservation (tests/fixtures), and GSettings in memory only:
+        # nothing reaches your dconf database
+        for d in extensions/*/schemas; do
+            uuid=$(basename "$(dirname "$d")")
+            mkdir -p "$SANDBOX/data/gnome-shell/extensions/$uuid/schemas"
+            cp "$d"/*.xml "$SANDBOX/data/gnome-shell/extensions/$uuid/schemas/"
+            glib-compile-schemas "$SANDBOX/data/gnome-shell/extensions/$uuid/schemas" 2> /dev/null || true
+        done
+        python3 tests/fixtures/make_sysfs.py "$SANDBOX/sysfs"
+        # sample notes for MK Notes
+        mkdir -p "$SANDBOX/home/Documents/MK-Notes"
+        cp -r tests/fixtures/notes/. "$SANDBOX/home/Documents/MK-Notes/" 2> /dev/null || true
         for spec in "${APPS[@]}"; do
             IFS='|' read -r name cmd page <<< "$spec"
             if [[ -n "${MK_VERIFY_APPS:-}" ]] && [[ " $MK_VERIFY_APPS " != *" $name "* ]]; then
@@ -167,9 +184,11 @@ if (( SHOTS )); then
                 rm -f "$png"
                 log=$(HOME="$SANDBOX/home" XDG_CONFIG_HOME="$SANDBOX/config" XDG_DATA_HOME="$SANDBOX/data" \
                     XDG_CACHE_HOME="$SANDBOX/cache" GSK_RENDERER=${GSK_RENDERER:-cairo} \
+                    GSETTINGS_BACKEND=memory MK_SYSFS_ROOT="$SANDBOX/sysfs" NO_AT_BRIDGE=1 \
                     MK_VERIFY_SCREENSHOT="$png" MK_VERIFY_PAGE="$page" MK_VERIFY_SCHEME="$scheme" \
-                    MK_VERIFY_REPO="$REPO" \
+                    MK_VERIFY_REPO="$REPO" MK_VERIFY_DEBUG="${MK_VERIFY_DEBUG:-}" \
                     timeout 45 "${WRAP[@]}" "$PY" "${argv[@]}" 2>&1)
+                [[ -n "${MK_VERIFY_DEBUG:-}" ]] && grep "mk-verify" <<< "$log"
                 if [[ -s "$png" ]]; then
                     pass "$name ($scheme): $png"
                 else

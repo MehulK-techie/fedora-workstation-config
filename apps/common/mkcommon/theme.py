@@ -35,9 +35,23 @@ def apply_css(css, key=None):
 
 
 def apply():
+    _verify_scheme()
     path = shared("theme/mk-design-system.css")
     try:
         css = path.read_text(encoding="utf-8")
     except OSError:
         return False
     return apply_css(css, key="mk-design-system")
+
+
+def _verify_scheme():
+    """scripts/verify.sh shoots every app in both schemes (MK_VERIFY_SCHEME=dark|light)."""
+    import os
+    scheme = os.environ.get("MK_VERIFY_SCHEME")
+    if scheme not in ("dark", "light"):
+        return
+    import gi
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw
+    Adw.StyleManager.get_default().set_color_scheme(
+        Adw.ColorScheme.FORCE_DARK if scheme == "dark" else Adw.ColorScheme.FORCE_LIGHT)

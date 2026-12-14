@@ -1,8 +1,21 @@
 #!/usr/bin/env python3
-"""MK Command Centre (MK Control Center): the MK tools in one window.
+"""MK Control Center: the MK tools in one window (GTK 4 + libadwaita).
 
-  mk-center [home | studio | topbar | actions | lock | security | hardware]
+  mk-center [dashboard | actions | shell | modules | studio | topbar | quick | audio
+             | hardware | health | lock | security]      (old names: home, hub)
         (also: mk-control-center, mk center, the app grid; mk hub opens Actions)
+
+An Adw.NavigationSplitView: a sidebar of sections, the page on the right; below 720 px it
+folds into one column. The new pages live in lib/mkworkstation/center_pages.py:
+
+Dashboard: live CPU / dGPU / iGPU / memory tiles, the power mode with its LED colour
+(Quiet blue, Balanced white, Performance red, kept in step with Fn+Q) and the boot
+profile, the battery with "Plugged In · Conservation" and its switch.
+Shell & Presets: MacGlass / HyprMinimal / FedoraClean as live cards, plus fine-tuning.
+Modules: every shell-engine module and every MK app in the grid, each with a switch
+(written to ~/.config/mk-workstation/config.json, then applied).
+Audio & DSP: the speaker tuning preset and ambient auto-pause.
+System Health: read-only checks, mk doctor / mk sync in a terminal, reset to defaults.
 
 Studio: the Wallpaper & Sonoma Lockscreen Studio (a live 16:9 preview; desktop
 and lock screen media, sound and volume, the clock styler). Top Bar: the Top
@@ -12,7 +25,7 @@ extensions' own settings (lib/mkworkstation/studio.py).
 
 Actions: every mk command as a card, by category, with a search box; star
 the ones you use most and they stay on top (~/.config/mk-workstation/hub-pins).
-Home: quick actions (vault, speed test, the wallpaper studio, scratchpad,
+Quick Settings (was Home): quick actions (vault, speed test, the wallpaper studio, scratchpad,
 distraction-free mode, system health), App Nap and the desktop tools. MK Lock: lock apps with a switch, lock
 and open folders and the vault, lock notebooks of MK Notes. Security: run the
 security check and apply its fixes.
@@ -46,7 +59,14 @@ for _lib in (Path(__file__).resolve().parent.parent / "lib",
     if (_lib / "mkworkstation").is_dir():
         sys.path.insert(0, str(_lib))
         break
+# apps/common (mkcommon) next to the repo's bin/; installed, it's in the same lib folder
+_common = Path(__file__).resolve().parent.parent / "apps/common"
+if (_common / "mkcommon").is_dir():
+    sys.path.insert(0, str(_common))
 from mkworkstation import auth, radios, studio  # noqa: E402
+from mkworkstation import center_pages as pages  # noqa: E402
+from mkcommon import theme, verify  # noqa: E402
+from mkcommon import widgets as W  # noqa: E402
 
 FINGERS = [("Right index", "right-index-finger"), ("Right thumb", "right-thumb"),
            ("Right middle", "right-middle-finger"), ("Left index", "left-index-finger"),
@@ -98,6 +118,12 @@ def tool(name):
         if candidate.exists():
             return str(candidate)
     return name
+
+
+def settings_or_none(schema_id):
+    """Gio.Settings for SCHEMA_ID, or None where it isn't installed (Gio.Settings.new would abort)."""
+    source = Gio.SettingsSchemaSource.get_default()
+    return Gio.Settings.new(schema_id) if source and source.lookup(schema_id, True) else None
 
 
 def system_bus():
@@ -202,27 +228,134 @@ def load_css():
                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+class PageStack(Gtk.Stack):
+    """The content stack; switching a page also selects it in the sidebar and sets the title."""
+
+    def __init__(self, window):
+        # not homogeneous: one wide page must never widen (or clip) every other page
+        super().__init__(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150,
+                         hhomogeneous=False, vhomogeneous=False)
+        self._window = window
+
+    def set_visible_child_name(self, name):
+        name = ALIASES.get(name, name)
+        if self.get_child_by_name(name) is None:
+            name = "dashboard"
+        super().set_visible_child_name(name)
+        self._window.page_changed(name)
+
+
+# Sidebar: sections and pages (id, title, icon). Old page names still work (ALIASES).
+SIDEBAR = [("section", "Overview"),
+           ("dashboard", "Dashboard", "speedometer-symbolic"),
+           ("actions", "Actions", "view-grid-symbolic"),
+           ("section", "Look & Feel"),
+           ("shell", "Shell & Presets", "applications-graphics-symbolic"),
+           ("modules", "Modules", "application-x-addon-symbolic"),
+           ("studio", "Wallpaper & Lock Screen", "preferences-desktop-wallpaper-symbolic"),
+           ("topbar", "Top Bar & Dock", "view-app-grid-symbolic"),
+           ("section", "System"),
+           ("quick", "Quick Settings", "emblem-system-symbolic"),
+           ("audio", "Audio & DSP", "audio-speakers-symbolic"),
+           ("hardware", "Hardware", "computer-symbolic"),
+           ("health", "System Health", "emblem-ok-symbolic"),
+           ("section", "Privacy & Security"),
+           ("lock", "MK Lock", "changes-prevent-symbolic"),
+           ("security", "Security", "security-high-symbolic")]
+ALIASES = {"home": "dashboard", "hub": "actions"}
+TITLES = {row[0]: row[1] for row in SIDEBAR if row[0] != "section"}
+
+
 class Center(Adw.ApplicationWindow):
-    def __init__(self, app, page="home"):
-        super().__init__(application=app, title="MK Command Centre", default_width=980, default_height=760)
+    def __init__(self, app, page="dashboard"):
+        super().__init__(application=app, title="MK Control Center", default_width=1180, default_height=800)
+        theme.apply()
         load_css()
         self.toast = Adw.ToastOverlay()
-        view = Adw.ToolbarView()
-        head = Adw.HeaderBar()
-        self.stack = Adw.ViewStack()
-        self.stack.add_titled_with_icon(self._home(), "home", "Home", "go-home-symbolic")
-        self.stack.add_titled_with_icon(studio.wallpaper_studio(self), "studio", "Studio", "preferences-desktop-wallpaper-symbolic")
-        self.stack.add_titled_with_icon(studio.topbar_studio(self), "topbar", "Top Bar", "view-app-grid-symbolic")
-        self.stack.add_titled_with_icon(self._actions(), "actions", "Actions", "view-grid-symbolic")
-        self.stack.add_titled_with_icon(self._lock(), "lock", "MK Lock", "changes-prevent-symbolic")
-        self.stack.add_titled_with_icon(self._security(), "security", "Security", "security-high-symbolic")
-        self.stack.add_titled_with_icon(self._hardware(), "hardware", "Hardware", "computer-symbolic")
-        head.set_title_widget(Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE))
-        view.add_top_bar(head)
+        self.stack = PageStack(self)
+        self._built = {}
+        # sidebar
+        self.sidebar = W.Sidebar(SIDEBAR, lambda pid: self.stack.set_visible_child_name(pid))
+        side_view = Adw.ToolbarView()
+        side_head = Adw.HeaderBar()
+        side_head.set_title_widget(Adw.WindowTitle(title="MK Control Center"))
+        side_view.add_top_bar(side_head)
+        side_view.set_content(Gtk.ScrolledWindow(child=self.sidebar, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        sidebar_page = Adw.NavigationPage(title="MK Control Center", tag="sidebar", child=side_view)
+        # content
+        content_view = Adw.ToolbarView()
+        self.content_head = Adw.HeaderBar()
+        self.content_title = Adw.WindowTitle(title="Dashboard")
+        self.content_head.set_title_widget(self.content_title)
+        content_view.add_top_bar(self.content_head)
         self.toast.set_child(self.stack)
-        view.set_content(self.toast)
-        self.set_content(view)
+        content_view.set_content(self.toast)
+        self.content_page = Adw.NavigationPage(title="Dashboard", tag="content", child=content_view)
+        self.split = Adw.NavigationSplitView(sidebar=sidebar_page, content=self.content_page,
+                                             min_sidebar_width=220, max_sidebar_width=280)
+        self.set_content(self.split)
+        # narrow windows: the sidebar collapses into a back button (Adw 1.4 breakpoints)
+        if hasattr(Adw, "Breakpoint"):
+            bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 720sp"))
+            bp.add_setter(self.split, "collapsed", True)
+            bp.connect("apply", lambda *_: self._narrow(True))
+            bp.connect("unapply", lambda *_: self._narrow(False))
+            self.add_breakpoint(bp)
+        self.set_size_request(380, 480)
+        # every page, built up front (cheap: nothing heavy runs until a page is shown)
+        self.dashboard = pages.Dashboard(self)
+        builders = {"dashboard": lambda: self.dashboard.widget,
+                    "actions": self._actions,
+                    "shell": lambda: pages.ShellPage(self).widget,
+                    "modules": lambda: pages.ModulesPage(self).widget,
+                    "studio": lambda: studio.wallpaper_studio(self),
+                    "topbar": lambda: studio.topbar_studio(self),
+                    "quick": self._home,
+                    "audio": lambda: pages.AudioPage(self).widget,
+                    "hardware": self._hardware,
+                    "health": lambda: pages.HealthPage(self).widget,
+                    "lock": self._lock,
+                    "security": self._security}
+        for pid, build in builders.items():
+            try:
+                widget = build()
+            except Exception as error:          # one page failing never stops the window
+                widget = Adw.StatusPage(icon_name="dialog-warning-symbolic", title="This page didn't load",
+                                        description=str(error))
+                print(f"mk-center: {pid}: {error}", file=sys.stderr)
+            self.stack.add_named(widget, pid)
+        self.connect("notify::is-active", lambda *_: self._activity())
         self.stack.set_visible_child_name(page)
+        verify.attach(self, app, before=lambda: verify.page() and self.stack.set_visible_child_name(verify.page()))
+
+    def _narrow(self, narrow):
+        self.dashboard.set_narrow(narrow)
+
+    def _activity(self):
+        if self.stack.get_visible_child_name() == "dashboard":
+            self.dashboard.start()
+
+    def page_changed(self, name):
+        self.sidebar.select(name)
+        title = TITLES.get(name, "MK Control Center")
+        self.content_title.set_title(title)
+        self.content_page.set_title(title)
+        self.split.set_show_content(True)
+        if name == "dashboard":
+            self.dashboard.start()
+        else:
+            self.dashboard.stop()
+
+    def refresh_preset(self):
+        self.dashboard.refresh()
+        name = dict((p[0], p[1]) for p in pages.PRESET_CARDS).get(pages.config.get("preset"), "MacGlass")
+        W.set_pill(self.dashboard.preset_pill, name, "accent")
+
+    def tool(self, name):
+        return tool(name)
+
+    def in_terminal(self, command):
+        run_bg(terminal(command))
 
     def say(self, text):
         self.toast.add_toast(Adw.Toast(title=text, timeout=3))
@@ -408,20 +541,21 @@ class Center(Adw.ApplicationWindow):
         group.add(self.sink_row)
         self._load_sinks()
         # Night Light
-        color = Gio.Settings.new("org.gnome.settings-daemon.plugins.color")
-        night = Adw.SwitchRow(title="Night Light", subtitle="Warmer colours")
-        color.bind("night-light-enabled", night, "active", Gio.SettingsBindFlags.DEFAULT)
-        group.add(night)
-        warm = Adw.ActionRow(title="Night Light warmth")
-        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1700, 4700, 100)
-        scale.set_hexpand(True)
-        scale.set_inverted(True)  # right = warmer, as in Settings
-        scale.set_draw_value(False)
-        scale.set_value(color.get_uint("night-light-temperature"))
-        scale.connect("value-changed", lambda sc: color.set_uint("night-light-temperature", int(sc.get_value())))
-        warm.add_suffix(scale)
-        night.bind_property("active", warm, "sensitive", GObject.BindingFlags.SYNC_CREATE)
-        group.add(warm)
+        color = settings_or_none("org.gnome.settings-daemon.plugins.color")
+        if color is not None:
+            night = Adw.SwitchRow(title="Night Light", subtitle="Warmer colours")
+            color.bind("night-light-enabled", night, "active", Gio.SettingsBindFlags.DEFAULT)
+            group.add(night)
+            warm = Adw.ActionRow(title="Night Light warmth")
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1700, 4700, 100)
+            scale.set_hexpand(True)
+            scale.set_inverted(True)  # right = warmer, as in Settings
+            scale.set_draw_value(False)
+            scale.set_value(color.get_uint("night-light-temperature"))
+            scale.connect("value-changed", lambda sc: color.set_uint("night-light-temperature", int(sc.get_value())))
+            warm.add_suffix(scale)
+            night.bind_property("active", warm, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            group.add(warm)
         # power mode (power-profiles-daemon or tuned-ppd, over D-Bus)
         self.power_row = Adw.ComboRow(title="Power mode", model=Gtk.StringList.new(["Power Saver", "Balanced",
                                                                                   "Performance"]))
@@ -434,8 +568,9 @@ class Center(Adw.ApplicationWindow):
         self.awake_row.connect("notify::active", lambda r, _p: self._keep_awake(r.get_active()))
         group.add(self.awake_row)
         # privacy
-        privacy = Gio.Settings.new("org.gnome.desktop.privacy")
-        for key, title in (("disable-camera", "Block the camera"), ("disable-microphone", "Block the microphone")):
+        privacy = settings_or_none("org.gnome.desktop.privacy")
+        privacy_keys = (("disable-camera", "Block the camera"), ("disable-microphone", "Block the microphone"))
+        for key, title in (() if privacy is None else privacy_keys):
             row = Adw.SwitchRow(title=title, subtitle="For apps that ask through GNOME (Flatpak apps, the portal); "
                                                      "not a hardware switch")
             privacy.bind(key, row, "active", Gio.SettingsBindFlags.DEFAULT)
@@ -1456,15 +1591,15 @@ class FingerRing(Gtk.DrawingArea):
 class CenterApp(Adw.Application):
     """One window; mk-center PAGE (or mk hub) switches it to that page."""
 
-    PAGES = ("home", "studio", "topbar", "actions", "lock", "security", "hardware")
+    PAGES = tuple(TITLES) + tuple(ALIASES)
 
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
     def do_command_line(self, cmd):
         args = cmd.get_arguments()[1:]
-        page = {"hub": "actions"}.get(args[0], args[0]) if args else "home"
-        page = page if page in self.PAGES else "home"
+        page = ALIASES.get(args[0], args[0]) if args else "dashboard"
+        page = page if page in self.PAGES else "dashboard"
         window = self.get_active_window()
         if window:
             window.stack.set_visible_child_name(page)

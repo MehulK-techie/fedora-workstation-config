@@ -1,0 +1,22 @@
+{
+  "name": "MacGlass",
+  "description": "Floating translucent pill bar, a springy magnifying dock, warm frosted glass.",
+  "engine": {
+    "shell-preset": "mac-glass",
+    "top-bar-style": "islands",
+    "panel-backdrop-mode": "always-blurred",
+    "panel-blur-enabled": true,
+    "panel-blur-sigma": 38,
+    "panel-tint-opacity": 8,
+    "dock-style": "cupertino-frost",
+    "dock-opacity": 0.46,
+    "dock-corner-radius": 24,
+    "dock-icon-size": 48,
+    "dock-hover-scale": 1.35,
+    "dock-animation-style": "elastic-slide",
+    "dock-indicator-style": "glowing-dot",
+    "dock-icon-glass": false,
+    "focus-ring": true,
+    "blur": true
+  }
+}

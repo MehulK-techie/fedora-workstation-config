@@ -1,5 +1,9 @@
 # How it works
 
+> The module map, boundaries and the `config.json` contract are in the root
+> [ARCHITECTURE.md](../ARCHITECTURE.md); the rules for changing code are in
+> [AGENTS.md](../AGENTS.md). This page walks through the internals.
+
 For people who want to read, change or extend the code. User-level
 customization (no code) is in [CUSTOMIZING.md](CUSTOMIZING.md); every command,
 file and format is listed in [REFERENCE.md](REFERENCE.md).

@@ -1,0 +1,22 @@
+{
+  "name": "HyprMinimal",
+  "description": "An ultra-slim sharp bar along the edge, minimal telemetry, crisp workspace dots, a flat compact dock.",
+  "engine": {
+    "shell-preset": "hypr-minimal",
+    "top-bar-style": "edge",
+    "panel-backdrop-mode": "adaptive-solid",
+    "panel-blur-enabled": false,
+    "panel-blur-sigma": 0,
+    "panel-tint-opacity": 0,
+    "dock-style": "minimal-flat",
+    "dock-opacity": 0.85,
+    "dock-corner-radius": 12,
+    "dock-icon-size": 40,
+    "dock-hover-scale": 1.12,
+    "dock-animation-style": "instant-glass",
+    "dock-indicator-style": "underline",
+    "dock-icon-glass": false,
+    "focus-ring": true,
+    "blur": false
+  }
+}

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MehulK-techie/fedora-workstation-config/config/schema/mk-config.schema.json",
+  "title": "MK Workstation user configuration",
+  "description": "~/.config/mk-workstation/config.json. Every key is optional: a missing key takes its value from config/mk-config.defaults.json. Read and written by apps/common/mkcommon/config.py (apps), core/lib.sh mk_config_get (scripts) and MK Control Center.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "description": "Hardware profile: auto detects it (profiles/hardware/detect.sh).",
+      "enum": [
+        "auto",
+        "legion",
+        "generic"
+      ]
+    },
+    "preset": {
+      "description": "Shell visual preset (presets/<name>.json).",
+      "enum": [
+        "mac-glass",
+        "hypr-minimal",
+        "fedora-clean"
+      ]
+    },
+    "modules": {
+      "description": "mk-shell-engine modules. false keeps a module from starting at all.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "apps": {
+      "description": "MK apps shown in the app grid. false hides the launcher (NoDisplay) without uninstalling.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "power": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bootProfile": {
+          "description": "Power profile at login. balanced = the white LED on a Legion.",
+          "enum": [
+            "power-saver",
+            "balanced",
+            "performance",
+            "keep"
+          ]
+        },
+        "smartSwitching": {
+          "description": "true: mk-power switches profile when you plug in/unplug (onAC/onBattery/lowBattery). false: only bootProfile at login; Fn+Q and Quick Settings are never overridden.",
+          "type": "boolean"
+        },
+        "onAC": {
+          "enum": [
+            "power-saver",
+            "balanced",
+            "performance"
+          ]
+        },
+        "onBattery": {
+          "enum": [
+            "power-saver",
+            "balanced",
+            "performance"
+          ]
+        },
+        "lowBattery": {
+          "enum": [
+            "power-saver",
+            "balanced",
+            "performance"
+          ]
+        },
+        "lowPercent": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50
+        }
+      }
+    },
+    "battery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "conservation": {
+          "description": "keep: leave the firmware setting alone. on/off: set it at login (Lenovo ideapad_acpi only).",
+          "enum": [
+            "keep",
+            "on",
+            "off"
+          ]
+        }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "codecs": {
+          "type": "boolean",
+          "description": "RPM Fusion ffmpeg, GStreamer plugins and freeworld VA-API drivers."
+        },
+        "nvidiaDriver": {
+          "enum": [
+            "auto",
+            "install",
+            "skip"
+          ]
+        },
+        "cuda": {
+          "enum": [
+            "auto",
+            "install",
+            "skip"
+          ]
+        },
+        "gamemode": {
+          "type": "boolean"
+        },
+        "gpuOffloadHelper": {
+          "type": "boolean",
+          "description": "mk-gpu-run and 'Launch using Discrete GPU' support."
+        },
+        "zram": {
+          "enum": [
+            "auto",
+            "skip"
+          ]
+        },
+        "sysrq": {
+          "type": "boolean",
+          "description": "Magic SysRq safe subset (sync, remount read-only, reboot): kernel.sysrq=176."
+        },
+        "dnfParallelDownloads": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dspPreset": {
+          "enum": [
+            "auto",
+            "bang-olufsen",
+            "off"
+          ]
+        },
+        "autoPause": {
+          "type": "boolean"
+        }
+      }
+    },
+    "shell": {
+      "description": "Overrides on top of the preset. Unset keys come from presets/<preset>.json.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "blur": {
+          "type": "boolean",
+          "description": "Native blur behind the dock, islands and switcher."
+        },
+        "dockIconSize": {
+          "type": "integer",
+          "minimum": 36,
+          "maximum": 68
+        },
+        "dockHoverScale": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 1.5
+        }
+      }
+    },
+    "notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vault": {
+          "type": "string",
+          "description": "MK Notes folder. Empty: ~/Notes if it exists, else ~/Documents/MK-Notes."
+        }
+      }
+    }
+  }
+}

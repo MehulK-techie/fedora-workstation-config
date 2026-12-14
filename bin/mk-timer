@@ -43,6 +43,7 @@ def _add_lib_path():
 
 
 _add_lib_path()
+import mkworkstation  # noqa: E402
 from mkworkstation import scenes  # noqa: E402
 
 APP_ID = "io.github.mehulk.MkTimer"
@@ -1026,7 +1027,9 @@ def main():
             return 2
         if seconds > 0:
             autostart = (seconds, " ".join(sys.argv[2:]))
-    return TimerApp(autostart).run([sys.argv[0]])
+    app = TimerApp(autostart)
+    mkworkstation.verify_hook(app)
+    return app.run([sys.argv[0]])
 
 
 if __name__ == "__main__":

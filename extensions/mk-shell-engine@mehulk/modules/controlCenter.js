@@ -20,6 +20,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { track, usable } from './base.js';
 import { QuickSlider, QuickToggle, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import { suiteSettings } from './notifyCenter.js';
 import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js';
@@ -289,6 +290,11 @@ export class ControlCenter {
             const item = ITEMS[name]?.(this._qs);
             if (!item)
                 continue;
+            // (WelcomeToggle belongs to mk-indicator, which destroys it whenever it stops:
+            // tracked, so nothing here touches it after that)
+            track(item);
+            if (!usable(item))
+                continue;
             if (!this._original.has(item))
                 this._original.set(item, item.visible);
             item.visible = false;
@@ -311,10 +317,19 @@ export class ControlCenter {
 
     _restore() {
         for (const [item, id] of this._hidden) {
-            item.disconnect(id);
-            item.visible = this._original.get(item) ?? true;
+            if (!usable(item))
+                continue;                 // (destroyed by its owner: nothing to undo)
+            try {
+                item.disconnect(id);
+                item.visible = this._original.get(item) ?? true;
+            } catch (e) {
+                console.warn(`mk-shell-engine: quick settings: ${e.message}`);
+            }
         }
         this._hidden = [];
+        for (const item of [...this._original.keys()])
+            if (!usable(item))
+                this._original.delete(item);
     }
 
     // frosted glass over what's behind (windows too) while the menu is open
@@ -325,30 +340,52 @@ export class ControlCenter {
             this._unglass = addWallpaperGlass(this._box, this._qs.menu.actor, QS_GLASS, 26, desktopCopy);
     }
 
+    // Every step on its own: one that throws (an item someone else destroyed) can't leave the
+    // BoxPointer patch, the hidden items or the bento class behind.
     destroy() {
+        const step = (what, fn) => {
+            try {
+                fn();
+            } catch (e) {
+                console.warn(`mk-shell-engine: quick settings: ${what}: ${e.message}`);
+            }
+        };
         if (this._idle)
             GLib.source_remove(this._idle);
-        for (const [object, id] of this._ids)
-            object.disconnect(id);
-        this._unglass?.();
-        if (this._mic) {
-            this._mic.quickSettingsItems.forEach(item => item.destroy());
-            this._mic.destroy();
-        }
+        this._idle = 0;
         if (this._pointer) {
-            this._pointer.open = this._pointer._mkOpen;
-            delete this._pointer._mkOpen;
+            step('menu', () => {
+                this._pointer.open = this._pointer._mkOpen;
+                delete this._pointer._mkOpen;
+            });
+            this._pointer = null;
         }
-        this._restore();
-        this._unheader();
+        for (const [object, id] of this._ids)
+            step('signal', () => usable(object) && object.disconnect(id));
+        this._ids = [];
+        step('restore', () => this._restore());
+        step('header', () => this._unheader());
+        step('glass', () => this._unglass?.());
+        this._unglass = null;
+        this._destroyRest(step);
+    }
+
+    _destroyRest(step) {
+        if (this._mic) {
+            step('microphone', () => {
+                this._mic.quickSettingsItems.forEach(item => usable(item) && item.destroy());
+                this._mic.destroy();
+            });
+            this._mic = null;
+        }
         for (const [obj, id] of this._wallIds ?? [])
-            obj.disconnect(id);
+            step('wallpaper signal', () => usable(obj) && obj.disconnect(id));
         this._wallIds = null;
-        this._wallMonitor?.cancel();
+        step('wallpaper monitor', () => this._wallMonitor?.cancel());
         this._wallMonitor = null;
-        this._wallSlider?.destroy();
+        step('wallpaper slider', () => this._wallSlider?.destroy());
         this._wallSlider = null;
         this._original.clear();
-        this._box.remove_style_class_name('mk-bento');
+        step('style', () => this._box.remove_style_class_name('mk-bento'));
     }
 }

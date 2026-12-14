@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Smart power profiles for laptops (mk-power.service).
+"""MK power at login (mk-power.service, laptops).
 
-Plugged in -> ON_AC profile, on battery -> ON_BATTERY, below LOW_PERCENT ->
-LOW_BATTERY (config/power.conf, or ~/.config/mk-workstation/power.conf).
-It only switches when something changes (plugging in, unplugging, crossing the
-low-battery line), so a profile you pick yourself in Quick Settings stays until
-the next change. Event-driven: it sleeps until UPower says something happened.
+What it does, from ~/.config/mk-workstation/config.json ("power", "battery"):
+  * at login: the power profile power.bootProfile (default: balanced, the white LED on
+    a Legion; "keep" leaves whatever the firmware/tuned-ppd restored)
+  * battery.conservation on/off: set once at login (Lenovo; only for administrators, whose
+    polkit rule needs no password: nobody gets a password prompt at login)
+  * power.smartSwitching = true: also onAC / onBattery / lowBattery when you plug in, unplug
+    or cross lowPercent. Off by default: Fn+Q and Quick Settings are never overridden.
+It never chooses Performance unless you wrote performance in config.json yourself.
+Event-driven: it sleeps until UPower reports a change.
 
   mk-power          run (the user service does this)
-  mk-power status   print what it would choose now
+  mk-power status   what it sees and what it would choose
 """
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,43 +25,66 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+
+def _add_lib_paths():
+    here = Path(__file__).resolve().parent
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    for candidate in (here.parent / "apps/common", here.parent / "lib", data_home / "mk-workstation/lib"):
+        if (candidate / "mkcommon").is_dir() and str(candidate) not in sys.path:
+            sys.path.insert(0, str(candidate))
+
+
+_add_lib_paths()
+from mkcommon import config, hardware  # noqa: E402
+
 UPOWER = ("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower")
 DISPLAY = ("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
            "org.freedesktop.UPower.Device")
 PROFILES = ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
             "org.freedesktop.UPower.PowerProfiles")
-DEFAULTS = {"ON_AC": "performance", "ON_BATTERY": "balanced",
-            "LOW_BATTERY": "power-saver", "LOW_PERCENT": "25"}
+HELPER = "/usr/local/libexec/mk-legion-helper"
 
 
-def load_config():
-    config = dict(DEFAULTS)
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    for path in (data_home / "mk-workstation/config/power.conf",
-                 config_home / "mk-workstation/power.conf"):
-        try:
-            for line in path.read_text().splitlines():
-                line = line.split("#", 1)[0].strip()
-                if "=" in line:
-                    key, value = line.split("=", 1)
-                    config[key.strip()] = value.strip()
-        except OSError:
-            pass
-    return config
+def legacy_conf():
+    """Your own ~/.config/mk-workstation/power.conf from before config.json, if you wrote one:
+    it meant 'switch on plug/unplug', so it still does. The repo's copy is no longer read."""
+    path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mk-workstation/power.conf"
+    values = {}
+    try:
+        for line in path.read_text().splitlines():
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    except OSError:
+        return None
+    return values or None
+
+
+def settings():
+    power = config.get("power", {}) or {}
+    s = {"boot": power.get("bootProfile", "balanced"), "smart": bool(power.get("smartSwitching", False)),
+         "ac": power.get("onAC", "balanced"), "battery": power.get("onBattery", "balanced"),
+         "low": power.get("lowBattery", "power-saver"), "low_percent": float(power.get("lowPercent", 20)),
+         "conservation": (config.get("battery", {}) or {}).get("conservation", "keep")}
+    old = legacy_conf()
+    if old and not (config.USER_FILE.exists() and "power" in config.user()):
+        s.update(smart=True, ac=old.get("ON_AC", s["ac"]), battery=old.get("ON_BATTERY", s["battery"]),
+                 low=old.get("LOW_BATTERY", s["low"]), low_percent=float(old.get("LOW_PERCENT", s["low_percent"])))
+    return s
 
 
 def proxy(bus, service):
     return Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, *service, None)
 
 
-class SmartPower:
+class Power:
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
         self.upower = proxy(self.bus, UPOWER)
         self.display = proxy(self.bus, DISPLAY)
         self.profiles = proxy(self.bus, PROFILES)
-        self.config = load_config()
+        self.settings = settings()
         self.last_state = None
 
     def state(self):
@@ -63,52 +92,89 @@ class SmartPower:
         percent = self.display.get_cached_property("Percentage").unpack()
         if not on_battery:
             return "ac"
-        return "low" if percent <= float(self.config["LOW_PERCENT"]) else "battery"
-
-    def wanted(self, state):
-        key = {"ac": "ON_AC", "battery": "ON_BATTERY", "low": "LOW_BATTERY"}[state]
-        return self.config[key]
+        return "low" if percent <= self.settings["low_percent"] else "battery"
 
     def available(self):
         value = self.profiles.get_cached_property("Profiles")
         return {p["Profile"] for p in value.unpack()} if value else set()
 
-    def apply(self, *_):
-        state = self.state()
-        if state == self.last_state:
-            return
-        self.last_state = state
-        self.config = load_config()
-        profile = self.wanted(state)
+    def current(self):
+        value = self.profiles.get_cached_property("ActiveProfile")
+        return value.unpack() if value else None
+
+    def set_profile(self, profile, why):
         if profile not in self.available():
+            print(f"{why}: {profile} isn't offered here ({', '.join(sorted(self.available()))})", flush=True)
             return
-        current = self.profiles.get_cached_property("ActiveProfile").unpack()
+        current = self.current()
         if current == profile:
             return
         try:
             self.bus.call_sync(PROFILES[0], PROFILES[1], "org.freedesktop.DBus.Properties", "Set",
-                               GLib.Variant("(ssv)", (PROFILES[2], "ActiveProfile",
-                                                      GLib.Variant("s", profile))),
+                               GLib.Variant("(ssv)", (PROFILES[2], "ActiveProfile", GLib.Variant("s", profile))),
                                None, Gio.DBusCallFlags.NONE, -1, None)
-            print(f"{state}: {current} -> {profile}", flush=True)
+            print(f"{why}: {current} -> {profile}", flush=True)
         except GLib.Error as error:
             print(f"Couldn't switch to {profile}: {error.message}", file=sys.stderr, flush=True)
 
+    def login(self):
+        boot = self.settings["boot"]
+        if boot != "keep":
+            self.set_profile(boot, "login")
+        self.conservation()
+
+    def conservation(self):
+        want = self.settings["conservation"]
+        have = hardware.conservation()
+        if want not in ("on", "off") or have is None or have == (want == "on"):
+            return
+        groups = subprocess.run(["id", "-nG"], capture_output=True, text=True).stdout.split()
+        if "wheel" not in groups or not (os.access(HELPER, os.X_OK) and shutil.which("pkexec")):
+            print("battery.conservation: needs an administrator account and setup.sh --hardware", flush=True)
+            return
+        result = subprocess.run(["pkexec", HELPER, "conservation", want], capture_output=True, text=True)
+        print(f"login: conservation {want}" if result.returncode == 0 else
+              f"conservation {want} failed: {result.stderr.strip()}", flush=True)
+
+    def changed(self, *_):
+        if not self.settings["smart"]:
+            return
+        state = self.state()
+        if state == self.last_state:
+            return
+        first = self.last_state is None
+        self.last_state = state
+        if first:
+            return                      # (login already chose: the next real change switches)
+        self.set_profile(self.settings[{"ac": "ac", "battery": "battery", "low": "low"}[state]], state)
+
     def run(self):
+        self.login()
+        self.changed()
         for p in (self.upower, self.display):
-            p.connect("g-properties-changed", self.apply)
-        self.apply()
+            p.connect("g-properties-changed", self.changed)
         GLib.MainLoop().run()
 
 
 if __name__ == "__main__":
-    smart = SmartPower()
     if sys.argv[1:] == ["status"]:
-        state = smart.state()
-        current = smart.profiles.get_cached_property("ActiveProfile").unpack()
-        print(f"Power: {state} · now {current} · smart choice {smart.wanted(state)}")
+        s = settings()
+        try:
+            p = Power()
+            state, current = p.state(), p.current()
+        except GLib.Error:
+            state, current = "unknown", None
+        b = hardware.battery()
+        print(f"Profile now:   {current or 'no power-profiles service'} (LED: {hardware.led_for(current)})")
+        print(f"At login:      {s['boot']}")
+        if s["smart"]:
+            print(f"Plug/unplug:   on AC {s['ac']}, on battery {s['battery']}, under {s['low_percent']:.0f} % {s['low']}")
+        else:
+            print("Plug/unplug:   off (Fn+Q and Quick Settings decide; mk power smart on)")
+        if b:
+            print(f"Battery:       {b['percent']} % · {b['label']} ({state})")
     elif sys.argv[1:]:
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
     else:
-        smart.run()
+        Power().run()

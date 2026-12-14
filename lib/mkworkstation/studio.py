@@ -605,10 +605,23 @@ def split(s, page, title):
     s.connect("changed::lock-clock-layout", follow)
     left.append(presets)
     outer.append(left)
-    outer.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+    sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+    outer.append(sep)
     page.set_hexpand(True)
+    page.set_vexpand(True)
     outer.append(page)                       # (an Adw.PreferencesPage scrolls by itself)
-    return outer
+    if not hasattr(Adw, "BreakpointBin"):    # libadwaita < 1.4: the side-by-side layout only
+        return outer
+    # Inside MK Control Center the sidebar takes ~280 px, so below ~1000 px of its own width
+    # the preview goes on top of the settings instead of squeezing them off the right edge.
+    bin_ = Adw.BreakpointBin(child=outer, width_request=360, height_request=320)
+    bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1000px"))
+    bp.add_setter(outer, "orientation", Gtk.Orientation.VERTICAL)
+    bp.add_setter(sep, "orientation", Gtk.Orientation.HORIZONTAL)
+    bp.add_setter(left, "margin-end", 18)
+    bp.add_setter(left, "halign", Gtk.Align.CENTER)
+    bin_.add_breakpoint(bp)
+    return bin_
 
 
 # ----------------------------------------------------------------- the pages

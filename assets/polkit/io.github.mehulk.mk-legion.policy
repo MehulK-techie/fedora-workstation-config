@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- mk-legion: battery conservation, the charge limit and Fn Lock without a password for the
-     person at the computer (active local session). The helper accepts only on/off and a
-     number from 50 to 100 for those three firmware switches, so there's nothing to misuse;
-     remote and inactive sessions still need an administrator. -->
+<!-- mk-legion: battery conservation, the charge limit and Fn Lock. By default an administrator
+     password (remembered for a few minutes); /etc/polkit-1/rules.d/50-mk-legion.rules lets an
+     administrator (wheel) at the computer use it with no prompt. The helper accepts only on/off
+     and a number from 50 to 100 for those three firmware switches, so there's nothing to misuse. -->
 <policyconfig>
   <vendor>MK Workstation</vendor>
   <action id="io.github.mehulk.mk-legion">
@@ -14,7 +14,7 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>yes</allow_active>
+      <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/mk-legion-helper</annotate>
   </action>

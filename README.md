@@ -45,7 +45,7 @@ cd ~/fedora-workstation-config && git pull && ./sync.sh
 | | |
 | :---: | :---: |
 | <img src="docs/assets/screens/finder-menu.jpg" width="420"><br><sub>**Finder menu**: a plain list (About, Command Centre, Settings, App Store, Extensions, System Monitor, then Sleep, Hibernate, Restart, Shut Down, Log Out), each with its keyboard shortcut on the right</sub> | <img src="docs/assets/screens/calendar.jpg" width="420"><br><sub>**Click the clock**: weather by the date, a clipboard shelf that never reshuffles, a daily checklist, Focus 25m</sub> |
-| <img src="docs/assets/screens/command-centre.jpg" width="420"><br><sub>**MK Command Centre**: a live preview that stays beside every setting (lock screen, wallpaper, logo, dock glow)</sub> | <img src="docs/assets/screens/notes-editor.jpg" width="420"><br><sub>**MK Notes**: Google Docs-style flow, pictures move with your text, one Ctrl+Z for everything, exact PDFs</sub> |
+| <img src="docs/assets/screens/command-centre.jpg" width="420"><br><sub>**MK Command Centre**: a live preview that stays beside every setting (lock screen, wallpaper, logo, dock glow)</sub> | <img src="docs/assets/screens/notes-editor.jpg" width="420"><br><sub>**Notes Studio** (the earlier MK Notes): Google Docs-style flow, pictures move with your text, one Ctrl+Z for everything, exact PDFs</sub> |
 
 - **Top bar:** one frosted glass capsule (round logo, Places, your workspaces) and the app you're in beside it; a steady stats pill (CPU and temperature) that never jiggles the bar.
 - **Lock screen:** a Sonoma-style clock over a live video or picture, five layouts, a tagline and the battery and weather in one pill right under the time, inside a centred glass card, "Click or press a key to unlock" only after you move the mouse, and a round power button whose Sleep, Hibernate, Restart and Shut Down go straight to the system (they work while locked).
@@ -87,7 +87,7 @@ The full table is under [Keyboard shortcuts](#keyboard-shortcuts).
 
 | | |
 | :---: | :---: |
-| <img src="docs/assets/screens/shortcuts-window.jpg" width="420"><br><sub>Super+/ · every shortcut, live, editable</sub> | <img src="docs/assets/screens/notes-split.jpg" width="420"><br><sub>Super+N · MK Notes: A4 pages, real tables, rich text</sub> |
+| <img src="docs/assets/screens/shortcuts-window.jpg" width="420"><br><sub>Super+/ · every shortcut, live, editable</sub> | <img src="docs/assets/screens/notes-split.jpg" width="420"><br><sub>Notes Studio: A4 pages, real tables, rich text</sub> |
 | <img src="docs/assets/screens/focus-timer.jpg" width="420"><br><sub>Focus timer</sub> | <img src="docs/assets/screens/timer-celebration.jpg" width="420"><br><sub>…and the celebration when time is up</sub> |
 | <img src="docs/assets/screens/alttab.jpg" width="420"><br><sub>Alt+Tab or three fingers · every window, live, in a compact card</sub> | <img src="docs/assets/screens/tiled.jpg" width="420"><br><sub>Halves and quarters, Windows-style</sub> |
 
@@ -168,14 +168,14 @@ Most Fedora post-install scripts ([fedorable](https://github.com/chetripley/fedo
 - A settings snapshot before every sync, undone with `mk restore`
 - Daily background check that tells you when a new version of this repo is available
 - **Shortcuts window (Super+/):** every shortcut and gesture, live, each marked working, clashing, unset or broken; click to change keys, + to add your own commands, Reset to go back
-- **MK Notes (Super+N):** notes on A4 pages that grow as you write (Page X of Y), real tables (resize columns, add rows with Tab, move them), rich text, comments in the margin, sticky notes with colours and layer order, pictures with Word-style rotation and resizing, shapes and graphs, drawing, PDFs attached or laid out as printouts, notebooks, links and a mind map, PDF and Word export, locks with auto-lock, and encrypted phone sync. Saved as Markdown files. See [docs/NOTES.md](docs/NOTES.md)
+- **MK Notes (Super+N):** local-first Markdown notes in three panes (libraries, list, editor). Live Markdown styling, a "/" slash menu, Ctrl+K to jump anywhere, checklists, quick capture into the Inbox (Super+Ctrl+N), autosave, a Trash with undo, and export to Markdown, HTML or PDF. The vault is `~/Notes` if you have it, otherwise `~/Documents/MK-Notes`. **Notes Studio** (`mk notes studio`) keeps the free-form tools: A4 pages, ink, sticky notes, tables, the mind map, locks and Word export, on the same files. See [docs/NOTES.md](docs/NOTES.md)
 - **A private lock screen:** no notifications (GNOME's lock-screen notifications stay off; switch them on in Settings and they show as compact pills) and no screenshots while locked. With WACK Sonoma Live Lockscreen switched on: the Sonoma clock, a live video behind it (silent unless you turn its sound on), battery and weather in one pill under the time, a media hub (cover, Spotify / YouTube badge, Previous / Play / Next and a seek bar) that fades in when music plays (Sonoma Lock Screen › Now Playing switches it off), and a power button with Hibernate
 - **MK Control Center and tour:** quick actions, every `mk` command as a card, MK Lock, face and fingerprint enrollment in windows, the security check; a six-slide tour (from the Control Center)
 - **Companion (Super+Shift+N):** notes you can pin, reorder and fold away; a task list you tick off and pin; one click to MK Notes or the focus timer
 - **Reminders:** on any note or task, in 10 min, at 18:00, or every day; they fire even with the Companion closed, with Open and Snooze
 - **Capture from the terminal:** `mk note "idea"`, `mk task "pay rent" 18:00`, `mk remind "stretch" 45m`, `mk list`
 - **Focus mode:** the timer can silence notifications while it counts and puts them back afterwards
-- **Smart power (laptops):** performance when plugged in, balanced on battery, power-saver below 25%, switching by itself; `mk power off` if you'd rather choose
+- **Power (laptops):** every login starts in Balanced (the white LED on a Legion), and Fn+Q or Quick Settings stay in charge; `mk power smart on` adds switching on plug/unplug, `mk power boot PROFILE` changes the login profile (both stored in `~/.config/mk-workstation/config.json`)
 - **Morning brief:** one notification a day with your open tasks and today's reminders
 - **Housekeeping:** Trash and temp files older than 30 days are cleared automatically; slow search providers are skipped so overview search stays instant
 - **Focus timer:** type a time and press Enter, hides while it counts, a full-screen pixel celebration with a chime (or a sound you pick, or silence)
@@ -269,13 +269,13 @@ Edit [`apps/flatpaks.txt`](apps/flatpaks.txt) and [`apps/dnf-packages.txt`](apps
 | `mk shortcuts` | | Shortcuts window: see, change, add or reset shortcuts (also Super+/) |
 | `mk note` · `mk task` · `mk remind` · `mk list` | | Add notes and tasks (with reminders) from a terminal; list them |
 | `mk focus 25 "Label"` | | Start the focus timer in the background |
-| `mk power` | | Smart power profiles: status, on, off |
+| `mk power` | | Power profiles: status, comfort, quiet, performance; `smart on\|off`; `boot PROFILE` |
 | `mk device` | | What this computer has and what MK tunes for it |
 | `mk fingerprint` | | Enroll a finger for login and sudo (`list`, `delete`) |
 | `mk welcome` | | Welcome light and greeting: on, off, test, edit, title, voice |
 | `mk screensaver show web` · `scene` · `delay` · `off` | | Screensaver scenes when you step away |
 | `mk welcome variety` · `birthday 07-14` · `lines` | | A different greeting each time; your own lines |
-| `mk notes` · `mk notes today` · `mk notes serve` | | MK Notes; today's note; phone sync without the window |
+| `mk notes` · `mk notes today` · `mk notes quick` · `mk notes studio` · `mk notes serve` | | MK Notes; today's note; quick capture; Notes Studio; phone sync without the window |
 | `mk sound on\|off` | | Laptop speaker tuning (EasyEffects profile) |
 | `mk icon APP IMAGE` | | Use your own image as an MK app icon |
 | `mk accent auto` | | Accent colour from your wallpaper (or `mk accent #hex`), kept calm for a dark desktop |
@@ -369,7 +369,7 @@ Every screenshot is saved to `~/Pictures/Screenshots` and copied to the clipboar
 ├── config/
 │   ├── shortcuts.conf           Every keyboard shortcut (group | label | target | keys)
 │   ├── brand.conf               The name shown in MK's windows and top bar
-│   ├── dock.conf · power.conf   Dock magnification; smart power thresholds
+│   ├── dock.conf               Dock magnification
 │   ├── enabled-extensions.txt   The four third-party extensions a fresh install adds
 │   ├── extension-settings/      One saved .dconf per extension
 │   └── *.dconf                  Reference snapshots written by mk export

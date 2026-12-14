@@ -28,6 +28,7 @@ import * as Actions from './appActions.js';
 import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import { launchCommand, launchDesktopId } from './launch.js';
+import { Module, usable } from './base.js';
 
 const ICONS = GLib.build_filenamev([GLib.path_get_dirname(GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0])),
     'icons']);
@@ -605,21 +606,66 @@ class Clock {
     }
 }
 
-const TIERS = ['charging', 'high', 'mid', 'low'];
+const TIERS = ['charging', 'conservation', 'high', 'mid', 'low'];
 
-// The battery in the bar, tinted by its state: green while charging, soft
-// white above 50 %, amber from 20 to 50 %, red under 20 % with a pulsing border. GNOME's own indicator, read from its
-// own UPower proxy (no polling). GNOME builds that indicator a moment after
+// sysfs, read once per UPower change (no polling): is AC online, is Lenovo conservation on
+function readText(path) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(path);
+        return ok ? new TextDecoder().decode(bytes).trim() : null;
+    } catch {
+        return null;
+    }
+}
+
+function listDir(path) {
+    try {
+        const dir = Gio.File.new_for_path(path).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        const names = [];
+        let info;
+        while ((info = dir.next_file(null)))
+            names.push(info.get_name());
+        dir.close(null);
+        return names;
+    } catch {
+        return [];
+    }
+}
+
+// The same rule as apps/common/mkcommon/hardware.py battery(): on AC with conservation on and
+// not charging is "Plugged In · Conservation", whatever status string the firmware reports.
+export function batteryState() {
+    const supplies = '/sys/class/power_supply';
+    let ac = null, status = null;
+    for (const name of listDir(supplies)) {
+        const type = readText(`${supplies}/${name}/type`);
+        if (type === 'Mains')
+            ac = ac || readText(`${supplies}/${name}/online`) === '1';
+        else if (type === 'Battery' && status === null)
+            status = readText(`${supplies}/${name}/status`);
+    }
+    let conservation = null;
+    for (const dev of listDir('/sys/bus/platform/drivers/ideapad_acpi')) {
+        if (!dev.startsWith('VPC2004'))
+            continue;
+        const v = readText(`/sys/bus/platform/drivers/ideapad_acpi/${dev}/conservation_mode`);
+        if (v !== null)
+            conservation = v === '1';
+    }
+    return {ac, status, conservation, held: !!ac && !!conservation && status !== 'Charging'};
+}
+
+// The battery in the bar, tinted by its state: green while charging, a plug-and-shield badge
+// while plugged in and held by conservation (never shown as on battery), soft white above
+// 50 %, amber from 20 to 50 %, red under 20 % with a pulsing border. GNOME's own indicator,
+// read from its own UPower proxy (no polling). GNOME builds that indicator a moment after
 // startup, so this waits for it (up to 15 s; a desktop has none).
-class BatteryTint {
-    constructor() {
+class BatteryTint extends Module {
+    constructor(iconDir) {
+        super('battery');
+        this._iconDir = iconDir;
         let tries = 30;
-        this._wait = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-            if (!this._attach() && --tries > 0)
-                return GLib.SOURCE_CONTINUE;
-            this._wait = 0;
-            return GLib.SOURCE_REMOVE;
-        });
+        this.timeout(500, () => !this._attach() && --tries > 0);
     }
 
     _attach() {
@@ -629,19 +675,55 @@ class BatteryTint {
             return false;
         this._system = system;
         this._proxy = proxy;
-        this._id = proxy.connect('g-properties-changed', () => this._sync());
+        this._toggle = system._systemItem._powerToggle;
+        // the badge: a plug inside a shield, beside GNOME's battery icon while conservation holds the charge
+        const icon = this._iconDir ? Gio.FileIcon.new(Gio.File.new_for_path(`${this._iconDir}/mk-plug-shield-symbolic.svg`)) : null;
+        this._badge = this.own(new St.Icon({style_class: 'system-status-icon mk-batt-badge', visible: false,
+            ...(icon ? {gicon: icon} : {icon_name: 'ac-adapter-symbolic'})}));
+        this.guard(() => system.add_child(this._badge), 'badge');
+        this.connect(proxy, 'g-properties-changed', () => this._sync());
+        // (toggling conservation from Control Center changes no UPower property until the charge
+        // moves: look again whenever Quick Settings opens)
+        const menu = Main.panel.statusArea.quickSettings?.menu;
+        if (menu)
+            this.connect(menu, 'open-state-changed', (_m, open) => open && this._sync());
+        this.onDestroy(() => {
+            for (const name of [...TIERS, 'dim'])
+                if (usable(this._system))
+                    this._system.remove_style_class_name(`mk-batt-${name}`);
+            if (this._subtitleSet && usable(this._toggle))
+                this._toggle.subtitle = null;
+        });
         this._sync();
         return true;
     }
 
     _sync() {
+        if (!usable(this._system))
+            return;
         const state = this._proxy.State, pct = this._proxy.Percentage ?? 100;
-        const charging = state === 1 || state === 5;          // charging, or plugged in and waiting
-        // four tiers: charging, above 50 %, 20-50 %, under 20 % (which pulses its border)
-        const tier = charging ? 'charging' : pct > 50 ? 'high' : pct >= 20 ? 'mid' : 'low';
+        const sys = batteryState();
+        // UPower: 1 charging, 4 fully charged, 5 pending-charge (plugged in, waiting)
+        const tier = sys.held ? 'conservation'
+            : state === 1 || state === 5 || (sys.ac && state !== 2) ? 'charging'
+                : pct > 50 ? 'high' : pct >= 20 ? 'mid' : 'low';
         for (const name of TIERS)
             this._system.remove_style_class_name(`mk-batt-${name}`);
         this._system.add_style_class_name(`mk-batt-${tier}`);
+        this._badge.visible = tier === 'conservation';
+        this._system.accessible_name = tier === 'conservation'
+            ? `Battery ${Math.round(pct)} %, Plugged In · Conservation` : null;
+        // Quick Settings' battery item says it in words too
+        if (usable(this._toggle) && 'subtitle' in this._toggle) {
+            const text = tier === 'conservation' ? 'Plugged In · Conservation' : null;
+            if (text || this._subtitleSet) {
+                this._toggle.subtitle = text;
+                this._subtitleSet = !!text;
+            }
+        }
+        if (tier === 'conservation' && this._lastTier && this._lastTier !== 'conservation')
+            Main.panel._mkIsland?.show({icon: 'battery-level-80-charged-symbolic', text: 'Plugged In · Conservation'});
+        this._lastTier = tier;
         this._pulse(tier === 'low');
     }
 
@@ -650,30 +732,19 @@ class BatteryTint {
         if (on === !!this._pulseId)
             return;
         if (!on) {
-            GLib.source_remove(this._pulseId);
-            this._pulseId = 0;
+            this._pulseId = this.clearSource(this._pulseId);
             this._system.remove_style_class_name('mk-batt-dim');
             return;
         }
-        this._pulseId = GLib.timeout_add(GLib.PRIORITY_LOW, 900, () => {
+        this._pulseId = this.timeout(900, () => {
+            if (!usable(this._system))
+                return false;
             if (this._system.has_style_class_name('mk-batt-dim'))
                 this._system.remove_style_class_name('mk-batt-dim');
             else
                 this._system.add_style_class_name('mk-batt-dim');
-            return GLib.SOURCE_CONTINUE;
-        });
-    }
-
-    destroy() {
-        if (this._wait)
-            GLib.source_remove(this._wait);
-        if (!this._proxy)
-            return;
-        this._proxy.disconnect(this._id);
-        if (this._pulseId)
-            GLib.source_remove(this._pulseId);
-        for (const name of [...TIERS, 'dim'])
-            this._system.remove_style_class_name(`mk-batt-${name}`);
+            return true;
+        }, GLib.PRIORITY_LOW);
     }
 }
 
@@ -842,7 +913,7 @@ export class Panel {
         });
         this._quiet = new QuietIndicators();
         this._glassMenus = new GlassMenus();
-        this._battery = new BatteryTint();
+        this._battery = new BatteryTint(ICONS);
         try {
             this._clock = new Clock();
         } catch (e) {

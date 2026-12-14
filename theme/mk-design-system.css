@@ -1,0 +1,128 @@
+/* MK Design System: the one stylesheet every MK GTK4 + Libadwaita app loads
+ * (apps/common/mkcommon/theme.py). Libadwaita draws the widgets; this file
+ * only adds MK's tokens and a few surface classes on top, so every app looks
+ * like one OS and still follows the system's light/dark style and accent.
+ *
+ * Tokens (keep these numbers in step with theme/tokens.json, which the shell
+ * extension and docs read):
+ *   spacing   4 · 8 · 12 · 16 · 24 · 32 px          (.mk-gap-*, .mk-pad-*)
+ *   radii     8 small · 12 control · 18 card · 28 hero · 999 pill
+ *   type      display 32/800 · title-1 26/800 · title-2 20/700 · heading 15/700
+ *             body 14/400 · caption 12/400 · numeric (tabular figures)
+ *   motion    150 ms (hover) · 250 ms (panels) · ease-out
+ *
+ * GTK 4.14 has no CSS custom properties, so colours are @define-color tokens
+ * and sizes are written out in the classes below.
+ *
+ * Rules for app code: never hard-code a colour or radius in an app; use a class
+ * from here or a Libadwaita one (.card, .boxed-list, .pill, .accent ...).
+ */
+
+/* ── Colour tokens ─────────────────────────────────────────────────────── */
+/* Accent: follow the system accent where libadwaita provides it (1.6+). */
+@define-color mk_accent @accent_bg_color;
+@define-color mk_accent_fg @accent_fg_color;
+@define-color mk_success #2ec27e;
+@define-color mk_warning #e5a50a;
+@define-color mk_danger #e01b24;
+/* Power-mode LED colours, matching the Legion's Fn+Q light */
+@define-color mk_led_quiet #3584e4;
+@define-color mk_led_balanced #f6f5f4;
+@define-color mk_led_performance #e01b24;
+/* Glass: a translucent layer over the window background */
+@define-color mk_glass alpha(@window_fg_color, 0.045);
+@define-color mk_glass_strong alpha(@window_fg_color, 0.08);
+@define-color mk_glass_border alpha(@window_fg_color, 0.09);
+@define-color mk_muted alpha(@window_fg_color, 0.62);
+
+/* ── Typography ────────────────────────────────────────────────────────── */
+.mk-display { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+.mk-title-1 { font-size: 26px; font-weight: 800; letter-spacing: -0.015em; }
+.mk-title-2 { font-size: 20px; font-weight: 700; }
+.mk-heading { font-size: 15px; font-weight: 700; }
+.mk-body { font-size: 14px; }
+.mk-caption { font-size: 12px; color: @mk_muted; }
+.mk-numeric { font-feature-settings: "tnum"; }
+.mk-muted { color: @mk_muted; }
+.mk-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: @mk_muted; }
+
+/* ── Spacing helpers (boxes set spacing in code; these pad containers) ── */
+.mk-pad-8 { padding: 8px; }
+.mk-pad-12 { padding: 12px; }
+.mk-pad-16 { padding: 16px; }
+.mk-pad-24 { padding: 24px; }
+.mk-pad-32 { padding: 32px; }
+
+/* ── Surfaces ──────────────────────────────────────────────────────────── */
+/* A glass card: the standard container for dashboard tiles and panels. */
+.mk-card {
+  background-color: @mk_glass;
+  border: 1px solid @mk_glass_border;
+  border-radius: 18px;
+  padding: 16px;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.mk-card.activatable:hover { background-color: @mk_glass_strong; }
+.mk-card.selected,
+.mk-card:checked {
+  border-color: @mk_accent;
+  box-shadow: inset 0 0 0 1px @mk_accent;
+}
+.mk-hero {
+  border-radius: 28px;
+  padding: 24px;
+  background-image: linear-gradient(135deg, alpha(@mk_accent, 0.22), alpha(@mk_accent, 0.04));
+  border: 1px solid alpha(@mk_accent, 0.25);
+}
+/* A small rounded status chip: "Plugged In · Conservation", "Balanced" ... */
+.mk-pill {
+  border-radius: 999px;
+  padding: 4px 12px;
+  background-color: @mk_glass_strong;
+  font-size: 12px;
+  font-weight: 700;
+}
+.mk-pill.success { background-color: alpha(@mk_success, 0.18); color: @mk_success; }
+.mk-pill.warning { background-color: alpha(@mk_warning, 0.18); color: @mk_warning; }
+.mk-pill.danger { background-color: alpha(@mk_danger, 0.18); color: @mk_danger; }
+.mk-pill.accent { background-color: alpha(@mk_accent, 0.18); color: @mk_accent; }
+
+/* The power LED dot (Quiet blue, Balanced white, Performance red) */
+.mk-led { min-width: 10px; min-height: 10px; border-radius: 999px; }
+.mk-led.quiet { background-color: @mk_led_quiet; box-shadow: 0 0 8px alpha(@mk_led_quiet, 0.8); }
+.mk-led.balanced { background-color: @mk_led_balanced; box-shadow: 0 0 8px alpha(@mk_led_balanced, 0.6);
+                   border: 1px solid alpha(@window_fg_color, 0.25); }
+.mk-led.performance { background-color: @mk_led_performance; box-shadow: 0 0 8px alpha(@mk_led_performance, 0.8); }
+
+/* Big numbers on stat tiles */
+.mk-stat-value { font-size: 28px; font-weight: 800; font-feature-settings: "tnum"; }
+.mk-stat-label { font-size: 12px; font-weight: 600; color: @mk_muted; }
+
+/* A level bar that matches the cards */
+levelbar.mk-meter trough { border-radius: 999px; min-height: 6px; }
+levelbar.mk-meter block.filled { border-radius: 999px; background-color: @mk_accent; }
+
+/* Sidebar rows in NavigationSplitView apps */
+.navigation-sidebar.mk-sidebar row { border-radius: 10px; margin: 1px 6px; }
+
+/* An empty state that is not a full StatusPage */
+.mk-empty { padding: 32px; color: @mk_muted; }
+
+/* Overlay banners (countdown, flash) used by camera-style apps */
+.mk-overlay-number {
+  font-size: 120px; font-weight: 900; color: white;
+  text-shadow: 0 4px 24px alpha(black, 0.55);
+}
+.mk-flash { background-color: white; }
+
+/* Code blocks in Markdown views */
+.mk-code {
+  font-family: monospace;
+  background-color: @mk_glass_strong;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+/* A segmented control (linked toggle buttons): the chosen one in the accent */
+.mk-segmented > button { padding: 8px 12px; font-weight: 600; }
+.mk-segmented > button:checked { background-color: @mk_accent; color: @mk_accent_fg; }

@@ -1,0 +1,76 @@
+{
+  "$schema": "./schema/mk-config.schema.json",
+  "version": 1,
+  "profile": "auto",
+  "preset": "mac-glass",
+  "modules": {
+    "snapLayouts": true,
+    "dock": true,
+    "topBar": true,
+    "quickSettings": true,
+    "genie": true,
+    "appSwitcher": true,
+    "snip": true,
+    "mediaKeys": true,
+    "windowAnimations": true,
+    "workspaceFlow": true,
+    "dynamicIsland": true,
+    "deepFocus": true,
+    "dbusBridge": true,
+    "focusRing": true,
+    "showDesktop": true,
+    "colorPicker": true,
+    "glassControls": true,
+    "commandPalette": true,
+    "wallpaperShuffle": true,
+    "calendar": true,
+    "notificationCentre": true,
+    "screenshotActions": true,
+    "liveWallpaper": true,
+    "presetMenu": true
+  },
+  "apps": {
+    "notes": true,
+    "controlCenter": true,
+    "photoBooth": true,
+    "focusTimer": true,
+    "vault": true,
+    "speedtest": true,
+    "screensaver": true,
+    "shortcuts": true,
+    "companion": true,
+    "ocr": true,
+    "tour": true
+  },
+  "power": {
+    "bootProfile": "balanced",
+    "smartSwitching": false,
+    "onAC": "balanced",
+    "onBattery": "balanced",
+    "lowBattery": "power-saver",
+    "lowPercent": 20
+  },
+  "battery": {
+    "conservation": "keep"
+  },
+  "hardware": {
+    "codecs": true,
+    "nvidiaDriver": "auto",
+    "cuda": "auto",
+    "gamemode": true,
+    "gpuOffloadHelper": true,
+    "zram": "auto",
+    "sysrq": true,
+    "dnfParallelDownloads": 10
+  },
+  "audio": {
+    "dspPreset": "auto",
+    "autoPause": true
+  },
+  "shell": {
+    "blur": true
+  },
+  "notes": {
+    "vault": ""
+  }
+}

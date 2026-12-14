@@ -6,8 +6,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Every script in bin/ and assets/libexec/, sorted by its shebang, so a new
 # one is checked without being listed here.
-SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh browser/*/*.sh)
-PYTHON_FILES=(lib/mkworkstation/*.py docs/overview/*.py)
+shopt -s nullglob
+SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh browser/*/*.sh core/*.sh profiles/hardware/*.sh apps/*.sh apps/*/install.sh)
+PYTHON_FILES=(lib/mkworkstation/*.py apps/common/mkcommon/*.py tests/*.py docs/overview/*.py)
 for f in bin/* assets/libexec/*; do
     [[ -f "$f" ]] || continue
     case "$(head -n 1 "$f")" in
@@ -19,7 +20,8 @@ done
 for f in "${SHELL_FILES[@]}"; do
     bash -n "$f"
 done
-shellcheck "${SHELL_FILES[@]}"
+# -x -P SCRIPTDIR: follow the files a script sources (core/lib.sh) from its own folder
+shellcheck -x -P SCRIPTDIR "${SHELL_FILES[@]}"
 
 for f in "${PYTHON_FILES[@]}"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"

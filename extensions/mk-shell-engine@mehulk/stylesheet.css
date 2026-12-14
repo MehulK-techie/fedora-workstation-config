@@ -395,3 +395,38 @@
 .mk-palette-sub { color: rgba(255, 255, 255, 0.5); font-size: 9pt; }
 .mk-palette-badge { font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 99px;
   background-color: rgba(255, 255, 255, 0.10); color: rgba(255, 255, 255, 0.75); }
+
+/* Plugged in, charge held by conservation: never shown as on battery (panel.js BatteryTint) */
+#panel .power-status.mk-batt-conservation .system-status-icon,
+#panel .power-status.mk-batt-conservation StLabel { color: #5eb1ff; }
+#panel .power-status .mk-batt-badge { icon-size: 14px; margin-left: 2px; }
+
+/* ── Shell presets (shell-preset key; extension.js puts .mk-preset-<name> on the stage) ──
+   The preset's other keys (top-bar-style, dock-style, blur ...) do the heavy lifting; these
+   rules only add what those keys can't say. Values follow theme/tokens.json. */
+
+/* MacGlass: soft floating pills, generous radii, warm glass */
+.mk-preset-mac-glass #panel.mk-islands #panelLeft,
+.mk-preset-mac-glass #panel.mk-islands #panelCenter,
+.mk-preset-mac-glass #panel.mk-islands #panelRight { border-radius: 999px; }
+.mk-preset-mac-glass #panel .panel-button { transition-duration: 150ms; }
+.mk-preset-mac-glass .mk-glass-menu { border-radius: 18px; }
+
+/* HyprMinimal: a slim sharp bar, tight spacing, crisp workspace dots, no rounded glass */
+.mk-preset-hypr-minimal #panel { height: 26px; font-size: 0.92em; }
+.mk-preset-hypr-minimal #panel.mk-edge { background-color: rgba(10, 11, 14, 0.92);
+    border-bottom: 1px solid st-transparentize(-st-accent-color, 0.55); }
+.mk-preset-hypr-minimal #panel .panel-button { border-radius: 4px; padding: 0 6px; }
+.mk-preset-hypr-minimal #panel .mk-ws-anchor .workspace-dot { border-radius: 2px; }
+.mk-preset-hypr-minimal #panel .mk-ws-anchor .workspace-dot.mk-ws-active { background-color: -st-accent-color; }
+.mk-preset-hypr-minimal .mk-glass-menu { border-radius: 8px; }
+.mk-preset-hypr-minimal .mk-island-pill { border-radius: 6px; }
+
+/* FedoraClean: GNOME's own proportions, solid and calm */
+.mk-preset-fedora-clean #panel.mk-edge { background-color: rgba(0, 0, 0, 0.88); border-bottom: none; }
+.mk-preset-fedora-clean #panel .panel-button { border-radius: 99px; }
+.mk-preset-fedora-clean .mk-glass-menu { border-radius: 12px; }
+
+/* The preset pill's menu */
+.mk-preset-title { font-weight: 700; font-size: 0.85em; color: rgba(255, 255, 255, 0.6); }
+.mk-preset-blurb { font-size: 0.85em; color: rgba(255, 255, 255, 0.55); padding-left: 16px; }

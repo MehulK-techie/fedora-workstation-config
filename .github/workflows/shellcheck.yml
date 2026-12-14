@@ -1,15 +1,21 @@
-name: ShellCheck
+name: Verify
 
 on:
   push:
   pull_request:
 
 jobs:
-  lint:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install ruff
-        run: pipx install ruff
-      - name: Lint all scripts
-        run: ./scripts/lint.sh
+      - name: Install ruff, desktop-file-utils and GLib schema tools
+        run: |
+          pipx install ruff
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq desktop-file-utils libglib2.0-bin shellcheck gjs
+      # Static level of scripts/verify.sh: lint (bash -n, shellcheck, Python, JS), .desktop files,
+      # JSON and the config schema, GSettings schemas, extension metadata, unit tests.
+      # The screenshot and GNOME-session levels run on a desktop: scripts/verify.sh --all
+      - name: Verify (static)
+        run: ./scripts/verify.sh

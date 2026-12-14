@@ -14,6 +14,7 @@
 #      nvidia_wmi_ec is added with grubby (undo: sudo grubby --update-kernel=ALL --remove-args=acpi_backlight)
 #   4. a power-profiles service (tuned-ppd, Fedora's own), which Fn+Q and GNOME's Power Mode use
 #   5. mk-legion-helper and its polkit rule: battery conservation and Fn Lock without a password
+#      for administrators at the computer (assets/polkit/50-mk-legion.rules)
 #   6. with an NVIDIA GPU: RPM Fusion's akmod-nvidia, CUDA, nvidia-powerd and VA-API decoding,
 #      the suspend/resume services, and what to do once if Secure Boot is on
 # It never installs out-of-tree kernel modules (LenovoLegionLinux): if you have legion_laptop
@@ -133,6 +134,8 @@ fi
 echo "==> Battery conservation and Fn Lock"
 install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-legion-helper" /usr/local/libexec/mk-legion-helper
 install -m 644 "$SCRIPT_DIR/assets/polkit/io.github.mehulk.mk-legion.policy" /usr/share/polkit-1/actions/
+# no password for an administrator (wheel) at the computer; everyone else is asked for one
+install -D -m 644 "$SCRIPT_DIR/assets/polkit/50-mk-legion.rules" /etc/polkit-1/rules.d/50-mk-legion.rules
 if compgen -G "/sys/bus/platform/drivers/ideapad_acpi/VPC2004:*/conservation_mode" > /dev/null; then
     echo "    [+] Conservation mode: mk-legion conservation on (charging stops at ~80 %)"
 else

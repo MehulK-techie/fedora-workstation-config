@@ -105,6 +105,8 @@ export class ColorPicker {
     _read(x, y) {
         const shot = new Shell.Screenshot();
         shot.pick_color(x, y, (_s, res) => {
+            if (!this._button)
+                return;                   // (stopped while the pixel was being read)
             try {
                 const [ok, colour] = shot.pick_color_finish(res);
                 if (!ok)
@@ -118,7 +120,9 @@ export class ColorPicker {
         });
     }
 
-    // the grab and the overlay first, the cursor last: nothing can keep the overlay up
+    // the grab first, then the cursor, then the overlay: nothing can keep the overlay up
+    // (the cursor goes back BEFORE the overlay is destroyed: resetting it on the destroyed actor
+    // was the "already disposed" error after every pick)
     _end() {
         const overlay = this._overlay;
         this._overlay = null;
@@ -126,13 +130,15 @@ export class ColorPicker {
             this._modal?.close();
         } catch {}
         this._modal = null;
+        setCursor(overlay, false);
         if (overlay) {
             try {
                 Main.layoutManager.removeChrome(overlay);
             } catch {}
-            overlay.destroy();
+            try {
+                overlay.destroy();
+            } catch {}
         }
-        setCursor(overlay, false);
     }
 
     destroy() {

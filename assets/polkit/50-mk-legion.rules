@@ -1,0 +1,12 @@
+// MK Workstation (profiles/hardware/lenovo-legion-amd-nvidia.sh): battery conservation, the charge
+// limit and Fn Lock from MK Control Center or `mk legion` without a password, for an
+// administrator (wheel) sitting at the computer. Everyone else (other users, remote and
+// inactive sessions) gets the policy's default: an administrator password.
+// mk-legion-helper itself accepts only on/off and 50-100, so this grants nothing else.
+polkit.addRule(function (action, subject) {
+    if (action.id === "io.github.mehulk.mk-legion" &&
+        subject.local && subject.active && subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

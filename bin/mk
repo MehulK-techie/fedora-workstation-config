@@ -536,8 +536,8 @@ case "${1:-help}" in
         ;;
 
     power)
-        # Smart power profiles on laptops: mk power [status | on | off]
-        # Profiles now: mk power comfort | quiet | performance
+        # Power profiles: mk power [status | comfort | quiet | performance | smart on|off | boot PROFILE]
+        # (config.json "power": the login profile, and optional switching on plug/unplug)
         shift
         set_profile() {
             # power-profiles-daemon or tuned-ppd: the same D-Bus API GNOME's
@@ -547,29 +547,34 @@ case "${1:-help}" in
                 --method org.freedesktop.DBus.Properties.Set \
                 org.freedesktop.UPower.PowerProfiles ActiveProfile "<'$1'>" > /dev/null
         }
+        mk_conf() { PYTHONPATH="$HOME/.local/share/mk-workstation/lib" python3 -m mkcommon.config "$@"; }
         case "${1:-status}" in
-            comfort|balanced) set_profile balanced && echo "✔ Comfort: balanced speed and battery" ;;
-            quiet|power-saver) set_profile power-saver && echo "✔ Quiet: slower, cooler, quieter, longest battery" ;;
-            performance) set_profile performance && echo "✔ Performance: full speed (warmer, louder, more power)" ;;
+            comfort|balanced) set_profile balanced && echo "✔ Balanced (white LED): balanced speed and battery" ;;
+            quiet|power-saver) set_profile power-saver && echo "✔ Quiet (blue LED): slower, cooler, quieter, longest battery" ;;
+            performance) set_profile performance && echo "✔ Performance (red LED): full speed (warmer, louder, more power)" ;;
             status)
-                if [[ -x "$HOME/.local/bin/mk-power" ]]; then
-                    "$HOME/.local/bin/mk-power" status
-                fi
-                echo "Service: $(systemctl --user is-active mk-power.service 2>/dev/null || true)  (mk power on | off)"
+                [[ -x "$HOME/.local/bin/mk-power" ]] && "$HOME/.local/bin/mk-power" status
+                echo "Service:       $(systemctl --user is-active mk-power.service 2>/dev/null || true)"
                 ;;
-            on)
-                rm -f "$HOME/.config/mk-workstation/power-off"
-                "$REPO_DIR/sync.sh" > /dev/null
-                echo "✔ Smart power on: $(systemctl --user is-active mk-power.service 2>/dev/null || true)"
+            smart|on|off)
+                want=${2:-}
+                [[ "$1" == on ]] && want=on
+                [[ "$1" == off ]] && want=off
+                case "$want" in
+                    on) mk_conf set power.smartSwitching true && echo "✔ Plug/unplug switching on (power.onAC / onBattery / lowBattery in config.json)" ;;
+                    off) mk_conf set power.smartSwitching false && echo "✔ Plug/unplug switching off: Fn+Q and Quick Settings decide" ;;
+                    *) echo "Usage: mk power smart on|off" >&2; exit 2 ;;
+                esac
+                systemctl --user restart mk-power.service &> /dev/null || true
                 ;;
-            off)
-                mkdir -p "$HOME/.config/mk-workstation"
-                touch "$HOME/.config/mk-workstation/power-off"
-                systemctl --user disable --now mk-power.service &>/dev/null || true
-                echo "✔ Smart power off. Pick profiles yourself in Quick Settings."
+            boot)
+                case "${2:-}" in
+                    power-saver|balanced|performance|keep) mk_conf set power.bootProfile "\"$2\"" && echo "✔ At login: $2" ;;
+                    *) echo "Usage: mk power boot power-saver|balanced|performance|keep" >&2; exit 2 ;;
+                esac
                 ;;
             *)
-                echo "Usage: mk power [status | on | off | comfort | quiet | performance]" >&2
+                echo "Usage: mk power [status | comfort | quiet | performance | smart on|off | boot PROFILE]" >&2
                 exit 2
                 ;;
         esac
@@ -627,11 +632,13 @@ case "${1:-help}" in
         ;;
 
     notes)
-        # mk notes [today | serve | NOTE]: MK Notes; serve = phone sync without the window
+        # mk notes [today | quick | studio | serve | NOTE]: MK Notes; serve = phone sync without the window
         shift
         case "${1:-}" in
             "") setsid -f "$HOME/.local/bin/mk-notes" > /dev/null 2>&1 ;;
             today) setsid -f "$HOME/.local/bin/mk-notes" --daily > /dev/null 2>&1 ;;
+            quick) setsid -f "$HOME/.local/bin/mk-notes" --quick > /dev/null 2>&1 ;;
+            studio) shift; setsid -f "$HOME/.local/bin/mk-notes-studio" "$@" > /dev/null 2>&1 ;;
             serve) exec "$HOME/.local/bin/mk-notes" --serve ;;
             *) setsid -f "$HOME/.local/bin/mk-notes" "$*" > /dev/null 2>&1 ;;
         esac
@@ -734,7 +741,7 @@ case "${1:-help}" in
             rm -rf "$HOME/.local/share/gnome-shell/extensions/$ext"
         done
         rm -rf "$HOME/.local/share/mk-workstation/lib" "$HOME/.local/share/mk-workstation/config" "$HOME/.local/share/mk-workstation/assets"
-        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
+        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-notes-studio mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
             camera-controls fix-alt-tab close-workspace-apps; do
             rm -f "$HOME/.local/bin/$tool"
         done
@@ -1026,7 +1033,7 @@ KEYRING
         echo "  fingerprint  Enroll a finger for login and sudo (list, delete, settings)"
         echo "  focus      Start the focus timer: mk focus 25 \"Writing\" (also 1:30, 90s)"
         echo "  legion     Lenovo Legion: status, mode quiet|balanced|performance, conservation on|off, fnlock, brightness"
-        echo "  power      Smart power profiles on laptops: status, on, off; or comfort, quiet, performance"
+        echo "  power      Power profiles: status, comfort, quiet, performance; smart on|off; boot PROFILE"
         echo "  screensaver  Scenes when you step away: on, off, show, scene web|knight|matrix|aurora, delay N"
         echo "  notes      MK Notes: mk notes, mk notes today, mk notes serve (phone sync)"
         echo "  wallpaper  Next wallpaper (Super+W animates it), set FILE, list"

@@ -11,7 +11,7 @@ HP ENVY x360 Convertible 13-ay0xxx  (convertible)
   ✔ CPU           AMD Ryzen 5 4500U with Radeon Graphics · 6 threads · acpi-cpufreq
   ✔ Memory        7.1 GiB · effects auto (auto picks full)
   ✔ Video         AMD Renoir · GPU decodes H.264, HEVC, VP9
-  ✔ Battery       64% · smart power profiles (mk power)
+  ✔ Battery       64% · Balanced at login (mk power)
   ! Touch         touchscreen + stylus · no rotation sensor exposed by the firmware
   ✔ Fingerprint   Synaptics 06cb:00e7 · 1 finger(s) enrolled
   ✔ Camera        HP Wide Vision HD Camera · RGB: face unlock in good light (mk face)
@@ -24,7 +24,7 @@ HP ENVY x360 Convertible 13-ay0xxx  (convertible)
 | Fingerprint reader | fprintd lists a device | Turns on fingerprint for login, the lock screen and `sudo`, and keeps the password service off the reader (`scripts/fingerprint-pam.sh`, which backs up PAM first); `mk fingerprint` enrolls; a notice at login if no finger is enrolled | `setup.sh`, `scripts/fingerprint-pam.sh` |
 | Webcam (RGB or IR) | Video devices; IR in the name | Howdy face unlock; IR gets stricter defaults and `sudo` support, RGB asks first | `setup.sh`, `register-face.sh` |
 | GPU (Intel, AMD, NVIDIA) | `lspci` | The matching VA-API driver, so H.264/HEVC video decodes on the GPU | `setup.sh` |
-| Battery | `/sys/class/power_supply/BAT*` | Smart power profiles: performance on AC, balanced on battery, power-saver when low | `sync.sh`, `bin/mk-power` |
+| Battery | `/sys/class/power_supply/BAT*` | Balanced at login; optional switching on plug/unplug (`power.smartSwitching`); "Plugged In · Conservation" when the charge is held at ~80 % | `sync.sh`, `bin/mk-power`, `mkcommon.hardware` |
 | 2-in-1 / tablet | `hostnamectl chassis` | Installs `iio-sensor-proxy` for auto-rotation and tablet mode | `setup.sh` |
 | Touchpad | input devices | Tap to click, natural scrolling, 3- and 4-finger gestures | `sync.sh` |
 | Bluetooth / Airplane mode | `systemd-rfkill` masked | Unmasks it, so each radio's on/off state survives a reboot | `setup.sh` |

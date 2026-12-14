@@ -28,6 +28,11 @@
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
 //   modules/workspaceFlow.js     workspace switches glide (260 ms, EASE_OUT_EXPO) with a little depth
+//   modules/presetMenu.js        the top-bar preset pill: MacGlass, HyprMinimal, FedoraClean in one click
+//   modules/base.js              the Module base class new and reworked modules build on (AGENTS.md)
+// Each module has an id (config.json "modules.<id>"); ids listed in the disabled-modules key don't
+// start, and changing that key restarts the modules. shell-preset puts .mk-preset-<name> on the
+// stage, which stylesheet.css styles.
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import { HalfSwap, SnapLayouts, bindSnapLayouts, unbindSnapLayouts } from './modules/tiling.js';
@@ -54,6 +59,7 @@ import { LiveWallpaper } from './modules/liveWallpaper.js';
 import { Panel } from './modules/panel.js';
 import { ControlCenter } from './modules/controlCenter.js';
 import { UNIFIED, isActive, watch } from './modules/conflicts.js';
+import { PresetMenu } from './modules/presetMenu.js';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
@@ -73,6 +79,9 @@ export default class MKShellEngine extends Extension {
             return GLib.SOURCE_REMOVE;
         });
         this._unwatch = watch(() => this._syncWallpaper());
+        this._presetId = this._settings.connect('changed::shell-preset', () => this._syncPreset());
+        this._syncPreset();
+        this._disabledId = this._settings.connect('changed::disabled-modules', () => this._restartParts());
         this._sessionId = Main.sessionMode.connect('updated', () => this._syncSession());
         this._syncSession();
     }
@@ -80,7 +89,7 @@ export default class MKShellEngine extends Extension {
     _syncWallpaper() {
         if (this._wallpaperIdle)
             return;                                  // (not yet: see enable)
-        const yours = !isActive(UNIFIED);
+        const yours = !isActive(UNIFIED) && !this._settings.get_strv('disabled-modules').includes('liveWallpaper');
         if (yours && !this._wallpaper) {
             try {
                 this._wallpaper = new LiveWallpaper();
@@ -101,6 +110,37 @@ export default class MKShellEngine extends Extension {
         this._wallpaper = null;
     }
 
+    // .mk-preset-<name> on the stage: stylesheet.css styles each preset under it
+    _syncPreset() {
+        const want = `mk-preset-${this._settings.get_string('shell-preset')}`;
+        for (const c of (Main.uiGroup.get_style_class_name() ?? '').split(/\s+/))
+            if (c.startsWith('mk-preset-') && c !== want)
+                Main.uiGroup.remove_style_class_name(c);
+        Main.uiGroup.add_style_class_name(want);
+    }
+
+    _clearPreset() {
+        for (const c of (Main.uiGroup.get_style_class_name() ?? '').split(/\s+/))
+            if (c.startsWith('mk-preset-'))
+                Main.uiGroup.remove_style_class_name(c);
+    }
+
+    // disabled-modules changed: stop everything and start what's still on (one idle later, so a
+    // burst of changes restarts once)
+    _restartParts() {
+        if (this._restartIdle || !this._running)
+            return;
+        this._restartIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._restartIdle = 0;
+            if (this._running) {
+                this._stopParts();
+                this._startParts();
+            }
+            this._syncWallpaper();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _syncSession() {
         const locked = Main.sessionMode.isLocked;
         if (locked && this._running)
@@ -114,7 +154,9 @@ export default class MKShellEngine extends Extension {
         this._parts = [];
         this._started = [];
         this._failed = [];
-        this._start('snap layouts', () => {
+        this._skipped = [];
+        this._disabled = new Set(this._settings.get_strv('disabled-modules'));
+        this._start('snapLayouts', 'snap layouts', () => {
             const snap = new SnapLayouts();
             bindSnapLayouts(this, snap);
             const swap = new HalfSwap();          // Super+Left / Right
@@ -124,35 +166,37 @@ export default class MKShellEngine extends Extension {
                 snap.destroy();
             }};
         });
-        this._start('dock', () => (this._dock = new Dock(this._settings)));
+        this._start('dock', 'dock', () => (this._dock = new Dock(this._settings)));
         // the islands top bar blurs each island; the plain panel blur only without it
-        this._start('top bar', () => new Panel(this._settings));
-        this._start('quick settings', () => new ControlCenter(this._settings));
-        this._start('genie', () => new MagicLamp(() => this._dock));
-        this._start('app switcher', () => new AppSwitcher());
-        this._start('snip', () => new Snip(this._settings));
-        this._start('media keys', () => new MediaKeys(this._settings));
-        this._start('window animations', () => new WindowAnimations());
-        this._start('workspace flow', () => new WorkspaceFlow());
-        this._start('dynamic island', () => new Island());
-        this._start('deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
-        this._start('d-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
+        this._start('topBar', 'top bar', () => new Panel(this._settings));
+        this._start('quickSettings', 'quick settings', () => new ControlCenter(this._settings));
+        this._start('genie', 'genie', () => new MagicLamp(() => this._dock));
+        this._start('appSwitcher', 'app switcher', () => new AppSwitcher());
+        this._start('snip', 'snip', () => new Snip(this._settings));
+        this._start('mediaKeys', 'media keys', () => new MediaKeys(this._settings));
+        this._start('windowAnimations', 'window animations', () => new WindowAnimations());
+        this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
+        this._start('dynamicIsland', 'dynamic island', () => new Island());
+        this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
+        this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
             () => ({started: this._started ?? [], failed: this._failed ?? []})));
-        this._start('focus ring', () => new FocusRing(this._settings));
-        this._start('show desktop', () => new ShowDesktop());
-        this._start('color picker', () => (this._picker = new ColorPicker()));
-        this._start('glass controls', () => new GlassControls(this._settings));
-        this._start('command palette', () => new CommandPalette(this._settings,
+        this._start('focusRing', 'focus ring', () => new FocusRing(this._settings));
+        this._start('showDesktop', 'show desktop', () => new ShowDesktop());
+        this._start('colorPicker', 'color picker', () => (this._picker = new ColorPicker()));
+        this._start('glassControls', 'glass controls', () => new GlassControls(this._settings));
+        this._start('commandPalette', 'command palette', () => new CommandPalette(this._settings,
             {shuffle: () => this._wallpaper?.random(), pickColor: () => this._picker?.pick()}));
-        this._start('wallpaper shuffle', () => (this._wallpaper = new WallpaperEngine(this._settings)));
-        this._start('calendar', () => new CalendarDeck(this._settings));
-        this._start('notification centre', () => new NotifyCenter());
-        this._start('screenshot actions', () => new ScreenshotActions());
+        this._start('wallpaperShuffle', 'wallpaper shuffle', () => (this._wallpaper = new WallpaperEngine(this._settings)));
+        this._start('calendar', 'calendar', () => new CalendarDeck(this._settings));
+        this._start('notificationCentre', 'notification centre', () => new NotifyCenter());
+        this._start('screenshotActions', 'screenshot actions', () => new ScreenshotActions());
+        this._start('presetMenu', 'preset menu', () => new PresetMenu(this._settings));
         // one line in the journal that says it all (journalctl --user -b | grep mk-shell-engine)
         if (this._failed.length)
             console.warn(`mk-shell-engine: ${this._started.length} modules started; failed: ${this._failed.join(', ')}`);
         else
-            console.log(`mk-shell-engine: all ${this._started.length} modules initialized`);
+            console.log(`mk-shell-engine: all ${this._started.length} modules initialized` +
+                (this._skipped.length ? ` (off in config.json: ${this._skipped.join(', ')})` : ''));
         if (Main.layoutManager._startingUp && !this._bootFaded)
             this._bootFade();
     }
@@ -232,7 +276,11 @@ export default class MKShellEngine extends Extension {
         this._deepFocus = this._wallpaper = this._picker = null;
     }
 
-    _start(name, make) {
+    _start(id, name, make) {
+        if (this._disabled.has(id)) {
+            this._skipped.push(name);
+            return;
+        }
         try {
             this._parts.push(make());
             this._started.push(name);
@@ -246,6 +294,13 @@ export default class MKShellEngine extends Extension {
         if (this._sessionId)
             Main.sessionMode.disconnect(this._sessionId);
         this._sessionId = 0;
+        for (const id of [this._presetId, this._disabledId].filter(Boolean))
+            this._settings.disconnect(id);
+        this._presetId = this._disabledId = 0;
+        if (this._restartIdle)
+            GLib.source_remove(this._restartIdle);
+        this._restartIdle = 0;
+        this._clearPreset();
         this._stopParts();
         if (this._wallpaperIdle)
             GLib.source_remove(this._wallpaperIdle);

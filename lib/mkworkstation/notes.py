@@ -53,7 +53,7 @@ def code_css(dark):
 
 
 def load_conf():
-    conf = {"NOTES_DIR": "~/Notes", "SYNC_PORT": "8765", "HISTORY": "on"}
+    conf = {"NOTES_DIR": "", "SYNC_PORT": "8765", "HISTORY": "on"}
     for path in CONF_FILES:
         try:
             for line in path.read_text().splitlines():
@@ -63,6 +63,28 @@ def load_conf():
         except OSError:
             pass
     return conf
+
+
+def default_root(conf=None):
+    """Where the vault lives, first match wins:
+    1. "notes.vault" in ~/.config/mk-workstation/config.json
+    2. NOTES_DIR= in notes.conf (yours, then MK's shipped copy)
+    3. ~/Notes, if you already have it (earlier MK Notes and Obsidian vaults stay put)
+    4. ~/Documents/MK-Notes"""
+    try:
+        data = json.loads((CONFIG_DIR / "config.json").read_text())
+        chosen = ((data.get("notes") or {}).get("vault") or "").strip()
+        if chosen:
+            return Path(os.path.expanduser(chosen))
+    except (OSError, ValueError, AttributeError):
+        pass
+    conf = conf if conf is not None else load_conf()
+    if conf.get("NOTES_DIR", "").strip():
+        return Path(os.path.expanduser(conf["NOTES_DIR"].strip()))
+    home = Path.home()
+    if (home / "Notes").is_dir():
+        return home / "Notes"
+    return home / "Documents" / "MK-Notes"
 
 
 def digest(data):
@@ -80,7 +102,7 @@ def safe_name(title):
 class Vault:
     def __init__(self, root=None):
         conf = load_conf()
-        self.root = Path(os.path.expanduser(root or conf["NOTES_DIR"])).resolve()
+        self.root = Path(os.path.expanduser(root) if root else default_root(conf)).resolve()
         self.attachments = self.root / "attachments"
         self.meta_dir = self.root / ".mknotes"
         self.history_enabled = conf.get("HISTORY", "on") != "off"
@@ -239,6 +261,51 @@ class Vault:
         self.state["colors"].pop(rel, None)
         self.state["deleted"][rel] = time.time()
         self.save_state()
+
+    def trashed(self):
+        """Notes in .trash/, newest first: dicts with rel (inside .trash), title, folder, mtime."""
+        trash = self.root / ".trash"
+        out = []
+        for path in trash.rglob("*.md") if trash.is_dir() else ():
+            parts = path.relative_to(trash).parts
+            out.append({"rel": "/".join(parts), "title": path.stem, "folder": "/".join(parts[:-1]),
+                        "mtime": path.stat().st_mtime, "size": path.stat().st_size})
+        out.sort(key=lambda n: n["mtime"], reverse=True)
+        return out
+
+    def read_trashed(self, rel):
+        try:
+            return self._trash_path(rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError, ValueError):
+            return ""
+
+    def _trash_path(self, rel):
+        trash = (self.root / ".trash").resolve()
+        full = (trash / rel).resolve()
+        if trash not in full.parents:
+            raise ValueError(f"outside the trash: {rel}")
+        return full
+
+    def restore(self, rel):
+        """Bring a note back from .trash/ to where it was (a new name if that's taken)."""
+        source = self._trash_path(rel)
+        folder = Path(rel).parent.as_posix()
+        folder = "" if folder == "." else folder
+        new_rel = self.unique(folder, source.stem)
+        self.path(new_rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(self.path(new_rel)))
+        self.state["deleted"].pop(new_rel, None)
+        self.save_state()
+        return new_rel
+
+    def purge(self, rel=None):
+        """Delete one trashed note for good, or (rel None) empty the trash."""
+        if rel is None:
+            trash = self.root / ".trash"
+            if trash.is_dir():
+                shutil.rmtree(trash)
+            return
+        self._trash_path(rel).unlink(missing_ok=True)
 
     # ---------- attachments ----------
     def save_attachment(self, data, ext, stem=None):

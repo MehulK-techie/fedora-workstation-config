@@ -104,6 +104,16 @@ PY
     done
     result "$bad" "extension metadata" "MK extensions declare GNOME 51"
 
+    if command -v gjs > /dev/null; then
+        bad=0
+        for t in tests/js/*.test.js; do
+            out=$(gjs -m "$t" 2> /dev/null) || bad=1
+            grep -q '^FAIL' <<< "$out" && { printf '%s\n' "$out" | grep '^FAIL'; bad=1; }
+        done
+        result "$bad" "shell engine unit tests (gjs)" "shell engine unit tests (gjs): $(cat tests/js/*.test.js | grep -c "check('")"" checks"
+    else
+        skip "gjs not installed: shell engine unit tests skipped"
+    fi
     if out=$(python3 -m unittest discover -s tests 2>&1); then
         pass "unit tests: $(grep -oE 'Ran [0-9]+ tests' <<< "$out")"
     else

@@ -220,11 +220,9 @@ else
 fi
 if compgen -G "/sys/class/power_supply/BAT*" > /dev/null; then
     if systemctl --user is-active mk-power.service &>/dev/null; then
-        ok "Smart power: $("$HOME/.local/bin/mk-power" status 2>/dev/null | sed 's/^Power: //')"
-    elif [[ -f "$HOME/.config/mk-workstation/power-off" ]]; then
-        ok "Smart power is off (your choice; mk power on)"
+        ok "Power: $("$HOME/.local/bin/mk-power" status 2>/dev/null | head -n 1 | sed 's/^Profile now: *//')"
     else
-        warn "Smart power isn't running" "Run: mk power on"
+        warn "mk-power isn't running (the login power profile isn't applied)" "Run: mk sync"
     fi
 fi
 shortcuts=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "/mk-" | wc -l)

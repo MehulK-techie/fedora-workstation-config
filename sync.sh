@@ -475,13 +475,15 @@ systemctl --user daemon-reload 2>/dev/null \
         mk-storage-sense.timer &>/dev/null \
     || echo "    [*] Couldn't enable the update check and reminders (no systemd user session)"
 
-# Laptops: smart power profiles (performance plugged in, balanced on battery,
-# power-saver when low; config/power.conf). Event-driven, so it costs nothing
-# while idle. `mk power off` turns it off and it stays off.
-if compgen -G "/sys/class/power_supply/BAT*" > /dev/null && [[ ! -f "$HOME/.config/mk-workstation/power-off" ]]; then
+# Laptops: mk-power sets config.json's power.bootProfile at login (Balanced: the white LED;
+# nothing forces Performance), battery.conservation if you set it, and switches on plug/unplug
+# only with power.smartSwitching. Event-driven, so it costs nothing while idle.
+# (The old `mk power off` marker is dropped: with switching off by default it has nothing to stop.)
+rm -f "$HOME/.config/mk-workstation/power-off"
+if compgen -G "/sys/class/power_supply/BAT*" > /dev/null; then
     cat > "$UNIT_DIR/mk-power.service" << 'UNIT'
 [Unit]
-Description=Smart power profiles (MK Workstation)
+Description=Power profile at login (MK Workstation)
 After=graphical-session.target
 PartOf=graphical-session.target
 

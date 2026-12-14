@@ -27,7 +27,7 @@ Every command, file and format. How the parts fit together is in
 | `mk device` | What this computer has and what MK tunes for it ([HARDWARE.md](HARDWARE.md)) |
 | `mk fingerprint [enroll [FINGER]\|list\|delete\|settings\|check]` | Fingerprint enrollment for login and sudo; `check` reports why the lock screen may not use it |
 | `mk focus [DURATION] ["LABEL"]` | Start the focus timer in the background (`25`, `1:30`, `90s`) |
-| `mk power [status\|on\|off]` | Smart power profiles on laptops |
+| `mk power [status\|comfort\|quiet\|performance\|smart on\|off\|boot PROFILE]` | Power profiles on laptops (config.json `power`) |
 | `mk screensaver [on \| off \| show [SCENE] \| scene NAME \| delay SECONDS \| list]` | Screensaver scenes when you step away |
 | `mk welcome variety on\|off` · `birthday [YYYY-]MM-DD` · `lines` | A different greeting each time; a birthday greeting and countdown; edit your own lines |
 | `mk wallpaper [next \| set FILE \| list]` | The still wallpaper: Pictures/Wallpapers, the pictures directly in Pictures, then MK's own six (`Super+W` opens the 3 x 3 grid to pick one; `random` takes any one; with the contour-trace transition; `wallpaper-shuffle-minutes` shuffles on a timer) |
@@ -68,7 +68,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `mk-screensaver [show [SCENE] \| list]` | login | Watches for idle time and plays a scene; `show` plays one now |
 | `mk-timer [DURATION [LABEL]]` | via Companion | Focus timer; `mk-timer 25`, `mk-timer 1:30 "Reading"` start it in the background |
 | `mk-reminders [snooze ID SECONDS]` | timer | Fires due reminders and the morning brief |
-| `mk-power [status]` | service | Smart power profiles (laptops) |
+| `mk-power [status]` | service | The login power profile, conservation, optional plug/unplug switching (laptops) |
 | `mk-voice [say\|render\|install\|remove\|status]` | login | Spoken greeting (cached WAV) |
 | `mk-sound [on\|off\|status]` | login | Speaker tuning profile |
 | `ocr-snip` | Super+Shift+C | Copy text from a screen area |
@@ -106,7 +106,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `android/` | Android WebView wrapper for the phone app | `scripts/build-apk.sh` |
 | `config/dock.conf` | `MAGNIFY=`, `MAGNIFY_SPREAD=`, `MAGNIFY_MS=` | mk-indicator (dock magnification) |
 | `~/.config/mk-workstation/timer.conf` | `SILENCE=`, `AMBIENT=`, `AMBIENT_IDLE=` (s), `SOUND=` (none, chime, bell, soft, alarm); the scene comes from `screensaver.conf` | `mk-timer` (written by its window) |
-| `config/power.conf` | `ON_AC=`, `ON_BATTERY=`, `LOW_BATTERY=`, `LOW_PERCENT=` | `mk-power` |
+| `config/mk-config.defaults.json` | every user choice; schema in `config/schema/` | everything (see ARCHITECTURE.md) |
 | `config/enabled-extensions.txt` | one UUID per line | `sync.sh` |
 | `config/extension-settings/<uuid>.dconf` | `# dconf path: …` header, then `dconf dump` output | `sync.sh` |
 | `config/burn-my-windows-profile.conf` | Burn My Windows profile keyfile | `sync.sh` |
@@ -143,8 +143,8 @@ empty means none. Group `-` applies but hides the line.
 | `~/.local/share/mk-workstation/voice/` | Natural voice (Piper + British "Alan" model, ~260 MB) | Yes: `mk welcome voice remove` |
 | `~/.cache/mk-workstation/timer.json` · `welcome.wav` | Timer state for the top bar · rendered greeting | Yes |
 | `~/.config/mk-workstation/dock.conf` | Your dock magnification values | Yes |
-| `~/.config/mk-workstation/power.conf` | Your power profile choices (same keys as `config/power.conf`) | Yes |
-| `~/.config/mk-workstation/power-off` | Present after `mk power off` | Yes: `mk power on` |
+| `~/.config/mk-workstation/config.json` | Your choices (preset, modules, apps, power, hardware...) | Yes |
+| `~/.config/mk-workstation/power.conf` | Old-style power choices (`ON_AC=` ...): still honoured, turns plug/unplug switching on | Yes |
 | `~/.config/mk-workstation/backups/` | Settings snapshots; `original-dconf.ini` is your pre-MK desktop | Keep `original-dconf.ini` |
 | `~/.local/share/mk-workstation/companion.json` | Your notes and tasks | **No**: it's your data |
 | `~/.local/share/mk-workstation/reminders-state.json` | Which reminders already fired | Yes (due ones may fire again) |

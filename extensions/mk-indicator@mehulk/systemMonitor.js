@@ -91,6 +91,14 @@ function findSensors() {
             break;
         }
     }
+    // the charger (ADP*, AC*, ACAD): while it's online the battery is never "discharging", even
+    // when firmware says so at the conservation cap
+    for (const ac of ['ADP0', 'ADP1', 'AC', 'AC0', 'ACAD']) {
+        if (read(`/sys/class/power_supply/${ac}/online`) !== null) {
+            sensors.adapter = `/sys/class/power_supply/${ac}/online`;
+            break;
+        }
+    }
     return sensors;
 }
 
@@ -180,6 +188,9 @@ class Sampler {
         if (this.sensors.battery) {
             const b = this.sensors.battery;
             s.batteryStatus = (read(`${b}/status`) || '').trim();
+            if (this.sensors.adapter && (read(this.sensors.adapter) || '').trim() === '1' &&
+                s.batteryStatus === 'Discharging')
+                s.batteryStatus = 'Not charging';
             let power = readInt(`${b}/power_now`);
             if (!power) {
                 const current = readInt(`${b}/current_now`), voltage = readInt(`${b}/voltage_now`);

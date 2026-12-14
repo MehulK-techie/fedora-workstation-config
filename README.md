@@ -175,7 +175,7 @@ Most Fedora post-install scripts ([fedorable](https://github.com/chetripley/fedo
 - **Reminders:** on any note or task, in 10 min, at 18:00, or every day; they fire even with the Companion closed, with Open and Snooze
 - **Capture from the terminal:** `mk note "idea"`, `mk task "pay rent" 18:00`, `mk remind "stretch" 45m`, `mk list`
 - **Focus mode:** the timer can silence notifications while it counts and puts them back afterwards
-- **Smart power (laptops):** performance when plugged in, balanced on battery, power-saver below 25%, switching by itself; `mk power off` if you'd rather choose
+- **Power (laptops):** every login starts in Balanced (the white LED on a Legion), and Fn+Q or Quick Settings stay in charge; `mk power smart on` adds switching on plug/unplug, `mk power boot PROFILE` changes the login profile (both stored in `~/.config/mk-workstation/config.json`)
 - **Morning brief:** one notification a day with your open tasks and today's reminders
 - **Housekeeping:** Trash and temp files older than 30 days are cleared automatically; slow search providers are skipped so overview search stays instant
 - **Focus timer:** type a time and press Enter, hides while it counts, a full-screen pixel celebration with a chime (or a sound you pick, or silence)
@@ -269,7 +269,7 @@ Edit [`apps/flatpaks.txt`](apps/flatpaks.txt) and [`apps/dnf-packages.txt`](apps
 | `mk shortcuts` | | Shortcuts window: see, change, add or reset shortcuts (also Super+/) |
 | `mk note` · `mk task` · `mk remind` · `mk list` | | Add notes and tasks (with reminders) from a terminal; list them |
 | `mk focus 25 "Label"` | | Start the focus timer in the background |
-| `mk power` | | Smart power profiles: status, on, off |
+| `mk power` | | Power profiles: status, comfort, quiet, performance; `smart on\|off`; `boot PROFILE` |
 | `mk device` | | What this computer has and what MK tunes for it |
 | `mk fingerprint` | | Enroll a finger for login and sudo (`list`, `delete`) |
 | `mk welcome` | | Welcome light and greeting: on, off, test, edit, title, voice |
@@ -369,7 +369,7 @@ Every screenshot is saved to `~/Pictures/Screenshots` and copied to the clipboar
 ├── config/
 │   ├── shortcuts.conf           Every keyboard shortcut (group | label | target | keys)
 │   ├── brand.conf               The name shown in MK's windows and top bar
-│   ├── dock.conf · power.conf   Dock magnification; smart power thresholds
+│   ├── dock.conf               Dock magnification
 │   ├── enabled-extensions.txt   The four third-party extensions a fresh install adds
 │   ├── extension-settings/      One saved .dconf per extension
 │   └── *.dconf                  Reference snapshots written by mk export

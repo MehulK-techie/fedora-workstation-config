@@ -17,31 +17,48 @@ With no PARTS it does everything (--all). Name parts to do only those:
   --core      DNF settings, RPM Fusion, the package list, codecs, hardware, memory tuning
   --apps      Flatpaks, MK's system helpers, face unlock (Howdy)
   --shell     the desktop: extensions, settings, shortcuts, MK's apps (runs sync.sh as you)
-  --legion    Lenovo Legion: brightness, power modes, battery conservation, NVIDIA
-              (part of --all, where it does something only on a Legion; named, it runs on
-              any Lenovo with the ideapad driver)
+  --hardware  the hardware profile (profiles/hardware/): codecs and video decoding for the
+              GPUs found, Vulkan, GameMode, zram, SysRq, power modes; on a Legion also
+              brightness, conservation, Fn Lock and the NVIDIA driver
+  --legion    the same as --hardware --profile legion (any Lenovo with ideapad_acpi)
   --dev       developer tools (apps/dev-packages.txt); not part of --all
-  --all       --core --apps --shell --legion
+  --all       --core --apps --hardware --shell
 
-  --no-face   Skip Howdy face unlock (it is also skipped when no camera exists)
-  -h, --help  Show this help
+  --profile auto|legion|generic   which hardware profile (default: config.json's "profile",
+                                  else detected: profiles/hardware/detect.sh)
+  --skip-apps  no Flatpaks and no MK app launchers (system tools and the desktop still sync)
+  --dry-run    print what would change and change nothing (no sudo needed)
+  --no-face    Skip Howdy face unlock (it is also skipped when no camera exists)
+  -h, --help   Show this help
 EOF
 }
 
 INSTALL_FACE=1
-FORCE_LEGION=0
+PROFILE=auto
+SKIP_APPS=0
+DRY_RUN=0
 PARTS=()
-for arg in "$@"; do
-    case "$arg" in
+ARGS=("$@")
+while (( $# )); do
+    case "$1" in
         --no-face) INSTALL_FACE=0 ;;
-        --all) PARTS+=(core apps shell legion) ;;
-        --core|--apps|--shell|--dev) PARTS+=("${arg#--}") ;;
-        --legion) PARTS+=(legion); FORCE_LEGION=1 ;;
+        --all) PARTS+=(core apps hardware shell) ;;
+        --core|--apps|--shell|--dev|--hardware) PARTS+=("${1#--}") ;;
+        --legion) PARTS+=(hardware); PROFILE=legion ;;
+        --profile) PROFILE=${2:-}; shift ;;
+        --profile=*) PROFILE=${1#--profile=} ;;
+        --skip-apps) SKIP_APPS=1 ;;
+        --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
-        *) echo "[-] Unknown option: $arg" >&2; usage >&2; exit 2 ;;
+        *) echo "[-] Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
+    shift
 done
-(( ${#PARTS[@]} )) || PARTS=(core apps shell legion)
+case "$PROFILE" in
+    auto|legion|generic) ;;
+    *) echo "[-] --profile takes auto, legion or generic (got: ${PROFILE:-nothing})" >&2; exit 2 ;;
+esac
+(( ${#PARTS[@]} )) || PARTS=(core apps hardware shell)
 # want PART: true when this run includes it
 want() {
     local p
@@ -49,11 +66,53 @@ want() {
     return 1
 }
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# --dry-run: the plan, with nothing changed (and no sudo needed)
+if (( DRY_RUN )); then
+    REAL_USER="${SUDO_USER:-$USER}"
+    USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
+    export MK_USER_HOME="$USER_HOME" DRY_RUN
+    # shellcheck source=core/lib.sh
+    . "$SCRIPT_DIR/core/lib.sh"
+    RESOLVED=$(mk_resolve_profile "$PROFILE")
+    echo "[dry-run] MK Workstation setup: nothing will be changed"
+    echo "    Parts:   ${PARTS[*]}"
+    echo "    Profile: $RESOLVED ($(mk_profile_script "$RESOLVED"))"
+    if want core; then
+        echo "==> core"
+        mapfile -t PKGS < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/dnf-packages.txt" 2> /dev/null || true)
+        MISSING=()
+        for p in "${PKGS[@]}"; do rpm -q "$p" &> /dev/null || MISSING+=("$p"); done
+        echo "    [dry-run] dnf.conf: max_parallel_downloads=$(mk_config_get hardware.dnfParallelDownloads 10), fastestmirror, defaultyes"
+        rpm -q rpmfusion-free-release &> /dev/null || echo "    [dry-run] add RPM Fusion free and nonfree"
+        echo "    [dry-run] install ${#MISSING[@]} of ${#PKGS[@]} packages: ${MISSING[*]:-none}"
+        echo "    [dry-run] write /etc/sysctl.d/99-mk-desktop.conf, systemd shutdown drop-ins, faillock (5 tries)"
+    fi
+    if want apps && (( !SKIP_APPS )); then
+        echo "==> apps"
+        while read -r app; do
+            flatpak info --system "$app" &> /dev/null || echo "    [dry-run] flatpak install $app"
+        done < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/flatpaks.txt" 2> /dev/null || true)
+        echo "    [dry-run] install MK's polkit helpers to /usr/local/libexec"
+    fi
+    if want hardware; then
+        bash "$(mk_profile_script "$RESOLVED")" --dry-run
+    fi
+    if want shell; then
+        SYNC_ARGS=(--dry-run)
+        (( SKIP_APPS )) && SYNC_ARGS+=(--skip-apps)
+        echo "==> shell (sync.sh as $REAL_USER)"
+        "$SCRIPT_DIR/sync.sh" "${SYNC_ARGS[@]}" || true
+    fi
+    exit 0
+fi
+
 # ./setup.sh works too: it asks for your password and runs itself with sudo,
 # keeping you as the desktop user whose settings get applied.
 if [[ $EUID -ne 0 ]]; then
     echo "[*] setup.sh needs administrator rights; asking sudo..."
-    exec sudo --preserve-env=DISPLAY,WAYLAND_DISPLAY "$0" "$@"
+    exec sudo --preserve-env=DISPLAY,WAYLAND_DISPLAY "$0" "${ARGS[@]}"
 fi
 
 # shellcheck source=/dev/null
@@ -72,12 +131,18 @@ LOG_FILE="/var/log/mk-workstation-setup.log"
 exec > >(tee -a "$LOG_FILE") 2>&1
 echo "[+] $(date -Is) MK Workstation setup started (log: $LOG_FILE)"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REAL_USER="${SUDO_USER:-$USER}"
 REAL_UID=$(id -u "$REAL_USER")
 USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
 USER_RUNTIME="/run/user/$REAL_UID"
 WARNINGS=()
+# The shared library (run, put, mk_config_get, the hardware profiles), reading the desktop
+# user's ~/.config/mk-workstation/config.json. setup.sh's own ensure_pkgs below replaces its one.
+export MK_USER_HOME="$USER_HOME"
+# shellcheck source=core/lib.sh
+. "$SCRIPT_DIR/core/lib.sh"
+DNF_PARALLEL=$(mk_config_get hardware.dnfParallelDownloads 10)
+[[ "$DNF_PARALLEL" =~ ^[0-9]+$ ]] && (( DNF_PARALLEL >= 1 && DNF_PARALLEL <= 20 )) || DNF_PARALLEL=10
 
 # Run a command as the desktop user inside their live session. Under sudo the
 # session bus address is lost, so gsettings would otherwise write nowhere.
@@ -109,7 +174,7 @@ if [[ -f "$DNF_CONF" ]]; then
     [[ -f "${DNF_CONF}.bak" ]] || cp -a "$DNF_CONF" "${DNF_CONF}.bak"
     sed -i -E '/^[[:space:]]*(max_parallel_downloads|fastestmirror|defaultyes)[[:space:]]*=/d' "$DNF_CONF"
     grep -q '^\[main\]' "$DNF_CONF" || echo '[main]' >> "$DNF_CONF"
-    sed -i '/^\[main\]/a max_parallel_downloads=10\nfastestmirror=True\ndefaultyes=True' "$DNF_CONF"
+    sed -i "/^\[main\]/a max_parallel_downloads=${DNF_PARALLEL}\nfastestmirror=True\ndefaultyes=True" "$DNF_CONF"
 fi
 
 # 2. Repositories: RPM Fusion and Microsoft's VS Code repo
@@ -230,32 +295,8 @@ for pkg in "${REMOVE_PKGS[@]}"; do
     fi
 done
 
-# 5. Multimedia codecs & hardware video decoding (RPM Fusion)
-echo "==> Enabling full multimedia codecs..."
-if rpm -q ffmpeg-free &>/dev/null && ! rpm -q ffmpeg &>/dev/null; then
-    dnf swap -y ffmpeg-free ffmpeg --allowerasing || WARNINGS+=("Could not replace ffmpeg-free with the full ffmpeg")
-fi
-
-GPU_INFO=$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)
-if grep -qwE 'AMD|ATI' <<< "$GPU_INFO" && ! rpm -q mesa-va-drivers-freeworld &>/dev/null; then
-    echo "==> AMD graphics: enabling hardware video decoding..."
-    if rpm -q mesa-va-drivers &>/dev/null; then
-        dnf swap -y mesa-va-drivers mesa-va-drivers-freeworld --allowerasing \
-            || WARNINGS+=("Could not install mesa-va-drivers-freeworld (AMD video decoding)")
-    else
-        ensure_pkgs mesa-va-drivers-freeworld
-    fi
-fi
-if grep -qw Intel <<< "$GPU_INFO"; then
-    echo "==> Intel graphics: enabling hardware video decoding..."
-    ensure_pkgs intel-media-driver
-fi
-if grep -qiw nvidia <<< "$GPU_INFO"; then
-    ensure_pkgs libva-nvidia-driver
-    if ! rpm -q akmod-nvidia &>/dev/null; then
-        WARNINGS+=("NVIDIA GPU found: the proprietary driver isn't installed automatically (Secure Boot needs key enrollment); see docs/GUIDE.md")
-    fi
-fi
+# 5. Multimedia codecs and hardware video decoding: the hardware profile does these now
+#    (profiles/hardware/generic.sh, for the GPUs this computer really has), part "hardware".
 
 fi  # (core)
 
@@ -263,7 +304,9 @@ if want apps; then
 # 6. Flathub Core Runtime
 echo "==> Configuring Flathub..."
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-if [[ -f "$SCRIPT_DIR/apps/flatpaks.txt" ]]; then
+if (( SKIP_APPS )); then
+    echo "    [*] --skip-apps: no Flatpaks"
+elif [[ -f "$SCRIPT_DIR/apps/flatpaks.txt" ]]; then
     while IFS= read -r app || [[ -n "$app" ]]; do
         [[ -z "$app" || "$app" =~ ^# ]] && continue
         flatpak install --system -y --noninteractive flathub "$app" || WARNINGS+=("Flatpak failed to install: $app")
@@ -454,8 +497,6 @@ fi
 
 fi  # (core)
 
-# 8b. Lenovo Legion: brightness, power modes, battery conservation, Fn Lock, NVIDIA
-# (scripts/setup-legion.sh; it checks the model itself and does nothing on other laptops)
 # 8c. Developer tools (--dev only): apps/dev-packages.txt
 if want dev && [[ -f "$SCRIPT_DIR/apps/dev-packages.txt" ]]; then
     echo "==> Installing developer tools from apps/dev-packages.txt..."
@@ -465,11 +506,11 @@ if want dev && [[ -f "$SCRIPT_DIR/apps/dev-packages.txt" ]]; then
     fi
 fi
 
-if want legion; then
-    echo "==> Lenovo Legion..."
-    LEGION_ARGS=()
-    (( FORCE_LEGION )) && LEGION_ARGS+=(--force)
-    "$SCRIPT_DIR/scripts/setup-legion.sh" "${LEGION_ARGS[@]}" || WARNINGS+=("Legion setup incomplete (sudo ./scripts/setup-legion.sh)")
+# 8b. The hardware profile (profiles/hardware/): generic, or the Lenovo Legion one
+if want hardware; then
+    RESOLVED=$(mk_resolve_profile "$PROFILE") || RESOLVED=generic
+    echo "==> Hardware profile: $RESOLVED"
+    bash "$(mk_profile_script "$RESOLVED")" || WARNINGS+=("Hardware profile $RESOLVED incomplete (sudo ./setup.sh --hardware)")
 fi
 
 if want shell; then
@@ -480,7 +521,9 @@ elif [[ ! -S "$USER_RUNTIME/bus" ]]; then
     WARNINGS+=("No GNOME session for $REAL_USER; log into GNOME and run ./sync.sh to apply desktop settings")
 else
     echo "==> Applying desktop settings for $REAL_USER..."
-    as_user "$SCRIPT_DIR/sync.sh" || WARNINGS+=("Desktop settings failed; run ./sync.sh from your GNOME terminal")
+    SYNC_ARGS=()
+    (( SKIP_APPS )) && SYNC_ARGS+=(--skip-apps)
+    as_user "$SCRIPT_DIR/sync.sh" "${SYNC_ARGS[@]}" || WARNINGS+=("Desktop settings failed; run ./sync.sh from your GNOME terminal")
 fi
 
 fi  # (shell)

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# mk-gpu-run: start a program on the discrete GPU (PRIME render offload), the same way GNOME's
+# "Launch using Discrete GPU" does. Everything else keeps running on the integrated GPU, so
+# the NVIDIA card sleeps again as soon as the program exits.
+#
+#   mk-gpu-run PROGRAM [ARGS...]         e.g. mk-gpu-run blender
+#   mk-gpu-run --game PROGRAM [ARGS...]  also through GameMode (gamemoderun), when installed
+#   mk-gpu-run --check                   which GPU renders now, and which one would with this
+#   mk-gpu-run --desktop ID              add PrefersNonDefaultGPU=true to your copy of a launcher
+#                                        (~/.local/share/applications), so the app grid starts it
+#                                        on the discrete GPU every time
+# The variables are set for this one program only (never /etc/environment).
+set -euo pipefail
+
+nvidia_present() { lspci 2> /dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; }
+
+offload_env() {
+    if nvidia_present; then
+        export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
+            __VK_LAYER_NV_optimus=NVIDIA_only __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+        # (VA-API on the NVIDIA card too, for video encode/decode inside that program)
+        [[ -e /usr/lib64/dri/nvidia_drv_video.so ]] && export LIBVA_DRIVER_NAME=nvidia
+    else
+        export DRI_PRIME=1
+    fi
+}
+
+case "${1:-}" in
+    ""|-h|--help)
+        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    --check)
+        renderer() { command -v glxinfo > /dev/null && glxinfo -B 2> /dev/null | grep -m1 'OpenGL renderer' | cut -d: -f2- | sed 's/^ //'; }
+        echo "Default:     $(renderer || echo "install glx-utils to see it")"
+        ( offload_env; echo "mk-gpu-run:  $(renderer || echo "?")" )
+        for dev in /sys/bus/pci/devices/*; do
+            [[ "$(cat "$dev/vendor" 2> /dev/null)" == 0x10de && "$(cat "$dev/class" 2> /dev/null)" == 0x03* ]] || continue
+            echo "NVIDIA:      $(cat "$dev/power/runtime_status" 2> /dev/null || echo '?') (suspended = asleep, saving power)"
+        done
+        exit 0
+        ;;
+    --desktop)
+        id=${2:?usage: mk-gpu-run --desktop APP.desktop}
+        [[ "$id" == *.desktop ]] || id="$id.desktop"
+        user_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+        src=""
+        for dir in "$user_dir" /usr/share/applications /var/lib/flatpak/exports/share/applications \
+                   "$HOME/.local/share/flatpak/exports/share/applications"; do
+            [[ -f "$dir/$id" ]] && { src="$dir/$id"; break; }
+        done
+        [[ -n "$src" ]] || { echo "No launcher called $id" >&2; exit 1; }
+        mkdir -p "$user_dir"
+        [[ "$src" == "$user_dir/$id" ]] || cp "$src" "$user_dir/$id"
+        if grep -q '^PrefersNonDefaultGPU=' "$user_dir/$id"; then
+            sed -i 's/^PrefersNonDefaultGPU=.*/PrefersNonDefaultGPU=true/' "$user_dir/$id"
+        else
+            # into the [Desktop Entry] group only (before any [Desktop Action ...] group)
+            awk 'done == 0 && /^\[Desktop Entry\]/ {print; print "PrefersNonDefaultGPU=true"; done = 1; next} {print}' \
+                "$user_dir/$id" > "$user_dir/$id.tmp" && mv "$user_dir/$id.tmp" "$user_dir/$id"
+        fi
+        update-desktop-database -q "$user_dir" 2> /dev/null || true
+        echo "✔ $id starts on the discrete GPU (delete $user_dir/$id to undo)"
+        exit 0
+        ;;
+    --game)
+        shift
+        offload_env
+        if command -v gamemoderun > /dev/null; then
+            exec gamemoderun "$@"
+        fi
+        exec "$@"
+        ;;
+    *)
+        offload_env
+        exec "$@"
+        ;;
+esac

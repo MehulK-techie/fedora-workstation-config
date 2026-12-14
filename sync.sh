@@ -35,11 +35,54 @@ check_deps() {
 }
 # ./sync.sh --reset-defaults: put every MK default back (extensions, settings, shortcuts), as
 # on a fresh install; without it, a re-sync only updates MK's own code and leaves your choices be.
+#   --dry-run    print what this sync would apply (config.json, preset, launchers) and change nothing
+#   --profile P  auto | legion | generic: which hardware profile's desktop parts (default: config.json)
+#   --skip-apps  leave MK's app launchers out of the app grid this run (tools still install)
 RESET_DEFAULTS=0
-for arg in "$@"; do
-    [[ "$arg" == --reset-defaults ]] && RESET_DEFAULTS=1
+DRY_RUN=0
+SKIP_APPS=0
+PROFILE=auto
+while (( $# )); do
+    case "$1" in
+        --reset-defaults) RESET_DEFAULTS=1 ;;
+        --dry-run) DRY_RUN=1 ;;
+        --skip-apps) SKIP_APPS=1 ;;
+        --profile) PROFILE=${2:-}; shift ;;
+        --profile=*) PROFILE=${1#--profile=} ;;
+        --check-deps) CHECK_DEPS=1 ;;
+        -h|--help) sed -n '2,6p;/^#   --/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "[-] Unknown option: $1 (--reset-defaults, --dry-run, --profile, --skip-apps, --check-deps)" >&2; exit 2 ;;
+    esac
+    shift
 done
-if [[ "${1:-}" == "--check-deps" ]]; then
+# shellcheck source=core/lib.sh
+. "$SCRIPT_DIR/core/lib.sh"
+MK_PROFILE=$(mk_resolve_profile "$PROFILE") || exit 2
+# config.json helpers (apps/common/mkcommon): the preset's engine values, hidden launchers
+mk_apply() { PYTHONPATH="$SCRIPT_DIR/apps/common" python3 -m mkcommon.apply "$@"; }
+
+if (( DRY_RUN )); then
+    echo "[dry-run] sync.sh: nothing will be changed"
+    echo "    Hardware profile: $MK_PROFILE"
+    echo "    config.json:      $HOME/.config/mk-workstation/config.json ($( [[ -f "$HOME/.config/mk-workstation/config.json" ]] && echo yours || echo "not there: defaults"))"
+    if ! PYTHONPATH="$SCRIPT_DIR/apps/common" python3 -m mkcommon.config validate; then
+        echo "    [!] config.json has problems (above); sync would stop"
+    fi
+    echo "    Preset:           $(mk_config_get preset mac-glass)"
+    echo "    [dry-run] copy bin/ to ~/.local/bin; lib/, apps/common, config/, theme/, presets/ to ~/.local/share/mk-workstation"
+    echo "    [dry-run] refresh mk-shell-engine, mk-indicator, wack-sonoma-lockscreen in ~/.local/share/gnome-shell/extensions"
+    if (( SKIP_APPS )); then
+        echo "    [dry-run] --skip-apps: no MK launchers in the app grid"
+    else
+        hidden=$(mk_apply hidden-apps | tr '\n' ' ')
+        echo "    [dry-run] install $(find "$SCRIPT_DIR/assets/applications" -name '*.desktop' | wc -l) launchers; hidden by config.json: ${hidden:-none}"
+    fi
+    echo "    [dry-run] mk-shell-engine settings:"
+    mk_apply plan | sed 's/^/        /'
+    echo "    [dry-run] GNOME settings (steps 3-9) only on a fresh install or --reset-defaults; shortcuts: new ones only"
+    exit 0
+fi
+if [[ "${CHECK_DEPS:-0}" == 1 ]]; then
     echo "==> Checking packages..."
     check_deps
     exit $?
@@ -196,11 +239,19 @@ find "$SCRIPT_DIR/bin" -maxdepth 1 -type f -exec cp -f {} "$HOME/.local/bin/" \;
 find "$SCRIPT_DIR/bin" -maxdepth 1 -type f -printf '%f\n' | while read -r tool; do
     chmod +x "$HOME/.local/bin/$tool"
 done
-# The tools' shared Python library and the defaults it reads (shortcuts, brand)
+# The tools' shared Python libraries (lib/mkworkstation, apps/common/mkcommon), the defaults
+# they read (shortcuts, brand, config.json's defaults and schema), the design system and presets
 MK_SHARE="$HOME/.local/share/mk-workstation"
 mkdir -p "$MK_SHARE"
-rm -rf "${MK_SHARE:?}/lib" "${MK_SHARE:?}/config" "${MK_SHARE:?}/assets"
-cp -r "$SCRIPT_DIR/lib" "$SCRIPT_DIR/config" "$SCRIPT_DIR/assets" "$MK_SHARE/"
+rm -rf "${MK_SHARE:?}/lib" "${MK_SHARE:?}/config" "${MK_SHARE:?}/assets" "${MK_SHARE:?}/theme" "${MK_SHARE:?}/presets"
+cp -r "$SCRIPT_DIR/lib" "$SCRIPT_DIR/config" "$SCRIPT_DIR/assets" "$SCRIPT_DIR/theme" "$SCRIPT_DIR/presets" "$MK_SHARE/"
+cp -r "$SCRIPT_DIR/apps/common/mkcommon" "$MK_SHARE/lib/"
+find "$MK_SHARE/lib" -name __pycache__ -type d -prune -exec rm -rf {} + 2> /dev/null || true
+# Your config.json must be valid before anything is applied from it (it's yours: never rewritten)
+if ! PYTHONPATH="$SCRIPT_DIR/apps/common" python3 -m mkcommon.config validate; then
+    echo "[-] ~/.config/mk-workstation/config.json has the problems above: fix them (or move it aside) and sync again" >&2
+    exit 1
+fi
 
 # MK's apps in the app grid, dock and Alt+Tab, with their icons. Your own image
 # wins: ~/.config/mk-workstation/icons/<name>.svg or .png (see `mk icon`).
@@ -216,8 +267,14 @@ declare -A ICON_NAMES=([companion]=MkCompanion [timer]=MkTimer [shortcuts]=MkSho
 # map above only names the ones whose icon you can replace by a short name.
 declare -A SHORT_OF=()
 for short in "${!ICON_NAMES[@]}"; do SHORT_OF["io.github.mehulk.${ICON_NAMES[$short]}"]=$short; done
+# config.json "apps": false hides a launcher (NoDisplay) without uninstalling the app
+mapfile -t HIDDEN_APPS < <(mk_apply hidden-apps)
 for desktop in "$SCRIPT_DIR"/assets/applications/*.desktop; do
     id=$(basename "$desktop" .desktop)
+    if (( SKIP_APPS )); then
+        rm -f "$APP_DIR/$id.desktop"
+        continue
+    fi
     short=${SHORT_OF[$id]:-$id}
     rm -f "$ICON_DIR/scalable/apps/$id.svg" "$ICON_DIR/256x256/apps/$id.png"
     if [[ -f "$CUSTOM_ICONS/$short.svg" ]]; then
@@ -228,7 +285,12 @@ for desktop in "$SCRIPT_DIR"/assets/applications/*.desktop; do
         [[ -f "$SCRIPT_DIR/assets/icons/$id.svg" ]] && cp -f "$SCRIPT_DIR/assets/icons/$id.svg" "$ICON_DIR/scalable/apps/$id.svg"
     fi
     sed "s|@BIN@|$HOME/.local/bin|" "$desktop" > "$APP_DIR/$id.desktop"
+    if printf '%s\n' "${HIDDEN_APPS[@]}" | grep -qxF "$id"; then
+        # (into [Desktop Entry] only, before any [Desktop Action] group)
+        sed -i '0,/^\[Desktop Entry\]$/s//[Desktop Entry]\nNoDisplay=true/' "$APP_DIR/$id.desktop"
+    fi
 done
+(( SKIP_APPS )) && echo "    [*] --skip-apps: MK's launchers left out of the app grid"
 # Retired launchers (MK Commands Hub is the Actions page of MK Control Center now).
 rm -f "$APP_DIR/io.github.mehulk.MkCommands.desktop" "$ICON_DIR/scalable/apps/io.github.mehulk.MkCommands.svg"
 touch "$ICON_DIR"
@@ -646,6 +708,25 @@ MK_ENGINE="mk-shell-engine@mehulk"
 rm -rf "${USER_EXT_DIR:?}/$MK_ENGINE"
 cp -r "$SCRIPT_DIR/extensions/$MK_ENGINE" "$USER_EXT_DIR/"
 glib-compile-schemas "$USER_EXT_DIR/$MK_ENGINE/schemas" || true
+# config.json -> the engine: modules you turned off always; the preset's look on a fresh install,
+# or when config.json names a preset other than the one applied last (so a re-sync never undoes
+# the tweaks you made in MK Control Center since)
+PRESET_STAMP="$HOME/.config/mk-workstation/.preset-applied"
+WANT_PRESET=$(mk_config_get preset mac-glass)
+APPLY_PRESET=0
+if (( FRESH )) || [[ "$(cat "$PRESET_STAMP" 2> /dev/null)" != "$WANT_PRESET" && -f "$HOME/.config/mk-workstation/config.json" ]]; then
+    APPLY_PRESET=1
+fi
+while IFS=$'\t' read -r key value; do
+    [[ -n "$key" ]] || continue
+    if [[ "$key" == disabled-modules ]] || (( APPLY_PRESET )); then
+        ext_set "$MK_ENGINE" org.gnome.shell.extensions.mk-shell-engine "$key" "$value" > /dev/null
+    fi
+done < <(mk_apply plan)
+if (( APPLY_PRESET )); then
+    printf '%s\n' "$WANT_PRESET" > "$PRESET_STAMP"
+    echo "    [+] Shell preset: $WANT_PRESET"
+fi
 
 # WACK Sonoma Live Lockscreen: MK's merge of WACK Sonoma Lockscreen and Live Lock
 # Screen (the Sonoma clock and prompt, a video / GIF / picture behind it, unlock

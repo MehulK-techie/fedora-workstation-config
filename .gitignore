@@ -60,3 +60,16 @@ SESSION_FAILURES.md
 *.bak
 __pycache__/
 *.pyc
+
+# Browser & Private Credentials (Never Commit)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+logins.json
+logins-backup.json
+key4.db
+cert9.db
+cookies*
+sessionstore*
+zen-sessions*
+.claude/settings.local.json

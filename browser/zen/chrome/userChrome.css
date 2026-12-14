@@ -1,0 +1,10 @@
+﻿
+/* --- Hide Zen zoom toast/popup (added by Claude); Ctrl +/- zoom still works --- */
+#zoom-notification,
+#zoom-notification-panel,
+#urlbar-zoom-button,
+#zen-zoom-button,
+panel[id*="zoom-notification"],
+.zen-zoom-notification {
+  display: none !important;
+}

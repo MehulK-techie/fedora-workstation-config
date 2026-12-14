@@ -136,6 +136,8 @@ APPS=(
     "notes|bin/mk-notes|"
     "notes-quick-capture|bin/mk-notes --quick|"
     "photo-booth|bin/camera-controls|"
+    "photo-booth-countdown|bin/camera-controls|countdown"
+    "photo-booth-drawer|bin/camera-controls|drawer"
     "focus-timer|bin/mk-timer|"
     "control-center-lock|bin/mk-center|lock"
     "speedtest|bin/mk-speedtest --gui|"
@@ -169,6 +171,13 @@ if (( SHOTS )); then
             glib-compile-schemas "$SANDBOX/data/gnome-shell/extensions/$uuid/schemas" 2> /dev/null || true
         done
         python3 tests/fixtures/make_sysfs.py "$SANDBOX/sysfs"
+        # a few sample photos for Photo Booth's gallery drawer (ImageMagick, when it's there)
+        if command -v convert > /dev/null; then
+            mkdir -p "$SANDBOX/home/Pictures/MK Booth"
+            for g in "#ff6b6b-#feca57" "#48dbfb-#5f27cd" "#1dd1a1-#10ac84" "#f368e0-#ff9f43"; do
+                convert -size 320x180 "gradient:$g" "$SANDBOX/home/Pictures/MK Booth/sample-${g//#/}.png" 2> /dev/null || true
+            done
+        fi
         # sample notes for MK Notes
         mkdir -p "$SANDBOX/home/Documents/MK-Notes"
         cp -r tests/fixtures/notes/. "$SANDBOX/home/Documents/MK-Notes/" 2> /dev/null || true
@@ -186,7 +195,7 @@ if (( SHOTS )); then
                     XDG_CACHE_HOME="$SANDBOX/cache" GSK_RENDERER=${GSK_RENDERER:-cairo} \
                     GSETTINGS_BACKEND=memory MK_SYSFS_ROOT="$SANDBOX/sysfs" NO_AT_BRIDGE=1 \
                     MK_VERIFY_SCREENSHOT="$png" MK_VERIFY_PAGE="$page" MK_VERIFY_SCHEME="$scheme" \
-                    MK_VERIFY_REPO="$REPO" MK_VERIFY_DEBUG="${MK_VERIFY_DEBUG:-}" \
+                    MK_BOOTH_TEST=1 MK_VERIFY_REPO="$REPO" MK_VERIFY_DEBUG="${MK_VERIFY_DEBUG:-}" \
                     timeout 45 "${WRAP[@]}" "$PY" "${argv[@]}" 2>&1)
                 [[ -n "${MK_VERIFY_DEBUG:-}" ]] && grep "mk-verify" <<< "$log"
                 if [[ -s "$png" ]]; then

@@ -336,7 +336,7 @@ def apply_all(verbose=False, only_new=None):
     return skipped
 
 
-def verify_hook(app):
+def verify_hook(app, before=None):
     """scripts/verify.sh --screenshots: let mkcommon.verify shoot APP's first window.
     A no-op unless MK_VERIFY_SCREENSHOT is set (and harmless if mkcommon isn't installed)."""
     if not os.environ.get("MK_VERIFY_SCREENSHOT"):
@@ -348,4 +348,4 @@ def verify_hook(app):
         from mkcommon import verify
     except ImportError:
         return
-    verify.auto(app)
+    verify.auto(app, before=before)

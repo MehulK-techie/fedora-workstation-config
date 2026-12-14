@@ -131,12 +131,12 @@ CSS = b"""
 .mk-booth-look label { font-size: 0.8em; font-weight: 600; }
 .mk-booth-look:checked { padding: 6px; border-radius: 12px; min-height: 0;
   background: alpha(@accent_bg_color, 0.35); box-shadow: inset 0 0 0 2px @accent_color; }
-.mk-booth-photo { border-radius: 12px; }
-.mk-booth-bar { background: alpha(#10121a, 0.72); border-radius: 22px; border: 1px solid alpha(white, 0.08);
+.mk-booth-photo { border-radius: 18px; overflow: hidden; }
+.mk-booth-bar { background: alpha(@window_fg_color, 0.06); border-radius: 22px; border: 1px solid alpha(@window_fg_color, 0.08);
                 padding: 8px 14px; }
 .mk-booth-cats button { border-radius: 99px; padding: 4px 12px; margin: 0 2px; }
 .mk-booth-tile { border-radius: 10px; }
-.mk-booth-gallery { background: alpha(#10121a, 0.72); border-radius: 18px; padding: 8px; }
+.mk-booth-gallery { background: alpha(@window_fg_color, 0.06); border-radius: 18px; padding: 8px; }
 .mk-booth-gallery picture { border-radius: 8px; }
 .mk-booth-cell-label { background: alpha(black, 0.55); color: white; border-radius: 99px; padding: 2px 10px;
                        font-weight: 700; font-size: 0.9em; }
@@ -404,9 +404,7 @@ class Booth(Adw.ApplicationWindow):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.stack.add_named(self._camera_page(), "camera")
         self.stack.add_named(self._decorate_page(), "decorate")
-        self.stack.add_named(Adw.StatusPage(icon_name="camera-disabled-symbolic", title="No camera",
-                                            description="No webcam was found, or another app is using it. "
-                                                        "Close that app and open Photo Booth again."), "none")
+        self.stack.add_named(self._no_camera_page(), "none")
         self.toast.set_child(self.stack)
         view.set_content(self.toast)
         self.set_content(view)
@@ -418,6 +416,39 @@ class Booth(Adw.ApplicationWindow):
             self._start_camera()
         else:
             self.stack.set_visible_child_name("none")
+
+    def _no_camera_page(self):
+        """No webcam (or it's busy): say so, and still let you decorate a photo from disk."""
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        retry = Gtk.Button(label="Try Again", css_classes=["pill", "suggested-action"])
+        retry.connect("clicked", lambda *_: self._retry_camera())
+        open_photo = Gtk.Button(label="Decorate a Photo…", css_classes=["pill"])
+        open_photo.connect("clicked", lambda *_: self.import_photo())
+        buttons.append(retry)
+        buttons.append(open_photo)
+        return Adw.StatusPage(icon_name="camera-disabled-symbolic", title="No camera",
+                              description="No webcam was found, or another app is using it. Close that app "
+                                          "and try again, or decorate a picture you already have.",
+                              child=buttons)
+
+    def _retry_camera(self):
+        self._stop_camera()
+        self.dev = find_camera()
+        if self.dev or os.environ.get("MK_BOOTH_TEST"):
+            self.stack.set_visible_child_name("camera")
+            self._start_camera()
+        else:
+            self.toast.add_toast(Adw.Toast(title="Still no camera", timeout=3))
+
+    def verify_state(self, state):
+        """scripts/verify.sh: show a state worth checking (countdown, drawer, grid)."""
+        if state == "countdown":
+            self.timer_btn.set_active(True)
+            self.take()
+        elif state == "drawer":
+            self.folder_btn.set_active(True)
+        elif state == "grid":
+            self.grid_btn.set_active(True)
 
     # ----- camera page
     def _camera_page(self):
@@ -521,6 +552,7 @@ class Booth(Adw.ApplicationWindow):
         bottom.set_center_widget(shutter)
         folder = Gtk.ToggleButton(icon_name="folder-pictures-symbolic", tooltip_text="Your latest photos",
                                   css_classes=["circular"], valign=Gtk.Align.CENTER)
+        self.folder_btn = folder
         # the gallery drawer: your latest photos, a click opens one; Open Folder for the rest
         self.drawer_box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=12,
                                       min_children_per_line=4, column_spacing=8, row_spacing=8)
@@ -624,7 +656,7 @@ class Booth(Adw.ApplicationWindow):
     def _start_camera(self):
         # Motion-JPEG at 1280x720 when the webcam offers it (most do), raw video
         # otherwise. MK_BOOTH_TEST=1 uses a test pattern (tests never film you).
-        test = "videotestsrc pattern=ball ! video/x-raw,width=1280,height=720 ! videoconvert ! video/x-raw,format=RGB " \
+        test = "videotestsrc pattern=smpte ! video/x-raw,width=1280,height=720 ! videoconvert ! video/x-raw,format=RGB " \
                "! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"
         for desc in ([test] if os.environ.get("MK_BOOTH_TEST") else []) + [f"v4l2src device={self.dev} ! image/jpeg,width=1280,height=720 ! jpegdec ! videoconvert "
                      "! video/x-raw,format=RGB ! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false",
@@ -1528,7 +1560,7 @@ def main():
         print(__doc__.strip())
         return 0
     app = BoothApp()
-    mkworkstation.verify_hook(app)
+    mkworkstation.verify_hook(app, before=lambda win: win.verify_state(os.environ.get("MK_VERIFY_PAGE", "")))
     return app.run([sys.argv[0]])
 
 

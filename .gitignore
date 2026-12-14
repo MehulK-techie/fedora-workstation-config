@@ -60,3 +60,25 @@ SESSION_FAILURES.md
 *.bak
 __pycache__/
 *.pyc
+
+# Browser & Private Credentials (Never Commit)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+logins.json
+logins-backup.json
+key4.db
+cert9.db
+cookies*
+sessionstore*
+zen-sessions*
+.claude/settings.local.json
+
+# browser/zen/ holds only sanitized config: never a profile's databases or secrets
+browser/**/*.sqlite*
+browser/**/*.db
+browser/**/*.jsonlz4
+browser/**/*.mozlz4
+browser/**/prefs.js
+browser/**/extensions/
+browser/**/storage/

@@ -1,9 +1,17 @@
 {
-  "enabledPlugins": {
-    "hookify@claude-plugins-official": true,
-    "security-guidance@claude-plugins-official": true,
-    "commit-commands@claude-plugins-official": true,
-    "claude-md-management@claude-plugins-official": true,
-    "pr-review-toolkit@claude-plugins-official": true
+  "permissions": {
+    "deny": [
+      "Read(~/.var/app/app.zen_browser.zen/**)",
+      "Read(~/.zen/**)",
+      "Read(~/.ssh/**)",
+      "Read(**/.env*)",
+      "Read(**/*.sqlite*)",
+      "Read(**/logins.json)",
+      "Read(**/key4.db)",
+      "Bash(cat *logins.json*)",
+      "Bash(cat *key4.db*)",
+      "Bash(cat *cookies.sqlite*)",
+      "Bash(cat *places.sqlite*)"
+    ]
   }
 }

@@ -95,6 +95,7 @@ if (( DRY_RUN )); then
             flatpak info --system "$app" &> /dev/null || echo "    [dry-run] flatpak install $app"
         done < <(grep -vE '^\s*(#|$)' "$SCRIPT_DIR/apps/flatpaks.txt" 2> /dev/null || true)
         echo "    [dry-run] install MK's polkit helpers to /usr/local/libexec"
+        echo "    [dry-run] Zen Browser: system uBlock Origin policy (browser/zen/sync-zen.sh apply, as root)"
     fi
     if want hardware; then
         bash "$(mk_profile_script "$RESOLVED")" --dry-run
@@ -319,6 +320,13 @@ if flatpak info --system "$app" &> /dev/null; then
     flatpak uninstall --system -y --noninteractive "$app" || WARNINGS+=("Could not remove Flatpak $app")
 fi
 flatpak update --system -y --noninteractive || WARNINGS+=("Flatpak update failed")
+# Zen Browser (browser/zen/): as root, the system-wide uBlock Origin policy for the Flatpak;
+# your profile, Flatpak overrides and default browser are set as you, by sync.sh in the shell
+# part (or right here when this run has no shell part)
+"$SCRIPT_DIR/browser/zen/sync-zen.sh" apply || WARNINGS+=("Zen Browser policy not installed (browser/zen/sync-zen.sh apply)")
+if ! want shell && [[ "$REAL_USER" != root ]]; then
+    as_user "$SCRIPT_DIR/browser/zen/sync-zen.sh" apply || WARNINGS+=("Zen Browser settings not applied (browser/zen/sync-zen.sh apply)")
+fi
 
 fi  # (apps)
 

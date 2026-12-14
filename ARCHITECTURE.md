@@ -31,6 +31,8 @@ apps/
   common/mkcommon/       config, theme, hardware (read-only sysfs/D-Bus), apply, verify, paths
   */install.sh           standalone per-app installers (no root)
   dnf-packages.txt, flatpaks.txt, dev-packages.txt
+browser/zen/             Zen Browser from sanitized files: user.js, chrome/ (userChrome + Zen Mods),
+                         containers.json, policies.json (uBlock Origin); sync-zen.sh apply|export
 bin/                     every command and app (installed to ~/.local/bin by sync.sh)
 lib/mkworkstation/       the older shared Python library (shortcuts, notes vault, scenes, studio ...)
 extensions/
@@ -118,6 +120,18 @@ ADP*/online + BAT*/status + ideapad conservation_mode ─► mkcommon.hardware.b
 
 "Plugged In · Conservation" is shown whenever AC is online and conservation is on
 and the battery isn't charging, whatever the firmware's status string says.
+
+## Zen Browser
+
+`browser/zen/sync-zen.sh apply` runs in every `sync.sh` (as you) and in `setup.sh` after the
+Flatpaks (as root, where it only installs the system-wide uBlock Origin policy). As you it sets
+the Flatpak's Wayland/DRI overrides, makes Zen the default browser when it isn't, installs the
+policy into the per-user `app.zen_browser.zen.systemconfig` extension, and puts `user.js` and
+`userChrome.css` into the active `*.Default (release)` profile as marked blocks (sync.sh's touchpad
+and accent blocks go after them), plus the Zen Mods, `zen-themes.json` and `containers.json`.
+No Zen or no profile yet: skipped. Nothing private (logins, cookies, history, databases) is ever
+read into or written from the repo. `sync.sh` also frees Ctrl+Alt+Left/Right from GNOME's
+bindings for Zen's workspaces. Full table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#zen-browser-browserzen).
 
 ## Verification
 

@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Every script in bin/ and assets/libexec/, sorted by its shebang, so a new
 # one is checked without being listed here.
 shopt -s nullglob
-SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh core/*.sh profiles/hardware/*.sh apps/*.sh apps/*/install.sh)
+SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh browser/*/*.sh core/*.sh profiles/hardware/*.sh apps/*.sh apps/*/install.sh)
 PYTHON_FILES=(lib/mkworkstation/*.py apps/common/mkcommon/*.py tests/*.py docs/overview/*.py)
 for f in bin/* assets/libexec/*; do
     [[ -f "$f" ]] || continue

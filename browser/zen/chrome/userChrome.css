@@ -1,0 +1,45 @@
+﻿
+/* --- Hide Zen zoom toast/popup (added by Claude); Ctrl +/- zoom still works --- */
+#zoom-notification,
+#zoom-notification-panel,
+#urlbar-zoom-button,
+#zen-zoom-button,
+panel[id*="zoom-notification"],
+.zen-zoom-notification {
+  display: none !important;
+}
+
+/* --- MK polish: Hyprland / macOS-style calm motion and spacing (update-safe) ---
+   Only transitions, radii and spacing on Zen's long-standing elements; no colours, sizes
+   of Zen's own layout, opacity or filters, so Zen Mods (Ghost Tabs, sleek border...) and
+   the MK accent block keep working. Delete this section to go back to stock Zen. */
+@media (prefers-reduced-motion: no-preference) {
+  .tabbrowser-tab .tab-background,
+  .tabbrowser-tab .tab-close-button,
+  #zen-sidebar-top-buttons toolbarbutton,
+  #zen-sidebar-bottom-buttons toolbarbutton,
+  #zen-essentials-container .tabbrowser-tab {
+    transition: background-color 160ms ease-out, box-shadow 160ms ease-out,
+                transform 160ms cubic-bezier(.2, .8, .2, 1) !important;
+  }
+  .tabbrowser-tab:not([selected]):hover .tab-background {
+    transform: translateX(2px);
+  }
+  #zen-sidebar-top-buttons toolbarbutton:hover,
+  #zen-sidebar-bottom-buttons toolbarbutton:hover {
+    transform: scale(1.06);
+  }
+}
+.tabbrowser-tab .tab-background {
+  border-radius: 10px !important;
+}
+.tabbrowser-tab {
+  padding-inline: 4px !important;
+}
+#vertical-pinned-tabs-container,
+#zen-essentials-container {
+  padding-block: 4px !important;
+}
+.tabbrowser-tab .tab-close-button {
+  border-radius: 6px !important;
+}

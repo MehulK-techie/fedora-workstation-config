@@ -327,41 +327,39 @@ class TimerWindow(Adw.ApplicationWindow):
         box.append(self.task_entry)
 
         self.prefs = load_prefs()
-        silence_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        silence_row.append(Gtk.Label(label="Silence notifications while focusing"))
-        self.silence = Gtk.Switch(active=self.prefs.get("SILENCE") == "1",
-                                  valign=Gtk.Align.CENTER)
+        # the options as one boxed list (label left, control right), like GNOME's own settings
+        options = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
+        self.silence = Gtk.Switch(active=self.prefs.get("SILENCE") == "1", valign=Gtk.Align.CENTER)
         self.silence.connect("notify::active", self._on_silence_toggled)
-        silence_row.append(self.silence)
-        box.append(silence_row)
-        ambient_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        ambient_row.append(Gtk.Label(label="Focus screen when I step away"))
-        self.ambient_switch = Gtk.Switch(active=self.prefs.get("AMBIENT") == "1",
-                                         valign=Gtk.Align.CENTER)
+        silence_row = Adw.ActionRow(title="Silence notifications while focusing", activatable_widget=self.silence)
+        silence_row.add_suffix(self.silence)
+        options.append(silence_row)
+        self.ambient_switch = Gtk.Switch(active=self.prefs.get("AMBIENT") == "1", valign=Gtk.Align.CENTER)
         self.ambient_switch.connect("notify::active", self._on_ambient_toggled)
-        ambient_row.append(self.ambient_switch)
-        box.append(ambient_row)
-        style_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        style_row.append(Gtk.Label(label="Screensaver"))
-        self.style_btn = Gtk.Button(label=f"{scene_label(saver_scene())}  ›",
-                                    tooltip_text="Choose in Screensaver settings")
+        ambient_row = Adw.ActionRow(title="Focus screen when I step away", activatable_widget=self.ambient_switch)
+        ambient_row.add_suffix(self.ambient_switch)
+        options.append(ambient_row)
+        self.style_btn = Gtk.Button(label=f"{scene_label(saver_scene())}  ›", valign=Gtk.Align.CENTER,
+                                    css_classes=["flat"], tooltip_text="Choose in Screensaver settings")
         self.style_btn.connect("clicked", self._open_saver_settings)
         # Show a new choice when you come back to this window.
         self.connect("notify::is-active", lambda w, _p: w.is_active() and
                      self.style_btn.set_label(f"{scene_label(saver_scene())}  ›"))
-        style_row.append(self.style_btn)
+        style_row = Adw.ActionRow(title="Screensaver", activatable_widget=self.style_btn)
+        style_row.add_suffix(self.style_btn)
         self.ambient_switch.bind_property("active", style_row, "sensitive",
                                           GObject.BindingFlags.SYNC_CREATE)
-        box.append(style_row)
-        sound_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        sound_row.append(Gtk.Label(label="Sound when done"))
+        options.append(style_row)
         self.sound_drop = Gtk.DropDown.new_from_strings([label for _, label, _ in SOUNDS])
+        self.sound_drop.set_valign(Gtk.Align.CENTER)
         sound_keys = [key for key, _, _ in SOUNDS]
         current = self.prefs.get("SOUND", "chime")
         self.sound_drop.set_selected(sound_keys.index(current) if current in sound_keys else 1)
         self.sound_drop.connect("notify::selected", self._on_sound_chosen)
-        sound_row.append(self.sound_drop)
-        box.append(sound_row)
+        sound_row = Adw.ActionRow(title="Sound when done")
+        sound_row.add_suffix(self.sound_drop)
+        options.append(sound_row)
+        box.append(options)
 
         self.start_btn = Gtk.Button(label="Start", halign=Gtk.Align.CENTER)
         self.start_btn.add_css_class("suggested-action")

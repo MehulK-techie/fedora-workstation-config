@@ -101,6 +101,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `config/media.conf` | `MEDIA=` (on/off), `TICKER=` (on/off: the song title beside the record), `PLAYERS=` (all/spotify) | mk-indicator media tile |
 | `config/greetings.conf` | `[section]` then one greeting per line; sections morning, afternoon, evening, night, monday, friday, weekend, return, long, birthday, newyear, any | mk-indicator, `mk-voice prepare` (yours: `~/.config/mk-workstation/greetings.conf`) |
 | `config/browser/zen-userChrome.css` | CSS with `@ACCENT@` | `sync.sh` (marked block in each Zen profile's `chrome/userChrome.css`) |
+| `browser/zen/` | Zen Browser: `user.js`, `chrome/`, Zen Mods, `containers.json`, `policies.json` (uBlock Origin); `sync-zen.sh apply [--dry-run] \| export` | `sync.sh` (as you), `setup.sh` (system policy as root); see [ARCHITECTURE.md](ARCHITECTURE.md#zen-browser-browserzen) |
 | `config/browser/user.js` | Firefox prefs (`user_pref(...)`) | `sync.sh` (marked block in each Firefox / Zen profile's `user.js`) |
 | `assets/notes-web/` | The phone app (HTML, JS, manifest) | `mk-notes` sync server, `scripts/build-apk.sh` |
 | `android/` | Android WebView wrapper for the phone app | `scripts/build-apk.sh` |

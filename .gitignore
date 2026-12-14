@@ -73,3 +73,12 @@ cookies*
 sessionstore*
 zen-sessions*
 .claude/settings.local.json
+
+# browser/zen/ holds only sanitized config: never a profile's databases or secrets
+browser/**/*.sqlite*
+browser/**/*.db
+browser/**/*.jsonlz4
+browser/**/*.mozlz4
+browser/**/prefs.js
+browser/**/extensions/
+browser/**/storage/

@@ -7,7 +7,8 @@ file and format is listed in [REFERENCE.md](REFERENCE.md).
 ## The big picture
 
 ```text
-sudo ./setup.sh ──► system: dnf, RPM Fusion, codecs, drivers, Flatpaks, Howdy
+sudo ./setup.sh ──► system: dnf, RPM Fusion, codecs, drivers, Flatpaks, Howdy,
+      │                     Zen's system policy (browser/zen/sync-zen.sh)
       │                     (root; backs up dnf.conf and PAM before editing)
       └─► runs as you ──► sync.sh ──► your desktop: settings, extensions,
                                        shortcuts, tools, timers
@@ -35,7 +36,7 @@ Two rules shape the code:
 | 3–7 | Window, workspace, Files, touchpad and animation settings | inline in `sync.sh` |
 | 7b | Load each extension's saved settings | `config/extension-settings/*.dconf` |
 | 8 | Dialog styling | inline CSS |
-| 9 | Apply every keyboard shortcut, then your own changes | `config/shortcuts.conf` + `~/.config/mk-workstation/shortcuts.conf` |
+| 9 | Apply every keyboard shortcut, then your own changes; free Super+W, Super+Space and Ctrl+Alt+Left/Right from GNOME's own bindings | `config/shortcuts.conf` + `~/.config/mk-workstation/shortcuts.conf` |
 
 Shortcuts are applied last on purpose: extension settings loaded in step 7b
 would otherwise overwrite shortcut changes you made for extension keys.
@@ -124,6 +125,44 @@ env -i HOME=/tmp/mk-home XDG_RUNTIME_DIR=$RUN PATH=/usr/bin:/bin \
 
 Copy the extension (and Dash to Dock if needed) into that home, enable them
 with `gsettings` inside the same session, and read the shell log for errors.
+
+## Zen Browser: `browser/zen/`
+
+A reproducible Zen Browser setup from sanitized files only. Nothing in this folder
+comes from, or is ever copied back from, a profile's private data: no logins,
+cookies, history, sessions, keys, certificates or SQLite databases (`.gitignore`
+blocks them under `browser/`).
+
+| File | What it is | Where `apply` puts it |
+| :--- | :--- | :--- |
+| `user.js` | Wayland WebRender, VA-API decode, tab unloader, Ctrl+Tab by recent use, telemetry off, `userChrome.css` on | a marked `// >>> MK Zen` block at the top of the profile's `user.js` |
+| `chrome/userChrome.css` | Zoom-toast hiding plus calm hover motion, radii and spacing (transitions only; no colours, opacity or filters, so Zen Mods keep working) | a marked `/* >>> MK Zen */` block at the top of `chrome/userChrome.css` |
+| `chrome/zen-themes.css`, `chrome/zen-themes/`, `zen-themes.json` | The installed Zen Mods | copied into the profile |
+| `containers.json` | Container tabs (names, colours, icons) | copied into the profile |
+| `policies.json` | Enterprise policy: uBlock Origin (`uBlock0@raymondhill.net`) installed on first start; app updates and the default-browser nag off (as Flathub's build has them) | the `app.zen_browser.zen.systemconfig` Flatpak extension (mounted at `/app/etc/zen`) |
+| `sync-zen.sh` | `apply [--dry-run]` and `export` | |
+
+`sync-zen.sh apply`, as you (`sync.sh` runs it in every sync): Flatpak overrides
+(`--socket=wayland --device=dri --env=MOZ_ENABLE_WAYLAND=1`), Zen as the default
+browser through `xdg-settings` when it isn't already, the policy in
+`~/.local/share/flatpak/extension/app.zen_browser.zen.systemconfig/<arch>/stable/policies/`,
+then the active profile (profiles.ini's `[Install…] Default=`, else the newest
+`*.Default (release)` folder). As root (`setup.sh` runs it after the Flatpaks) it
+writes only the system-wide policy under `/var/lib/flatpak/extension/…`. With no
+Zen, or before Zen's first start, those parts are skipped and it exits 0. Files are
+only rewritten when they differ, so a second run changes nothing.
+
+Order matters: `sync.sh` runs `sync-zen.sh` before its own touchpad (`config/browser/user.js`)
+and accent (`config/browser/zen-userChrome.css`) blocks, which then sit below the MK Zen
+blocks and win where they overlap. Your own lines outside the marked blocks are kept.
+
+`sync-zen.sh export` (run it yourself, then review `git diff browser/zen`) copies the
+Zen Mods, `zen-themes.json`, `containers.json` and the inside of the MK Zen
+`userChrome.css` block back into the repo. It never exports `user.js` or anything else.
+
+Keys: `Ctrl+Alt+Left/Right` are Zen's (workspaces). `sync.sh` removes them from every
+GNOME window-manager, shell and mutter binding on each run; Super+PgUp/PgDn and
+Super+Alt/Ctrl+arrows still switch desktops.
 
 ## Third-party patches
 

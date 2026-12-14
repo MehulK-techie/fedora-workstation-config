@@ -251,6 +251,11 @@ open(path, "w").write((text + "\n\n" if text else "") + block)
 PY
 printf '%s\n' "$SCRIPT_DIR" > "$HOME/.config/mk-workstation/repo-path"
 
+# Zen Browser (browser/zen/): Wayland Flatpak overrides, default browser, uBlock Origin policy,
+# prefs, userChrome, Zen Mods and containers. Its marked blocks go first; the touchpad and
+# accent blocks below go after them. No Zen installed: skipped.
+"$SCRIPT_DIR/browser/zen/sync-zen.sh" apply || echo "[!] Zen Browser settings not applied (browser/zen/sync-zen.sh apply)"
+
 # Touchpad-friendly Firefox and Zen (config/browser/user.js): swipe back and
 # forward, momentum scrolling, pinch zoom. A marked block in each profile's
 # user.js; read when the browser next starts.
@@ -1020,11 +1025,13 @@ fi
 
 # Super+W (the wallpaper grid) and Super+Space (the command palette) are MK Shell Engine's: a GNOME
 # binding holding exactly one of them loses that key (and only that one), so both always register.
+# Ctrl+Alt+Left/Right belong to Zen Browser (its workspaces): GNOME's workspace switching (whose
+# defaults include them) lets go of them; Super+Alt/Ctrl+arrows and Super+PgUp/PgDn still switch.
 # (Keyboard layouts switch with Super+Alt+Space: config/shortcuts.conf.)
 python3 - << 'PY' || true
 import gi
 from gi.repository import Gio
-TAKEN = {"<super>w", "<super>space"}
+TAKEN = {"<super>w", "<super>space", "<control><alt>left", "<control><alt>right"}
 source = Gio.SettingsSchemaSource.get_default()
 for schema_id in ("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings"):
     schema = source.lookup(schema_id, True)
@@ -1035,7 +1042,9 @@ for schema_id in ("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindin
         if schema.get_key(key).get_value_type().dup_string() != "as":
             continue
         keys = settings.get_strv(key)
-        kept = [k for k in keys if k.lower().replace("<mod4>", "<super>") not in TAKEN]
+        kept = [k for k in keys
+                if k.lower().replace("<mod4>", "<super>").replace("<primary>", "<control>")
+                .replace("<ctrl>", "<control>") not in TAKEN]
         if kept != keys:
             settings.set_strv(key, kept)
             print(f"    [*] {schema_id.split('.')[-2]} {key}: freed {', '.join(set(keys) - set(kept))} for MK")

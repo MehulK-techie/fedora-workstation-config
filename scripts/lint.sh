@@ -6,7 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Every script in bin/ and assets/libexec/, sorted by its shebang, so a new
 # one is checked without being listed here.
-SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh)
+SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh browser/*/*.sh)
 PYTHON_FILES=(lib/mkworkstation/*.py docs/overview/*.py)
 for f in bin/* assets/libexec/*; do
     [[ -f "$f" ]] || continue

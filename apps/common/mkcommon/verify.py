@@ -139,7 +139,7 @@ def _dump(window):
     stacks(window)
 
 
-def auto(app):
+def auto(app, before=None):
     """For apps without their own attach() call: shoot the first window APP shows.
     Does nothing unless scripts/verify.sh asked for a screenshot."""
     if not requested():
@@ -152,5 +152,5 @@ def auto(app):
         state["done"] = True
         from . import theme
         theme._verify_scheme()
-        attach(window, app)
+        attach(window, app, before=(lambda: before(window)) if before else None)
     app.connect("window-added", added)

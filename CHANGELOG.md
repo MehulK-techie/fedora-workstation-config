@@ -14,6 +14,7 @@
 - **Photo Booth's standalone install** lists numpy.
 
 ### Added
+- **Vault auto-lock:** `mk-lock watch` (the `mk-lock-watch` user service) closes the vault and every open locked folder before sleep (it holds a logind delay inhibitor until they're closed), when the screen locks, and after 15 idle minutes. It uses D-Bus signals only, with no polling. Set it under `vault.autoLock` in `config.json`. A folder whose files are still open stays open, and you get a notification.
 - **MK Notes, rebuilt:** a three-pane GTK 4 / libadwaita app on plain Markdown files (libraries, list, editor). It has live Markdown styling, a "/" slash menu, Ctrl+K to jump to any note or command, lists that continue on Enter, Ctrl+Enter for checklists, code-block copy, word count, quick capture into `Inbox.md` (`--quick`), a 600 ms debounced autosave, a Trash with undo and restore, and export to Markdown, HTML or PDF. The vault is `config.json`'s `notes.vault`, else `~/Notes` if you have it, else `~/Documents/MK-Notes`. The earlier app is now **Notes Studio** (`mk-notes-studio`, `mk notes studio`) for ink, stickies, tables and the mind map, on the same files.
 - **MK Control Center, reworked:** a split view with Dashboard (live CPU/GPU/memory, power mode with its LED colour, "Plugged In · Conservation"), Shell & Presets, Modules, Audio & DSP and System Health.
 - **Zen Browser:** `browser/zen/sync-zen.sh` (Wayland overrides, default browser, uBlock Origin policy, profile prefs and Zen Mods) runs from `sync.sh` and `setup.sh`; Ctrl+Alt+Left/Right are left to Zen.

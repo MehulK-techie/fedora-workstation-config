@@ -1,20 +1,44 @@
 # MK Notes
 
-Notes for the laptop and the phone. MK Notes takes ideas from three apps:
-
-- **Obsidian:** a vault of plain Markdown files, links, backlinks, a graph,
-  tags, and Obsidian's paid extras, Sync and Publish.
-- **Apple Notes:** three panes, pins, checklists, and screenshots that paste
-  straight in.
-- **Samsung Notes:** handwriting and drawing with a pen, on the paper of
-  your choice.
-
+Local-first notes: plain Markdown files in a folder, in a calm three-pane app.
 Open it with **Super+N**, from the app grid, or with `mk notes`.
+
+- **Three panes:** libraries (All Notes, Pinned, Daily, your folders, your
+  tags, Trash), the note list with search (`tag:x`, `path:y`), and the editor.
+  On a narrow window the panes fold into one another.
+- **Writing:** headings, bold, code and checklists are styled as you type, but
+  the file stays plain Markdown. Type **/** for the slash menu (headings,
+  checklist, lists, quote, callout, code block, table, divider, date, link).
+  Lists continue on Enter (Enter on an empty item ends the list), Tab indents
+  an item, **Ctrl+Enter** ticks a checklist item, Ctrl+B and Ctrl+I wrap the
+  selection, and **Ctrl+Shift+C** copies the code block under the cursor. The
+  footer shows the word count and reading time.
+- **Ctrl+K** jumps to any note or runs a command (new note, today's note, quick
+  capture, export, show the vault in Files, Notes Studio).
+- **Autosave** 600 ms after you stop typing, and whenever you switch notes or
+  leave the window. Notes changed elsewhere (Obsidian, the phone) are picked
+  up when you come back to the window.
+- **Quick capture:** Super+Ctrl+N (`mk-notes --quick`, `mk notes quick`)
+  opens a small window; Ctrl+Enter puts the text at the top of `Inbox.md`.
+- **Export:** Markdown, HTML, or PDF (PDF needs `python3-weasyprint`).
+- **Trash:** deleting moves a note to `.trash/` with an Undo; the Trash view
+  restores it or deletes it forever.
+
+**Notes Studio** (`mk-notes-studio`, `mk notes studio`, or the menu in MK
+Notes) is the earlier MK Notes. It keeps the free-form features: A4 pages,
+ink and shapes, sticky notes, real tables, pictures you can move around,
+the mind map, locks and Word export. Both apps open the same vault, so you
+can switch between them at any time. The rest of this page describes
+features from Notes Studio unless it says otherwise.
 
 ## Your notes are files
 
-Everything lives in `~/Notes`. Obsidian can open the same folder, so you can
-use both apps on the same notes.
+Everything lives in one folder, the vault. It's chosen in this order:
+`"notes": {"vault": "..."}` in `~/.config/mk-workstation/config.json`, then
+`NOTES_DIR=` in `~/.config/mk-workstation/notes.conf`, then `~/Notes` if you
+already have it, otherwise `~/Documents/MK-Notes`. The table below says
+`~/Notes`; read it as your vault. Obsidian can open the same folder, so you
+can use both apps on the same notes.
 
 | Path | What it holds |
 | :--- | :--- |

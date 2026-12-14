@@ -14,6 +14,9 @@
 - **Photo Booth's standalone install** lists numpy.
 
 ### Added
+- **MK Notes, rebuilt:** a three-pane GTK 4 / libadwaita app on plain Markdown files (libraries, list, editor). It has live Markdown styling, a "/" slash menu, Ctrl+K to jump to any note or command, lists that continue on Enter, Ctrl+Enter for checklists, code-block copy, word count, quick capture into `Inbox.md` (`--quick`), a 600 ms debounced autosave, a Trash with undo and restore, and export to Markdown, HTML or PDF. The vault is `config.json`'s `notes.vault`, else `~/Notes` if you have it, else `~/Documents/MK-Notes`. The earlier app is now **Notes Studio** (`mk-notes-studio`, `mk notes studio`) for ink, stickies, tables and the mind map, on the same files.
+- **MK Control Center, reworked:** a split view with Dashboard (live CPU/GPU/memory, power mode with its LED colour, "Plugged In · Conservation"), Shell & Presets, Modules, Audio & DSP and System Health.
+- **Zen Browser:** `browser/zen/sync-zen.sh` (Wayland overrides, default browser, uBlock Origin policy, profile prefs and Zen Mods) runs from `sync.sh` and `setup.sh`; Ctrl+Alt+Left/Right are left to Zen.
 - **Lenovo Legion:** `scripts/setup-legion.sh` (`setup.sh --legion`, automatic on a Legion) and `mk legion`: brightness without sudo, external monitors over DDC/CI, power modes, battery conservation and charge limit, Fn Lock, the NVIDIA driver with VA-API and nvidia-powerd, `acpi_backlight` only when there's no backlight at all. MK Control Center has a **Hardware** page for the same.
 - **`setup.sh --core --apps --shell --legion --dev --all`.**
 - **`mk doctor`** checks the engine's modules and the Dynamic Island (new D-Bus `Status`), brightness, the NVIDIA driver, the Lenovo switches, app launchers, packages and Flatpaks; `--strict` for scripts.

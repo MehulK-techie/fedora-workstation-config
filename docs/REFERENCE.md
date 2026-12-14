@@ -64,7 +64,8 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | :--- | :--- | :--- |
 | `show-shortcuts` | Super+/ | Shortcuts window |
 | `mk-companion [tasks \| note ID]` | Super+Shift+N | Notes, tasks, reminders, timer and MK Notes buttons |
-| `mk-notes [NOTE \| --daily \| --quick \| --serve]` | Super+N · Super+Alt+N · Super+Ctrl+N | MK Notes; today's note; quick capture into Inbox; phone sync only |
+| `mk-notes [NOTE \| --daily \| --quick \| --serve \| --studio]` | Super+N · Super+Alt+N · Super+Ctrl+N | MK Notes; today's note; quick capture into Inbox; phone sync only; Notes Studio |
+| `mk-notes-studio [NOTE]` | | Notes Studio (the earlier MK Notes): pages, ink, stickies, tables, mind map |
 | `mk-screensaver [show [SCENE] \| list]` | login | Watches for idle time and plays a scene; `show` plays one now |
 | `mk-timer [DURATION [LABEL]]` | via Companion | Focus timer; `mk-timer 25`, `mk-timer 1:30 "Reading"` start it in the background |
 | `mk-reminders [snooze ID SECONDS]` | timer | Fires due reminders and the morning brief |

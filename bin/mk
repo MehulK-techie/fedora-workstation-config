@@ -632,11 +632,13 @@ case "${1:-help}" in
         ;;
 
     notes)
-        # mk notes [today | serve | NOTE]: MK Notes; serve = phone sync without the window
+        # mk notes [today | quick | studio | serve | NOTE]: MK Notes; serve = phone sync without the window
         shift
         case "${1:-}" in
             "") setsid -f "$HOME/.local/bin/mk-notes" > /dev/null 2>&1 ;;
             today) setsid -f "$HOME/.local/bin/mk-notes" --daily > /dev/null 2>&1 ;;
+            quick) setsid -f "$HOME/.local/bin/mk-notes" --quick > /dev/null 2>&1 ;;
+            studio) shift; setsid -f "$HOME/.local/bin/mk-notes-studio" "$@" > /dev/null 2>&1 ;;
             serve) exec "$HOME/.local/bin/mk-notes" --serve ;;
             *) setsid -f "$HOME/.local/bin/mk-notes" "$*" > /dev/null 2>&1 ;;
         esac
@@ -739,7 +741,7 @@ case "${1:-help}" in
             rm -rf "$HOME/.local/share/gnome-shell/extensions/$ext"
         done
         rm -rf "$HOME/.local/share/mk-workstation/lib" "$HOME/.local/share/mk-workstation/config" "$HOME/.local/share/mk-workstation/assets"
-        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
+        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-notes-studio mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
             camera-controls fix-alt-tab close-workspace-apps; do
             rm -f "$HOME/.local/bin/$tool"
         done

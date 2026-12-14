@@ -14,6 +14,10 @@
   mk-lock folder remove PATH   decrypt PATH for good
   mk-lock folder list
   mk-lock close-all            close every open locked folder
+  mk-lock watch                auto-lock (the mk-lock-watch user service): close
+                               the vault and every open locked folder before
+                               sleep, when the screen locks, and after N idle
+                               minutes ("vault.autoLock" in config.json)
   mk-lock vault                open or close your vault: a hidden encrypted
                                folder (~/.vault), made the first time
   mk-lock password set|remove app APP | folder PATH
@@ -644,6 +648,124 @@ def cmd_folder(args):
         raise
 
 
+AUTOLOCK_DEFAULTS = {"onSuspend": True, "onScreenLock": True, "idleMinutes": 15}
+
+
+def autolock_settings():
+    """config.json "vault.autoLock", over the defaults (a broken file never stops the watcher)."""
+    settings = dict(AUTOLOCK_DEFAULTS)
+    try:
+        data = json.loads((CONFIG / "config.json").read_text())
+        settings.update(((data.get("vault") or {}).get("autoLock") or {}))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return settings
+
+
+def close_all(reason):
+    """Close every open locked folder (the vault too). A folder still in use stays open, and says so."""
+    closed, busy = [], []
+    for folder in read_list(FOLDERS_FILE):
+        path = Path(folder)
+        if not is_open(path):
+            continue
+        try:
+            unmount(path)
+            closed.append(path.name)
+        except (subprocess.CalledProcessError, OSError):
+            busy.append(path.name)
+    if closed:
+        print(f"mk-lock watch: {reason}: closed {', '.join(closed)}", flush=True)
+    if busy:
+        print(f"mk-lock watch: {reason}: still in use: {', '.join(busy)}", flush=True)
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-i", "changes-prevent-symbolic", "MK Lock",
+                            f"Couldn't lock {', '.join(busy)}: a program still has files open there"],
+                           check=False)
+    return closed
+
+
+def cmd_watch():
+    """Event-driven, no polling: logind's PrepareForSleep (with a delay inhibitor, so the
+    folders are closed before the machine sleeps), GNOME's ScreenSaver ActiveChanged, and a
+    Mutter idle watch. Changed settings take effect when the service restarts (mk sync)."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    settings = autolock_settings()
+    loop = GLib.MainLoop()
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    system = None
+    if settings["onSuspend"]:
+        try:
+            system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        except GLib.Error as error:
+            print(f"mk-lock watch: no system bus ({error.message}); not locking on sleep", flush=True)
+    state = {"inhibit": None}
+
+    def take_inhibitor():
+        if system is None or state["inhibit"] is not None:
+            return
+        try:
+            reply, fds = system.call_with_unix_fd_list_sync(
+                "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                "Inhibit", GLib.Variant("(ssss)", ("sleep", "MK Lock", "Lock the vault before sleep", "delay")),
+                GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, -1, None, None)
+            state["inhibit"] = fds.get(reply.unpack()[0])
+        except GLib.Error as error:
+            print(f"mk-lock watch: no sleep inhibitor ({error.message}); locking on resume instead", flush=True)
+
+    def release_inhibitor():
+        if state["inhibit"] is not None:
+            os.close(state["inhibit"])
+            state["inhibit"] = None
+
+    def on_sleep(_c, _s, _p, _i, _sig, params):
+        going = params.unpack()[0]
+        if going:
+            close_all("before sleep")
+            release_inhibitor()
+        else:
+            close_all("after resume")       # if the inhibitor couldn't be taken
+            take_inhibitor()
+
+    def on_screensaver(_c, _s, _p, _i, _sig, params):
+        if params.unpack()[0]:
+            close_all("screen locked")
+
+    def on_idle(_c, _s, _p, _i, _sig, params):
+        if params.unpack()[0] == state.get("idle_id"):
+            close_all(f"idle {settings['idleMinutes']} min")
+
+    if system is not None:
+        system.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+                                "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, on_sleep)
+        take_inhibitor()
+    if settings["onScreenLock"]:
+        session.signal_subscribe(None, "org.gnome.ScreenSaver", "ActiveChanged", "/org/gnome/ScreenSaver",
+                                 None, Gio.DBusSignalFlags.NONE, on_screensaver)
+    minutes = int(settings.get("idleMinutes") or 0)
+    if minutes > 0:
+        try:
+            reply = session.call_sync("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                                      "org.gnome.Mutter.IdleMonitor", "AddIdleWatch",
+                                      GLib.Variant("(t)", (minutes * 60_000,)), GLib.VariantType("(u)"),
+                                      Gio.DBusCallFlags.NONE, -1, None)
+            state["idle_id"] = reply.unpack()[0]
+            session.signal_subscribe("org.gnome.Mutter.IdleMonitor", "org.gnome.Mutter.IdleMonitor", "WatchFired",
+                                     "/org/gnome/Mutter/IdleMonitor/Core", None, Gio.DBusSignalFlags.NONE, on_idle)
+        except GLib.Error as error:
+            print(f"mk-lock watch: no idle watch ({error.message})", flush=True)
+    print(f"mk-lock watch: sleep={settings['onSuspend']} screen-lock={settings['onScreenLock']} "
+          f"idle={minutes or 'off'} min", flush=True)
+    try:
+        loop.run()
+    except KeyboardInterrupt:
+        pass
+    release_inhibitor()
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -667,6 +789,8 @@ def main():
         for folder in read_list(FOLDERS_FILE):
             if is_open(folder):
                 folder_close(Path(folder))
+    elif args[0] == "watch":
+        cmd_watch()
     elif args[0] == "reapply":
         cmd_reapply()
     elif args[0] == "password":

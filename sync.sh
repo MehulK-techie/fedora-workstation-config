@@ -476,10 +476,30 @@ RandomizedDelaySec=1h
 [Install]
 WantedBy=timers.target
 UNIT
+# Auto-lock: the vault and locked folders close before sleep, on screen lock and after idle
+# minutes (config.json "vault.autoLock"; bin/mk-lock watch). Event-driven: D-Bus signals only.
+cat > "$UNIT_DIR/mk-lock-watch.service" << 'UNIT'
+[Unit]
+Description=Lock MK's vault and locked folders on sleep, screen lock and idle
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/mk-lock watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
 systemctl --user daemon-reload 2>/dev/null \
     && systemctl --user enable --now mk-update-check.timer mk-reminders.timer mk-watchdog.timer \
         mk-storage-sense.timer &>/dev/null \
     || echo "    [*] Couldn't enable the update check and reminders (no systemd user session)"
+# restarted so a changed "vault.autoLock" takes effect now
+if systemctl --user enable mk-lock-watch.service &> /dev/null; then
+    systemctl --user restart mk-lock-watch.service &> /dev/null || echo "    [*] Couldn't start mk-lock-watch (auto-lock)"
+fi
 
 # Laptops: mk-power sets config.json's power.bootProfile at login (Balanced: the white LED;
 # nothing forces Performance), battery.conservation if you set it, and switches on plug/unplug

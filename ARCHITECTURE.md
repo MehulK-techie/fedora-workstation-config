@@ -91,6 +91,7 @@ and `scripts/verify.sh` checks both. Top-level keys:
 | `audio.*` | DSP preset, auto-pause | `mk-sound`, Focus Timer |
 | `shell.*` | overrides on top of the preset (blur, dock size/scale) | `mkcommon.apply` |
 | `notes.vault` | MK Notes folder | MK Notes |
+| `vault.autoLock` | `onSuspend`, `onScreenLock`, `idleMinutes` (0 = never): close the MK Lock vault and locked folders | `mk-lock watch` (`mk-lock-watch.service`) |
 
 Command line: `python3 -m mkcommon.config get|set|validate|dump` and
 `python3 -m mkcommon.apply plan|engine|preset NAME|hidden-apps` (the installed

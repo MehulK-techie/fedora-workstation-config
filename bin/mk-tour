@@ -407,8 +407,7 @@ class Showcase(Adw.ApplicationWindow):
         head.set_title_widget(Adw.CarouselIndicatorDots(carousel=self.carousel))
         view.add_top_bar(head)
         for n, (icon, title, text, action) in enumerate(SLIDES):
-            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER,
-                           halign=Gtk.Align.CENTER, margin_start=72, margin_end=72)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER)
             art = Gtk.Box(css_classes=["mk-slide-art", f"mk-art-{n}"], halign=Gtk.Align.CENTER)
             art.append(Gtk.Image(icon_name=icon, pixel_size=72, hexpand=True, vexpand=True))
             page.append(art)
@@ -422,7 +421,9 @@ class Showcase(Adw.ApplicationWindow):
                                margin_top=8)
                 b.connect("clicked", lambda _b, w=what: self.act(w))
                 page.append(b)
-            self.carousel.append(page)
+            # each slide fills the carousel (a centred, narrower slide let the next one peek in)
+            self.carousel.append(Adw.Clamp(child=page, maximum_size=560, tightening_threshold=440,
+                                           hexpand=True, margin_start=72, margin_end=72))
         stage = Gtk.Overlay(child=self.carousel)
         self.prev = Gtk.Button(icon_name="go-previous-symbolic", css_classes=["mk-tour-arrow"],
                                halign=Gtk.Align.START, valign=Gtk.Align.CENTER, margin_start=14,

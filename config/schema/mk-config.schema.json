@@ -195,6 +195,34 @@
           "description": "MK Notes folder. Empty: ~/Notes if it exists, else ~/Documents/MK-Notes."
         }
       }
+    },
+    "vault": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "MK Lock's encrypted vault (~/.vault) and locked folders.",
+      "properties": {
+        "autoLock": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Close the vault and every open locked folder automatically (mk-lock watch).",
+          "properties": {
+            "onSuspend": {
+              "type": "boolean",
+              "description": "Close before the laptop sleeps or hibernates."
+            },
+            "onScreenLock": {
+              "type": "boolean",
+              "description": "Close when the screen locks."
+            },
+            "idleMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1440,
+              "description": "Close after this many idle minutes; 0 = never."
+            }
+          }
+        }
+      }
     }
   }
 }

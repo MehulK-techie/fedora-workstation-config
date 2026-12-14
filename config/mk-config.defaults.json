@@ -72,5 +72,12 @@
   },
   "notes": {
     "vault": ""
+  },
+  "vault": {
+    "autoLock": {
+      "onSuspend": true,
+      "onScreenLock": true,
+      "idleMinutes": 15
+    }
   }
 }

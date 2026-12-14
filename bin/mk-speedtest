@@ -27,6 +27,7 @@ def _add_lib_path():
 
 
 _add_lib_path()
+import mkworkstation  # noqa: E402
 from mkworkstation.speedtest import Cancelled, SpeedTest  # noqa: E402
 
 # ---------------------------------------------------------------- terminal
@@ -268,7 +269,9 @@ def gui(mode, autostart=False):
         def do_activate(self):
             (self.get_active_window() or Window(self)).present()
 
-    return App().run([sys.argv[0]])
+    app = App()
+    mkworkstation.verify_hook(app)
+    return app.run([sys.argv[0]])
 
 
 def main():

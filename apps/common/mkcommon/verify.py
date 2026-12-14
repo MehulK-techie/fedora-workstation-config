@@ -137,3 +137,20 @@ def _dump(window):
             stacks(child)
             child = child.get_next_sibling()
     stacks(window)
+
+
+def auto(app):
+    """For apps without their own attach() call: shoot the first window APP shows.
+    Does nothing unless scripts/verify.sh asked for a screenshot."""
+    if not requested():
+        return
+    state = {"done": False}
+
+    def added(_app, window):
+        if state["done"]:
+            return
+        state["done"] = True
+        from . import theme
+        theme._verify_scheme()
+        attach(window, app)
+    app.connect("window-added", added)

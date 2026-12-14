@@ -645,4 +645,6 @@ class ShortcutsApp(Adw.Application):
 
 
 if __name__ == "__main__":
-    sys.exit(ShortcutsApp().run(sys.argv[:1]))
+    app = ShortcutsApp()
+    mk.verify_hook(app)
+    sys.exit(app.run(sys.argv[:1]))

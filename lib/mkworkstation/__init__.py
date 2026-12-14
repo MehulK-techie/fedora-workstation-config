@@ -9,9 +9,11 @@ sync.sh installs this package and the config folder side by side in
 ~/.local/share/mk-workstation/, so the defaults are always the ones of the
 installed version.
 """
+import os
 import shlex
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -332,3 +334,18 @@ def apply_all(verbose=False, only_new=None):
     if verbose and skipped:
         print("    [*] Skipped (app or extension not installed): " + ", ".join(skipped))
     return skipped
+
+
+def verify_hook(app):
+    """scripts/verify.sh --screenshots: let mkcommon.verify shoot APP's first window.
+    A no-op unless MK_VERIFY_SCREENSHOT is set (and harmless if mkcommon isn't installed)."""
+    if not os.environ.get("MK_VERIFY_SCREENSHOT"):
+        return
+    common = Path(__file__).resolve().parent.parent.parent / "apps/common"
+    if (common / "mkcommon").is_dir() and str(common) not in sys.path:
+        sys.path.insert(0, str(common))
+    try:
+        from mkcommon import verify
+    except ImportError:
+        return
+    verify.auto(app)

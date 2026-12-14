@@ -34,6 +34,7 @@ def _add_lib_path():
 
 
 _add_lib_path()
+import mkworkstation  # noqa: E402
 from mkworkstation.saver_conf import CONFIG, conf, focus_timer_running, screen_kept_awake  # noqa: E402
 
 APP_ID = "io.github.mehulk.MkScreensaver"
@@ -134,7 +135,9 @@ def main():
         return frames(args[1], int(args[2]), int(args[3]), Path(args[4]))
     if args and args[0] == "settings":
         from mkworkstation import saver_gui
-        return saver_gui.SettingsApp().run([sys.argv[0]])
+        app = saver_gui.SettingsApp()
+        mkworkstation.verify_hook(app)
+        return app.run([sys.argv[0]])
     if args and args[0] == "show":
         from mkworkstation import saver_gui
         return saver_gui.ShowApp(args[1] if len(args) > 1 else conf()["SCENE"]).run([sys.argv[0]])

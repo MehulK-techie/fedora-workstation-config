@@ -535,7 +535,9 @@ def main():
         DONE.parent.mkdir(parents=True, exist_ok=True)
         DONE.write_text("shown\n")
     mode = "full" if "--full" in sys.argv else "cheatsheet" if "--reference" in sys.argv else "showcase"
-    return TourApp(mode).run([sys.argv[0]])
+    app = TourApp(mode)
+    mkworkstation.verify_hook(app)
+    return app.run([sys.argv[0]])
 
 
 if __name__ == "__main__":

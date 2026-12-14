@@ -137,7 +137,7 @@ APPS=(
     "notes-quick-capture|bin/mk-notes --quick|"
     "photo-booth|bin/camera-controls|"
     "focus-timer|bin/mk-timer|"
-    "vault|bin/mk-lock vault-window|"
+    "control-center-lock|bin/mk-center|lock"
     "speedtest|bin/mk-speedtest --gui|"
     "shortcuts|bin/show-shortcuts|"
     "tour|bin/mk-tour|"

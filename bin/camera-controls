@@ -77,6 +77,7 @@ def _add_lib_path():
 _add_lib_path()
 from PIL import Image, ImageOps  # noqa: E402
 
+import mkworkstation  # noqa: E402
 from mkworkstation import booth_ar, decals, photo  # noqa: E402
 
 APP_ID = "io.github.mehulk.MkCamera"
@@ -1526,7 +1527,9 @@ def main():
     if "-h" in sys.argv or "--help" in sys.argv:
         print(__doc__.strip())
         return 0
-    return BoothApp().run([sys.argv[0]])
+    app = BoothApp()
+    mkworkstation.verify_hook(app)
+    return app.run([sys.argv[0]])
 
 
 if __name__ == "__main__":

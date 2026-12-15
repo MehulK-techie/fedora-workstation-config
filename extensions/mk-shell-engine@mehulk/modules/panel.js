@@ -23,6 +23,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { PANEL_GLASS, addWallpaperGlass, blurAllowed, desktopCopy } from './blur.js';
+import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
 import * as Actions from './appActions.js';
 import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
@@ -259,7 +260,9 @@ class LeftIslands {
     constructor(settings, divider) {
         this._divider = divider;
         this._backdrops = ISLAND_GROUPS.map(() => {
-            const b = new St.Widget({style_class: 'mk-left-island', reactive: false, visible: false});
+            // (decoration only: never takes the pointer or the keyboard)
+            const b = new St.Widget({style_class: 'mk-left-island', reactive: false, can_focus: false, track_hover: false,
+                visible: false});
             Main.layoutManager.uiGroup.insert_child_below(b, Main.layoutManager.panelBox);
             return b;
         });
@@ -272,6 +275,9 @@ class LeftIslands {
             [box, box.connect('notify::translation-y', () => this.queue())],
             [box, box.connect('notify::opacity', () => this.queue())],
             [box, box.connect('notify::visible', () => this.queue())],
+            // the Overview: the pills step aside at once (they sit above its layer) and come back after
+            [Main.overview, Main.overview.connect('showing', () => this._backdrops.forEach(b => b.hide()))],
+            [Main.overview, Main.overview.connect('hidden', () => this.queue())],
         ];
         this._watched = new Map();      // each button followed: actor -> its signal ids
         this.queue();
@@ -302,7 +308,7 @@ class LeftIslands {
     }
 
     _sync() {
-        const shown = Main.panel.visible && Main.layoutManager.panelBox.visible;
+        const shown = Main.panel.visible && Main.layoutManager.panelBox.visible && !Main.overview.visible;
         ISLAND_GROUPS.forEach((group, i) => {
             const b = this._backdrops[i];
             const actors = this._actors(group).filter(a => a !== this._divider);
@@ -314,13 +320,15 @@ class LeftIslands {
             }
             let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
             for (const a of this._actors(group)) {
-                const e = a.get_transformed_extents();
-                if (![e.origin.x, e.size.width].every(Number.isFinite) || e.size.width <= 0)
+                // (null until it's mapped on the stage and allocated: a button just added, or one
+                // whose parent is being re-laid out, is skipped instead of warning in the journal)
+                const e = extents(a);
+                if (!e || e.width <= 0)
                     continue;
-                x1 = Math.min(x1, e.origin.x);
-                x2 = Math.max(x2, e.origin.x + e.size.width);
-                y1 = Math.min(y1, e.origin.y);
-                y2 = Math.max(y2, e.origin.y + e.size.height);
+                x1 = Math.min(x1, e.x);
+                x2 = Math.max(x2, e.x + e.width);
+                y1 = Math.min(y1, e.y);
+                y2 = Math.max(y2, e.y + e.height);
             }
             if (!Number.isFinite(x1)) {
                 b.hide();
@@ -383,7 +391,8 @@ class GlassMenus {
                 menu._arrowAlignment = 0.5;
             const id = menu.connect('open-state-changed', (_m, open) => {
                 menu._mkUnglass?.();
-                menu._mkUnglass = open ? addWallpaperGlass(menu.box, menu.actor, MENU_GLASS, 16, desktopCopy) : null;
+                menu._mkUnglass = open ? addWallpaperGlass(menu.box, menu.actor, MENU_GLASS, 16, desktopCopy,
+                    {overOverview: true}) : null;
             });
             // a button that goes first (its extension switched off, or GNOME locking the screen)
             // takes its menu along: forgotten here, never touched again

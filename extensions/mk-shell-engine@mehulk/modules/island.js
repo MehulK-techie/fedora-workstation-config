@@ -16,6 +16,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { rect } from './geometry.js';
 
 const OPEN_MS = 340, CLOSE_MS = 300, HOLD_MS = 1600;
 const WIDTH = 300;                 // the island's width when open (px): at least this
@@ -27,7 +28,7 @@ const PROFILES = {'power-saver': ['power-profile-power-saver-symbolic', 'Power S
 
 export class Island {
     constructor() {
-        this.actor = new St.BoxLayout({style_class: 'mk-island-pill', reactive: false, visible: false, opacity: 0,
+        this.actor = new St.BoxLayout({style_class: 'mk-island-pill', reactive: false, can_focus: false, visible: false, opacity: 0,
             y_align: Clutter.ActorAlign.CENTER});
         this.actor.set_pivot_point(0.5, 0.5);
         this._content = new St.BoxLayout({style_class: 'mk-island-content', x_expand: true, opacity: 0});
@@ -67,8 +68,12 @@ export class Island {
     // where the clock's capsule is: the island grows out of it
     _anchor() {
         const box = Main.panel._centerBox;
-        const [x, y] = box.get_transformed_position();
-        const [w, h] = box.get_transformed_size();
+        const r = rect(box);
+        if (!r) {                     // (the bar isn't laid out on the stage: the top middle of the screen)
+            const m = Main.layoutManager.primaryMonitor;
+            return {x: Math.round(m.x + m.width / 2), y: m.y, w: 80, h: Math.max(24, Main.panel.height)};
+        }
+        const {x, y, width: w, height: h} = r;
         return {x: Math.round(x + w / 2), y: Math.round(y), w: Math.max(80, Math.round(w)), h: Math.max(24, Math.round(h))};
     }
 

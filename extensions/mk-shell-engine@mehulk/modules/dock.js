@@ -29,8 +29,10 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { DASH_TO_DOCK, isActive, watch } from './conflicts.js';
 import { DOCK_GLASS, addWallpaperGlass, blurAllowed } from './blur.js';
+import { rect } from './geometry.js';
 import { accentRGB, onAccentChanged } from './colour.js';
 import { isWallpaperWindow } from './wallpaperWindow.js';
 import * as Actions from './appActions.js';
@@ -163,19 +165,22 @@ export class Dock {
         // (this._actor) does all the fading, sliding and magnifying. So hovering never flickers:
         // an animation can't pull the dock out from under the pointer and set off a leave.
         this._track = new St.Widget({layout_manager: new Clutter.BinLayout(), reactive: true, track_hover: true,
-            name: 'mk-dock-track'});
+            can_focus: false, name: 'mk-dock-track'});
         this._track.add_child(this._actor);
         this._chrome.add_child(this._track);
         Main.layoutManager.addChrome(this._chrome, {trackFullscreen: true});
         // the bottom edge: resting on it brings the dock back while it's hidden
-        this._edge = new St.Widget({reactive: true, height: EDGE, opacity: 0, visible: false});
+        this._edge = new St.Widget({reactive: true, can_focus: false, height: EDGE, opacity: 0, visible: false,
+            name: 'mk-dock-edge'});
         Main.uiGroup.add_child(this._edge);
         this._edge.connect('enter-event', () => {
-            if (this._fullscreen())
-                return;                  // never during a full-screen video or game
+            if (this._fullscreen() || this._inOverview || Main.overview.visible)
+                return;                  // never during a full-screen video or game, nor over the Overview
+            if (this._edgeId)
+                GLib.source_remove(this._edgeId);
             this._edgeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, EDGE_DELAY, () => {
                 this._edgeId = 0;
-                if (!this._fullscreen())
+                if (!this._fullscreen() && !this._inOverview)
                     this._reveal();
                 return GLib.SOURCE_REMOVE;
             });
@@ -473,10 +478,11 @@ export class Dock {
         const item = this._items?.find(i => i.app === app);
         if (!item)
             return null;
-        const [x, y] = item.icon.get_transformed_position();
-        const [w, h] = item.icon.get_transformed_size();
+        const r = rect(item.icon);          // (null while it isn't mapped and laid out on the stage)
+        if (!r)
+            return null;
         // (while the dock is stepped down, aim where the icon sits when it's up)
-        return {x, y: y - this._actor.translation_y, width: w, height: h};
+        return {x: r.x, y: r.y - this._actor.translation_y, width: r.width, height: r.height};
     }
 
     // ----- the dots under the icons (running apps) -----
@@ -527,7 +533,10 @@ export class Dock {
         const items = this._items ?? [];
         // only the icon right under the pointer grows (a quick spring, 120 ms); the rest keep
         // their resting state, so nothing moves sideways (scaling never changes the layout)
-        const [dockX] = this._actor.get_transformed_position();
+        const at = rect(this._actor);
+        if (!at)
+            return;
+        const dockX = at.x;
         const under = items.find(it => !it.isAppGrid && pointerX >= dockX + it.button.x &&
             pointerX < dockX + it.button.x + it.button.width);
         // The icons near the pointer swell too, on a Gaussian falloff with distance (the icon under
@@ -629,7 +638,12 @@ export class Dock {
             this._tip.ease({opacity: 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         }
         this._tip.text = item.name;
-        const [x, y] = item.button.get_transformed_position();
+        const r = rect(item.button);
+        if (!r) {
+            this._tooltip(null);
+            return;
+        }
+        const {x, y} = r;
         const [tw] = this._tip.get_preferred_width(-1);
         this._tip.set_position(Math.round(x + item.button.width / 2 - tw / 2),
             Math.round(y - this._size * (this._hover - 1) - LIFT - 36));
@@ -715,6 +729,8 @@ export class Dock {
     }
 
     _reveal() {
+        if (this._inOverview)
+            return;
         this._slide(false);
         this._queueDodge(1200);            // and away again if the pointer doesn't come onto it
     }
@@ -724,6 +740,8 @@ export class Dock {
             return;
         this._hidden = hide;
         this._edge.visible = hide && !this._fullscreen() && !this._inOverview;
+        if (this._inOverview)
+            return;                 // (remembered only: leaving the Overview puts it where it should be)
         if (hide) {
             this._setPointerable(false);
             this._tooltip(null);
@@ -742,8 +760,7 @@ export class Dock {
                 if (done && hide && this._hidden && this._actor && !this._gone)
                     this._actor.hide();
             }});
-        this._actor.reactive = !hide;
-        this._track.reactive = !hide;
+        this._syncInput();
         if (!hide && !this._inOverview && this._actor.translation_y < 10)
             this._setPointerable(true);
     }
@@ -769,14 +786,36 @@ export class Dock {
         }
     }
 
+    // Does the dock take the pointer? Only while it's really there: never while hidden, and never
+    // while the Overview is up (it sits in the chrome, above the Overview's own layer, so a reactive
+    // dock or trigger there swallowed clicks meant for the app grid).
+    _syncInput() {
+        if (!this._actor || this._gone)
+            return;
+        const on = !this._hidden && !this._inOverview;
+        this._actor.reactive = on;
+        this._track.reactive = on;
+        this._track.track_hover = on;
+        if (!on)
+            this._track.sync_hover?.();
+    }
+
     _overview(showing) {
+        if (!this._actor || this._gone)
+            return;
         this._inOverview = showing;
         this._actor.remove_transition('opacity');
         if (showing) {
+            // nothing of the dock is left to take a click over the Overview: no pending reveal or
+            // dodge, no menu, no name, no edge strip, no reactive trigger
+            for (const id of [this._edgeId, this._dodgeId])
+                id && GLib.source_remove(id);
+            this._edgeId = this._dodgeId = 0;
+            this._menus?.activeMenu?.close(BoxPointer.PopupAnimation.NONE);
             this._tooltip(null);
             this._setPointerable(false);
             this._edge.visible = false;
-            this._actor.reactive = false;
+            this._syncInput();
             // down and out of the way: the overview's own dash and the desktops are all yours
             this._actor.ease({opacity: 0, translation_y: SINK * 2, duration: OVERVIEW_OUT,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -784,8 +823,8 @@ export class Dock {
         } else {
             if (!this._hidden)
                 this._actor.show();
+            this._syncInput();
             if (!this._hidden) {
-                this._actor.reactive = true;
                 this._actor.ease({opacity: 255, translation_y: 0, duration: OVERVIEW_IN, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
             } else {
                 this._actor.translation_y = this._hiddenY();

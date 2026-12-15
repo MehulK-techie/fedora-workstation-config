@@ -3,6 +3,14 @@
 // rounded corners where the glass is rounded. Every blur pauses while the
 // monitor it's on shows a full-screen window (a game, a film), so it costs the
 // GPU nothing then. Stands aside while Blur my Shell is on.
+//
+// Overview safety (GNOME 51): a blur only runs while the actor it's on is mapped
+// and on global.stage (geometry.js gateEffect); the glass panes never take the
+// pointer (reactive: false) and step aside while the Overview is up, unless
+// asked to stay (a menu or popup opened over it); and their place is read only
+// from an actor that has an allocation (geometry.js extents), which is what
+// flooded the journal with "clutter_actor_get_transformed_extents: code should
+// not be reached" when the Overview opened.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
@@ -11,11 +19,29 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { BLUR_MY_SHELL, isActive, watch } from './conflicts.js';
+import { extents, gateEffect } from './geometry.js';
 
 export const PANEL_GLASS = {sigma: 38, brightness: 0.65};
 export const DOCK_GLASS = {sigma: 32, brightness: 0.62};
 
 const live = new Set();        // every blur effect made here: [actor, effects]
+
+// An effect made here runs only while: its actor is mapped and on the stage (gateEffect), the
+// monitor isn't showing a full-screen window (_mkPaused), and, for a blur, frost is on.
+function wanted(effect) {
+    return !effect._mkPaused && (!(effect instanceof Shell.BlurEffect) || (frost.on && frost.sigma > 0));
+}
+function gate(actor, effect) {
+    effect._mkGate = gateEffect(actor, effect, () => wanted(effect));
+    return effect;
+}
+function refresh(effect) {
+    effect._mkGate?.sync();
+}
+function ungate(effect) {
+    effect._mkGate?.release();
+    effect._mkGate = null;
+}
 
 // Frost, set from Quick Settings (panel-blur-enabled, panel-blur-sigma; glassControls.js): every blur
 // made here, now and later, scaled from its own strength (the top bar's 38 is the reference), or off.
@@ -27,7 +53,7 @@ function frostRadius(base) {
 function track(effect, base) {
     frosted.add([effect, base]);
     effect.radius = frostRadius(base);
-    effect.enabled = frost.on && frost.sigma > 0;
+    refresh(effect);
 }
 export function setFrost(on, sigma) {
     frost.on = on;
@@ -39,7 +65,7 @@ export function setFrost(on, sigma) {
             continue;
         }
         effect.radius = frostRadius(base);
-        effect.enabled = frost.on && frost.sigma > 0;
+        refresh(effect);
     }
     pauseForFullscreen();                         // (and the ones under a full-screen window stay off)
 }
@@ -129,8 +155,10 @@ function pauseForFullscreen() {
         } catch {
             full = false;
         }
-        for (const e of effects)       // (a blur also stays off while frost is switched off)
-            e.enabled = !full && (!(e instanceof Shell.BlurEffect) || (frost.on && frost.sigma > 0));
+        for (const e of effects) {     // (a blur also stays off while frost is switched off)
+            e._mkPaused = full;
+            refresh(e);
+        }
     }
 }
 
@@ -146,13 +174,15 @@ export function addGlass(actor, glass, radius = 0) {
         try {
             const corners = roundedCorners(radius);
             actor.add_effect_with_name('mk-blur-corners', corners);
-            effects.push(corners);
+            effects.push(gate(actor, corners));
         } catch (e) {
             console.warn(`mk-shell-engine: rounded blur: ${e.message}`);    // square corners, still blurred
         }
     }
     const blur = new Shell.BlurEffect({radius: glass.sigma, brightness: glass.brightness, mode: Shell.BlurMode.BACKGROUND});
+    blur.enabled = false;              // (on once the actor is mapped on the stage: gate)
     actor.add_effect_with_name('mk-blur', blur);
+    gate(actor, blur);
     track(blur, glass.sigma);
     effects.push(blur);
     live.add([actor, effects]);
@@ -163,8 +193,13 @@ export function addGlass(actor, glass, radius = 0) {
             if (entry[0] === actor)
                 live.delete(entry);
         }
-        for (const e of effects)
-            actor.remove_effect(e);
+        for (const e of effects) {
+            ungate(e);
+            frosted.forEach(entry => entry[0] === e && frosted.delete(entry));
+            try {
+                actor.remove_effect(e);
+            } catch {}                        // (the actor went first)
+        }
         if (!live.size && fullscreenId) {
             global.display.disconnect(fullscreenId);
             fullscreenId = 0;
@@ -186,22 +221,37 @@ export function addGlass(actor, glass, radius = 0) {
 // it away again.
 // SOURCE: what's copied; the wallpaper by default, or a function that builds
 // the copy (desktopCopy below, for glass that floats over windows).
-export function addWallpaperGlass(target, anchor, glass, radius = 0, source = Main.layoutManager._backgroundGroup) {
+// OVER_OVERVIEW: the pane stays while the Overview is up (glass of a menu or popup
+// that is itself open over the Overview). Otherwise it steps aside then: it sits in
+// the chrome, above the Overview's own layer, and must never show over it.
+// The pane never takes the pointer (reactive: false, children too): clicks go
+// straight through to what's under it.
+export function addWallpaperGlass(target, anchor, glass, radius = 0, source = Main.layoutManager._backgroundGroup,
+    {overOverview = false} = {}) {
     const layer = Main.layoutManager.uiGroup;
-    const pane = new Clutter.Actor({clip_to_allocation: true, reactive: false, visible: false});
+    const pane = new Clutter.Actor({clip_to_allocation: true, reactive: false, visible: false, name: 'mk-glass-pane'});
     const copy = typeof source === 'function' ? source() : new Clutter.Clone({source});
+    copy.reactive = false;
     const copyBlur = new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR, radius: glass.sigma, brightness: glass.brightness});
+    copyBlur.enabled = false;          // (on once the pane is shown on the stage: gate)
     copy.add_effect_with_name('mk-blur', copyBlur);
+    gate(copy, copyBlur);
     track(copyBlur, glass.sigma);
     pane.add_child(copy);
+    let corners = null;
     if (radius > 0) {
         try {
-            pane.add_effect_with_name('mk-blur-corners', roundedCorners(radius));
+            corners = roundedCorners(radius);
+            pane.add_effect_with_name('mk-blur-corners', corners);
+            gate(pane, corners);
         } catch (e) {
             console.warn(`mk-shell-engine: rounded glass: ${e.message}`);    // square corners, still blurred
         }
     }
-    layer.insert_child_below(pane, anchor);
+    if (anchor?.get_parent() === layer)
+        layer.insert_child_below(pane, anchor);
+    else
+        layer.add_child(pane);           // (the anchor isn't a top-level actor of the UI: on top, unseen until synced)
 
     // placed just before the next frame is drawn, once everything has its final place
     // (an allocation signal arrives while the parents are still being laid out)
@@ -216,21 +266,22 @@ export function addWallpaperGlass(target, anchor, glass, radius = 0, source = Ma
         });
     };
     const sync = () => {
-        if (held || !target.get_stage() || !target.is_mapped() || target.width <= 0 ||
-            global.display.get_monitor_in_fullscreen(Main.layoutManager.findIndexForActor(target))) {
+        if (held || (!overOverview && Main.overview.visible)) {
             pane.hide();
             return;
         }
         // its last allocation, on screen: with a relayout pending, width / height (and
         // get_transformed_size) report the preferred size instead, and when the parent
         // then gives the same allocation as before no signal follows: the glass kept the
-        // preferred size (a sliver past the island's end)
-        const extents = target.get_transformed_extents();
-        const {x, y} = extents.origin, {width: w, height: h} = extents.size;
-        if (![x, y, w, h].every(Number.isFinite)) {       // (not laid out yet: the next allocation brings it)
-            pane.hide();
+        // preferred size (a sliver past the island's end). Read only once it's mapped on
+        // the stage and allocated (extents() answers null otherwise: no Clutter warning)
+        const box = extents(target);
+        if (!box || box.width <= 0 ||
+            global.display.get_monitor_in_fullscreen(Main.layoutManager.findIndexForActor(target))) {
+            pane.hide();                 // (not laid out yet: the next allocation brings it)
             return;
         }
+        const {x, y, width: w, height: h} = box;
         pane.set_position(Math.round(x), Math.round(y));
         pane.set_size(Math.round(w), Math.round(h));
         copy.set_position(-Math.round(x), -Math.round(y));
@@ -246,13 +297,30 @@ export function addWallpaperGlass(target, anchor, glass, radius = 0, source = Ma
     }
     ids.push([global.display, global.display.connect('in-fullscreen-changed', queue)]);
     ids.push([Main.layoutManager, Main.layoutManager.connect('monitors-changed', queue)]);
+    // the Overview: away the moment it starts to show, back once it has gone
+    if (!overOverview) {
+        ids.push([Main.overview, Main.overview.connect('showing', () => pane.hide())]);
+        ids.push([Main.overview, Main.overview.connect('hidden', queue)]);
+    }
     queue();
+    let gone = false;
+    pane.connect('destroy', () => (gone = true));     // (GNOME Shell quitting takes the UI down first)
     const off = () => {
         if (later)
             global.compositor.get_laters().remove(later);
-        for (const [object, id] of ids)
-            object.disconnect(id);
-        pane.destroy();
+        later = 0;
+        for (const [object, id] of ids) {
+            try {
+                object.disconnect(id);
+            } catch {}                        // (an actor above the target already went)
+        }
+        ids.length = 0;
+        ungate(copyBlur);
+        if (corners)
+            ungate(corners);
+        frosted.forEach(entry => entry[0] === copyBlur && frosted.delete(entry));
+        if (!gone)
+            pane.destroy();
     };
     off.hold = h => {                 // (the glass set aside for now, e.g. behind a solid top bar)
         held = h;

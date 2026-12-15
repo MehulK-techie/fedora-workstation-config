@@ -28,6 +28,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { accentRGB } from './colour.js';
 import { openModal } from './modal.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
+import { gateEffect, rect } from './geometry.js';
 import { addKey, removeKey } from './keys.js';
 
 const GAP = 8;               // between tiles, and to the screen's edge
@@ -195,7 +196,10 @@ export class SnapLayouts {
         this._actor.add_child(this._previews);
 
         const panel = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-snap-panel', reactive: true});
-        panel.add_effect(new Shell.BlurEffect({radius: 24, brightness: 0.68, mode: Shell.BlurMode.BACKGROUND}));
+        // (the blur runs only while the card is mapped on the stage)
+        const blur = new Shell.BlurEffect({radius: 24, brightness: 0.68, mode: Shell.BlurMode.BACKGROUND, enabled: false});
+        panel.add_effect(blur);
+        this._blurGate = gateEffect(panel, blur);
         panel.add_child(new St.Label({text: 'Snap layouts', style_class: 'mk-snap-heading'}));
         const row = new St.BoxLayout({style: 'spacing: 10px;'});
         this._cards = this._layouts.map((layout, i) => {
@@ -221,8 +225,8 @@ export class SnapLayouts {
         this._actor.connect('key-press-event', (_a, event) => this._onKey(event));
         this._actor.connect('button-release-event', (_a, event) => {
             const [x, y] = event.get_coords();
-            const [px, py] = panel.get_transformed_position(), [pw, ph] = panel.get_transformed_size();
-            if (x < px || x > px + pw || y < py || y > py + ph)
+            const r = rect(panel);
+            if (!r || x < r.x || x > r.x + r.width || y < r.y || y > r.y + r.height)
                 this.close();
             return Clutter.EVENT_STOP;
         });
@@ -316,6 +320,8 @@ export class SnapLayouts {
         this._modal?.close();
         this._modal = null;
         const actor = this._actor;
+        this._blurGate?.release();
+        this._blurGate = null;
         this._actor = this._cards = this._previews = this._focus = null;
         actor.destroy();
     }
@@ -421,7 +427,8 @@ class SnapAssist {
             x_align: Clutter.ActorAlign.CENTER}));
         this._actor.add_child(zone);
         Main.uiGroup.add_child(this._actor);
-        this._unglass = addWallpaperGlass(zone, this._actor, ASSIST_GLASS, 18, desktopCopy);
+        this._unglass = addWallpaperGlass(zone, this._actor, ASSIST_GLASS, 18, desktopCopy,
+            {overOverview: true});
         this._modal = openModal(this._actor, () => this.destroy());
         if (!this._modal) {
             this.destroy();

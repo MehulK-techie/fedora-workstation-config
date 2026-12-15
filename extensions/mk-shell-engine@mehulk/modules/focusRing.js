@@ -20,7 +20,7 @@ const TYPES = [Meta.WindowType.NORMAL];
 export class FocusRing {
     constructor(settings) {
         this._settings = settings;
-        this._ring = new St.Widget({name: 'mk-focus-ring', reactive: false, opacity: 0, visible: false});
+        this._ring = new St.Widget({name: 'mk-focus-ring', reactive: false, can_focus: false, opacity: 0, visible: false});
         global.window_group.add_child(this._ring);
         this._paint();
         this._accentOff = onAccentChanged(() => this._paint());

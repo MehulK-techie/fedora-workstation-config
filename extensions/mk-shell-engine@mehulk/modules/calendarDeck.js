@@ -509,7 +509,8 @@ export class CalendarDeck {
         this._unglass?.();
         this._unglass = null;
         if (open) {
-            this._unglass = addWallpaperGlass(this._menu.box, this._menu.actor, CAL_GLASS, 14, desktopCopy);
+            this._unglass = addWallpaperGlass(this._menu.box, this._menu.actor, CAL_GLASS, 14, desktopCopy,
+                {overOverview: true});
             this._chosen(GLib.DateTime.new_now_local());     // (GNOME opens it on today: the card's chips for today)
             this._fillQueue();
         } else

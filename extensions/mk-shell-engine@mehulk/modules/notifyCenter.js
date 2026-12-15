@@ -16,6 +16,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { UNIFIED } from './conflicts.js';
 import { launchCommand } from './launch.js';
+import { gateEffect, rect } from './geometry.js';
 
 const CLIP_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const CLIP_STORE = GLib.build_filenamev([CLIP_DIR, 'history.json']);
@@ -135,8 +136,12 @@ export class NotifyCenter {
         msg.add_style_class_name('mk-media-card');
         const content = msg.get_child();
         const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
-        const backdrop = new St.Widget({style_class: 'mk-media-backdrop', x_expand: true, y_expand: true, visible: false});
-        backdrop.add_effect(new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR, radius: 24, brightness: 0.42}));
+        // (decoration: never takes the pointer; its blur runs only while it's mapped on the stage)
+        const backdrop = new St.Widget({style_class: 'mk-media-backdrop', x_expand: true, y_expand: true, visible: false,
+            reactive: false, can_focus: false});
+        const blur = new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR, radius: 24, brightness: 0.42, enabled: false});
+        backdrop.add_effect(blur);
+        const blurGate = gateEffect(backdrop, blur);
         msg.set_child(stack);
         stack.add_child(backdrop);
         stack.add_child(content);
@@ -155,11 +160,13 @@ export class NotifyCenter {
         msg._mkBar = {bar, elapsed, track, fill, total};
         track.connect('button-release-event', (_a, event) => {
             const [x] = event.get_coords();
-            const [tx] = track.get_transformed_position();
-            this._seek(msg, Math.max(0, Math.min(1, (x - tx) / Math.max(1, track.width))));
+            const r = rect(track);
+            if (r)
+                this._seek(msg, Math.max(0, Math.min(1, (x - r.x) / Math.max(1, r.width))));
             return Clutter.EVENT_STOP;
         });
         msg._mkUndress = () => {
+            blurGate.release();
             try {
                 stack.remove_child(content);
                 msg.set_child(content);

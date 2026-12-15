@@ -18,6 +18,7 @@ import * as SwitcherPopup from 'resource:///org/gnome/shell/ui/switcherPopup.js'
 import { WindowSwitcherPopup } from 'resource:///org/gnome/shell/ui/altTab.js';
 import { accentRGB } from './accent.js';
 import { WindowGrid } from './windowGrid.js';
+import { rect } from './geometry.js';
 
 const popupProto = SwitcherPopup.SwitcherPopup.prototype;
 const listProto = SwitcherPopup.SwitcherList.prototype;
@@ -86,7 +87,7 @@ function addGlide(popup) {
         return;
     const c = accentRGB().join(',');
     const ring = new St.Widget({
-        reactive: false, opacity: 0,
+        reactive: false, can_focus: false, opacity: 0,
         style: `border-radius: ${20 + PAD}px; border: 2px solid rgba(${c},0.95);
             background-color: rgba(${c},0.12); box-shadow: 0 0 16px 0 rgba(${c},0.28);`,
     });
@@ -101,12 +102,12 @@ function addGlide(popup) {
         const dt = Math.min(0.05, (now - last) / 1e6);
         last = now;
         const item = list._items?.[popup._selectedIndex];
-        if (!item || !item.get_stage()) {
+        const r = rect(item);          // (null unless mapped, on the stage and allocated)
+        if (!item || !r) {
             ring.opacity = 0;
             return;
         }
-        const [x, y] = item.get_transformed_position();
-        const [w, h] = item.get_transformed_size();
+        const {x, y, width: w, height: h} = r;
         const target = [x - PAD, y - PAD, w + 2 * PAD, h + 2 * PAD];
         if (!pos) {
             pos = target;

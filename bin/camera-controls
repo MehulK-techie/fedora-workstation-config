@@ -107,6 +107,11 @@ CARD_THUMB = (88, 60)  # every look card's picture, exactly: a look of another s
 STRIP_SIZE = (96, 54)  # the strip's tiles are worked out from the frame shrunk once to this
 STRIP_FPS = 15         # passes a second, on a worker thread (the viewfinder runs at the camera's rate)
 STRIP_BATCH = 6        # tiles a pass, round robin
+# scripts/verify.sh's screenshot mode (mkcommon.verify): MK_VERIFY_SCREENSHOT is its convention.
+# Then the booth never probes the real webcam, paints a placeholder frame at once and reports
+# ready (verify_ready) only once a frame is on screen, so a slow camera never leaves the shot empty.
+VERIFY = bool(os.environ.get("MK_VERIFY_SCREENSHOT"))
+VERIFY_READY_FRAMES = 2  # frames shown before verification calls the booth ready
 STICKERS = "😀😂😍🥳😎🤩😜🥰🤪😇👻🤖👑🎉🎈🎂🌈⭐✨🔥💖💯👍✌️🙌🍕🍿🌸🦄🐶🐱"
 COLORS = [("White", (1, 1, 1)), ("Black", (0.08, 0.08, 0.1)), ("Pink", (1, 0.35, 0.65)),
           ("Yellow", (1, 0.85, 0.15)), ("Blue", (0.25, 0.6, 1)), ("Green", (0.3, 0.9, 0.45)),
@@ -201,6 +206,17 @@ def set_control(dev, name, value):
 
 
 # ---------------------------------------------------------------- drawing helpers
+def placeholder_frame(width=PREVIEW_W, height=PREVIEW_W * 9 // 16):
+    """The frame shown before the camera's first one arrives (verification mode): calm colour bars,
+    so a screenshot taken early still shows a real viewfinder instead of an empty window."""
+    bars = [(192, 192, 192), (192, 192, 0), (0, 192, 192), (0, 192, 0), (192, 0, 192), (192, 0, 0), (0, 0, 192)]
+    img = Image.new("RGB", (width, height), (24, 24, 28))
+    step = width / len(bars)
+    for i, colour in enumerate(bars):
+        img.paste(colour, (round(i * step), 0, round((i + 1) * step), height * 3 // 4))
+    return img
+
+
 def card_fit(img):
     """IMG fitted (whole, centred) into a transparent CARD_THUMB picture: a look card's picture is
     always that size, so a tall frame (the 4-cut strip) can never stretch its card."""
@@ -366,7 +382,9 @@ class Booth(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Photo Booth", default_width=1100, default_height=760)
         Gst.init(None)
-        self.dev = find_camera()
+        # (verification never touches the real webcam: probing it can stall on a laptop)
+        self.dev = None if VERIFY else find_camera()
+        self.frames_shown = 0      # camera frames painted so far (verify_ready)
         self.look = None
         self.mirror = True
         self.frame = None          # (bytes, width, height) of the latest camera frame
@@ -412,10 +430,33 @@ class Booth(Adw.ApplicationWindow):
         keys.connect("key-pressed", self._on_key)
         self.add_controller(keys)
         self.connect("close-request", lambda *_: self._stop_camera() or False)
-        if self.dev or os.environ.get("MK_BOOTH_TEST"):
+        if VERIFY:
+            self._paint_placeholder()
+        if self.dev or self._test_pattern():
             self._start_camera()
         else:
             self.stack.set_visible_child_name("none")
+
+    @staticmethod
+    def _test_pattern():
+        """MK_BOOTH_TEST=1 (and every verification run) films a test pattern, never you."""
+        return bool(os.environ.get("MK_BOOTH_TEST")) or VERIFY
+
+    def _paint_placeholder(self):
+        """Verification: the viewfinder and the looks strip get a frame before the camera's first."""
+        img = placeholder_frame()
+        self.preview.set_paintable(to_texture(img))
+        card = to_texture(card_fit(img.resize(STRIP_SIZE, Image.Resampling.BILINEAR)))
+        for pic in self.look_thumbs.values():
+            pic.set_paintable(card)
+
+    def verify_ready(self):
+        """mkcommon.verify waits for this (up to MK_VERIFY_READY_MS) before its screenshot: True once
+        the camera has painted a couple of frames, or the booth shows something that needs none."""
+        # (a countdown on screen is the shot itself: waiting longer would let it snap the photo)
+        if self.stack.get_visible_child_name() != "camera" or self.grid_mode or self.countdown.get_visible():
+            return True
+        return self.frames_shown >= VERIFY_READY_FRAMES
 
     def _no_camera_page(self):
         """No webcam (or it's busy): say so, and still let you decorate a photo from disk."""
@@ -434,7 +475,7 @@ class Booth(Adw.ApplicationWindow):
     def _retry_camera(self):
         self._stop_camera()
         self.dev = find_camera()
-        if self.dev or os.environ.get("MK_BOOTH_TEST"):
+        if self.dev or self._test_pattern():
             self.stack.set_visible_child_name("camera")
             self._start_camera()
         else:
@@ -658,10 +699,11 @@ class Booth(Adw.ApplicationWindow):
         # otherwise. MK_BOOTH_TEST=1 uses a test pattern (tests never film you).
         test = "videotestsrc pattern=smpte ! video/x-raw,width=1280,height=720 ! videoconvert ! video/x-raw,format=RGB " \
                "! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"
-        for desc in ([test] if os.environ.get("MK_BOOTH_TEST") else []) + [f"v4l2src device={self.dev} ! image/jpeg,width=1280,height=720 ! jpegdec ! videoconvert "
-                     "! video/x-raw,format=RGB ! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false",
-                     f"v4l2src device={self.dev} ! videoconvert ! videoscale ! video/x-raw,format=RGB,width=1280,height=720 "
-                     "! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"]:
+        webcam = [f"v4l2src device={self.dev} ! image/jpeg,width=1280,height=720 ! jpegdec ! videoconvert "
+                  "! video/x-raw,format=RGB ! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false",
+                  f"v4l2src device={self.dev} ! videoconvert ! videoscale ! video/x-raw,format=RGB,width=1280,height=720 "
+                  "! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"] if self.dev else []
+        for desc in ([test] if self._test_pattern() else []) + webcam:
             try:
                 pipeline = Gst.parse_launch(desc)
             except GLib.Error:
@@ -749,7 +791,12 @@ class Booth(Adw.ApplicationWindow):
                     print(f"photo booth: {look}: {e}", file=sys.stderr)
                     out = img
                 texture = to_texture(out)
-                GLib.idle_add(lambda: (setattr(self, "_rendering", False), self.preview.set_paintable(texture), False)[2])
+                def hand_frame():
+                    self._rendering = False
+                    self.preview.set_paintable(texture)
+                    self.frames_shown += 1
+                    return GLib.SOURCE_REMOVE
+                GLib.idle_add(hand_frame)
             threading.Thread(target=work, daemon=True).start()
         # The looks strip, decoupled from the viewfinder: the frame shrunk ONCE to 96 x 54, the
         # tiles' looks worked out on a worker thread at about 15 a second (a few tiles a pass,

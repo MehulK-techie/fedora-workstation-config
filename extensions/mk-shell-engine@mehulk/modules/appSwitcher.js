@@ -24,6 +24,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { AppSwitcherPopup } from 'resource:///org/gnome/shell/ui/altTab.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
+import { rect } from './geometry.js';
 import { accentRGB } from './colour.js';
 
 const ICON = 56, CARD_W = 136, GAP = 8, MARGIN = 16, MAX_COLS = 8;
@@ -55,11 +56,21 @@ function workspaceTag(win) {
 class AppGrid {
     constructor(popup) {
         this._popup = popup;
+        this._eventId = 0;
+        try {
+            this._build(popup);
+        } catch (e) {
+            this.destroy();             // (nothing half-built left on the stage, no stage handler left behind)
+            throw e;
+        }
+    }
+
+    _build(popup) {
         const monitor = Main.layoutManager.currentMonitor ?? Main.layoutManager.primaryMonitor;
-        this.actor = new St.Widget({style_class: 'mk-appsw-panel', reactive: false,
+        this.actor = new St.Widget({style_class: 'mk-appsw-panel', reactive: false, can_focus: false,
             layout_manager: new Clutter.FixedLayout()});
         const [r, g, b] = accentRGB();
-        this._ring = new St.Widget({reactive: false, style: `border-radius: ${16 + PAD}px;
+        this._ring = new St.Widget({reactive: false, can_focus: false, style: `border-radius: ${16 + PAD}px;
             border: 2px solid rgba(${r},${g},${b},0.95); background-color: rgba(${r},${g},${b},0.14);`});
         this.actor.add_child(this._ring);
 
@@ -69,7 +80,8 @@ class AppGrid {
         Main.uiGroup.add_child(this.actor);
         Main.uiGroup.set_child_above_sibling(this.actor, popup);
         // glass over whatever is behind the card: windows and wallpaper, blurred
-        this._unblur = addWallpaperGlass(this.actor, this.actor, SWITCHER_GLASS, 24, desktopCopy);
+        this._unblur = addWallpaperGlass(this.actor, this.actor, SWITCHER_GLASS, 24, desktopCopy,
+            {overOverview: true});
         this._cards = popup._items.map(item => {
             const card = this._card(item);
             this.actor.add_child(card);
@@ -151,13 +163,23 @@ class AppGrid {
 
     _cardAt(x, y) {
         return (this._cards ?? []).findIndex(card => {
-            const [cx, cy] = card.get_transformed_position();
-            return x >= cx && x < cx + CARD_W && y >= cy && y < cy + card._h;
+            const r = rect(card);           // (null until it's mapped and laid out on the stage)
+            return !!r && x >= r.x && x < r.x + CARD_W && y >= r.y && y < r.y + card._h;
         });
     }
 
     _onEvent(event) {
         const type = event.type();
+        // Safety: this handler sits on the whole stage. If the switcher is no longer on screen
+        // (its popup went without telling us, the Overview came up), it lets every event through
+        // and takes itself down, so it can never swallow clicks meant for anything else.
+        if (this._cards && (!this.actor?.mapped || Main.overview.visible)) {
+            try {
+                this._popup._switcherList.opacity = 255;     // (GNOME's own strip, if the popup is still up)
+            } catch {}
+            this.destroy();
+            return Clutter.EVENT_PROPAGATE;
+        }
         if (!this._cards || (type !== Clutter.EventType.MOTION && type !== Clutter.EventType.BUTTON_RELEASE &&
             type !== Clutter.EventType.BUTTON_PRESS))
             return Clutter.EVENT_PROPAGATE;
@@ -182,8 +204,11 @@ class AppGrid {
     destroy() {
         if (!this.actor)
             return;
-        global.stage.disconnect(this._eventId);
-        this._unblur();
+        if (this._eventId)
+            global.stage.disconnect(this._eventId);
+        this._eventId = 0;
+        this._unblur?.();
+        this._unblur = null;
         const actor = this.actor;
         this.actor = this._cards = null;
         actor.destroy();

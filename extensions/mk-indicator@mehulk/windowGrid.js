@@ -14,6 +14,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { accentRGB } from './accent.js';
+import { gateEffect, rect } from './geometry.js';
 
 const GAP = 12, PAD = 4, MARGIN = 16;
 const THUMB_W = 200, MAX_COLS = 6;
@@ -26,22 +27,26 @@ export class WindowGrid {
         this._monitor = monitor;
 
         this.actor = new St.Widget({
-            reactive: false, opacity: 0, style_class: 'mk-switch-panel',
+            reactive: false, can_focus: false, opacity: 0, style_class: 'mk-switch-panel',
             layout_manager: new Clutter.FixedLayout(),
         });
         // GNOME's switcher holds the input grab, so the pointer is read here,
         // before it's dispatched: hover selects, click opens, a click outside
         // closes. Keys go to GNOME's switcher as always.
-        this._eventId = global.stage.connect('captured-event', (_s, event) => this._onEvent(event));
-        // Frosted card only: the blur covers the card, not the screen.
-        this.actor.add_effect(new Shell.BlurEffect({radius: 24, brightness: 0.8, mode: Shell.BlurMode.BACKGROUND}));
+        // Frosted card only: the blur covers the card, not the screen, and runs only while the
+        // card is mapped on the stage.
+        const blur = new Shell.BlurEffect({radius: 24, brightness: 0.8, mode: Shell.BlurMode.BACKGROUND, enabled: false});
+        this.actor.add_effect(blur);
         Main.uiGroup.add_child(this.actor);
         Main.uiGroup.set_child_above_sibling(this.actor, popup);
+        this._blurGate = gateEffect(this.actor, blur);
 
-        this._ring = new St.Widget({style_class: 'mk-switch-ring', reactive: false});
+        this._ring = new St.Widget({style_class: 'mk-switch-ring', reactive: false, can_focus: false});
         this._paintRing();
         this.actor.add_child(this._ring);
         this._layout();
+        // (connected last: a card that failed to build leaves no stage-wide handler behind)
+        this._eventId = global.stage.connect('captured-event', (_s, event) => this._onEvent(event));
 
         // Follow the popup's own visibility (the swipe shows it a moment later).
         this._opacityId = popup.connect('notify::opacity', () => this._sync());
@@ -130,13 +135,22 @@ export class WindowGrid {
 
     _cardAt(x, y) {
         return (this._cards ?? []).findIndex(card => {
-            const [cx, cy] = card.get_transformed_position();
-            const [cw, ch] = card.get_transformed_size();
-            return x >= cx && x < cx + cw && y >= cy && y < cy + ch;
+            const r = rect(card);           // (null until it's mapped and laid out on the stage)
+            return !!r && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         });
     }
 
     _onEvent(event) {
+        // Safety: this handler sits on the whole stage. If the card is no longer on screen (its
+        // popup went without telling us, the Overview came up), it lets every event through and
+        // takes itself down, so it can never swallow clicks meant for anything else.
+        if (this._cards && (!this.actor?.mapped || Main.overview.visible)) {
+            try {
+                this._popup._switcherList.opacity = 255;     // (GNOME's own strip, if the popup is still up)
+            } catch {}
+            this.destroy();
+            return Clutter.EVENT_PROPAGATE;
+        }
         if (!this._shown || !this._cards)
             return Clutter.EVENT_PROPAGATE;
         const type = event.type();
@@ -211,8 +225,14 @@ export class WindowGrid {
         if (this._eventId)
             global.stage.disconnect(this._eventId);
         this._eventId = 0;
-        if (this._opacityId)
-            this._popup.disconnect(this._opacityId);
+        if (this._opacityId) {
+            try {
+                this._popup.disconnect(this._opacityId);
+            } catch {}                   // (the popup went first)
+        }
+        this._opacityId = 0;
+        this._blurGate?.release();
+        this._blurGate = null;
         const actor = this.actor;
         this.actor = this._cards = null;
         actor.destroy();

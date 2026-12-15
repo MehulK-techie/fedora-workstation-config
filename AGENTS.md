@@ -61,6 +61,15 @@ A bug here takes down the whole desktop, so:
   actor before touching it (`Module.usable(actor)`).
 - Never monkey-patch `AppDisplay`, `Shell.App.activate`, or any GNOME prototype;
   never leave a modal grab open (use `modules/modal.js`, which always releases).
+- Never call `get_transformed_extents()` / `get_transformed_position()` /
+  `get_transformed_size()` directly: use `extents()` / `rect()` from
+  `modules/geometry.js` (mk-indicator has a copy), which answer `null` for an
+  actor that is unmapped, off `global.stage` or not yet allocated. Every
+  `Shell.BlurEffect` goes through `gateEffect()` so it only runs on a mapped,
+  on-stage actor. `tests/js/geometry.test.js` fails on a direct call.
+- Decorative chrome (glass panes, backdrops, rings, pills) is `reactive: false`
+  and `can_focus: false`, and anything in the chrome above the Overview (dock,
+  top-bar glass) stops taking input and steps aside while `Main.overview.visible`.
 - No tight polling: follow D-Bus (UPower, PowerProfiles), `Gio.FileMonitor` or
   GSettings signals. A timer that must poll (live CPU numbers) stops while
   nothing shows its result.

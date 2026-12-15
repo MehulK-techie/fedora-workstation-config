@@ -337,7 +337,8 @@ export class ControlCenter {
         this._unglass?.();
         this._unglass = null;
         if (open)
-            this._unglass = addWallpaperGlass(this._box, this._qs.menu.actor, QS_GLASS, 26, desktopCopy);
+            this._unglass = addWallpaperGlass(this._box, this._qs.menu.actor, QS_GLASS, 26, desktopCopy,
+                {overOverview: true});
     }
 
     // Every step on its own: one that throws (an item someone else destroyed) can't leave the

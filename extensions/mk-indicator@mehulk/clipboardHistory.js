@@ -26,6 +26,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { addKey, removeKey } from './keys.js';
+import { gateEffect, rect } from './geometry.js';
 // a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
 function fullLabel(text) {
     const label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER});
@@ -140,6 +141,8 @@ export class ClipboardHistory {
         this._prebuildId = 0;
         this._thumbCancel?.cancel();
         this._thumbQueue = [];
+        this._blurGate?.release();
+        this._blurGate = null;
         this._dialog?.destroy();
         this._dialog = null;
         this._cards.clear();
@@ -392,8 +395,11 @@ export class ClipboardHistory {
         this._dialog = dialog;
         // The backdrop: dimmed and blurred; a click on it closes the deck.
         if (dialog._lightbox) {
-            dialog._lightbox.add_effect(new Shell.BlurEffect({radius: 24, brightness: 0.55,
-                mode: Shell.BlurMode.BACKGROUND}));
+            // (the blur runs only while the backdrop is mapped on the stage)
+            const blur = new Shell.BlurEffect({radius: 24, brightness: 0.55,
+                mode: Shell.BlurMode.BACKGROUND, enabled: false});
+            dialog._lightbox.add_effect(blur);
+            this._blurGate = gateEffect(dialog._lightbox, blur);
             dialog._lightbox.connect('button-press-event', () => {
                 this._hide();
                 return Clutter.EVENT_STOP;
@@ -515,9 +521,10 @@ export class ClipboardHistory {
     // Keep the focused card in view.
     _reveal(actor) {
         const adj = this._scroll.vadjustment;
-        const [, y] = actor.get_transformed_position();
-        const [, top] = this._scroll.get_transformed_position();
-        const rel = y - top;
+        const a = rect(actor), s = rect(this._scroll);
+        if (!a || !s)
+            return;                  // (not laid out on the stage yet)
+        const rel = a.y - s.y;
         if (rel < 0)
             adj.value += rel - 8;
         else if (rel + actor.height > this._scroll.height)

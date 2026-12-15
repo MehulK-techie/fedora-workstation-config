@@ -11,6 +11,7 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Graphene from 'gi://Graphene';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { rect } from './geometry.js';
 
 const USER_CONF = GLib.build_filenamev([GLib.get_user_config_dir(), 'mk-workstation', 'dock.conf']);
 const DEFAULT_CONF = GLib.build_filenamev([GLib.get_user_data_dir(), 'mk-workstation', 'config', 'dock.conf']);
@@ -93,8 +94,9 @@ export class DockMagnify {
 
     _sync() {
         for (const {clone, icon} of this._clones.values()) {
-            const [x, y] = icon.get_transformed_position();
-            clone.set_position(x, y);
+            const r = rect(icon);        // (an icon off the stage or not laid out: left where it was)
+            if (r)
+                clone.set_position(r.x, r.y);
         }
     }
 
@@ -177,10 +179,13 @@ export class DockMagnify {
             icon.opacity = HIDDEN;
         }
         const {clone, icon} = entry;
-        const [x, y] = icon.get_transformed_position();
-        const [w, h] = icon.get_transformed_size();
-        clone.set_position(x, y);
-        clone.set_size(w, h);
+        const r = rect(icon);
+        if (!r) {
+            this._drop(tile);            // (gone from the stage, or not laid out: no clone for it)
+            return;
+        }
+        clone.set_position(r.x, r.y);
+        clone.set_size(r.width, r.height);
         clone.remove_all_transitions();
         clone.ease({
             scale_x: scale,

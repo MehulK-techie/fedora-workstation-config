@@ -1,8 +1,11 @@
 """Screenshot mode for scripts/verify.sh.
 
 Run any MK app with MK_VERIFY_SCREENSHOT=/tmp/mk-verify/<name>.png (and, optionally,
-MK_VERIFY_PAGE=<page>, MK_VERIFY_SCHEME=dark|light, MK_VERIFY_DELAY_MS). The app calls
-verify.attach(window) after presenting its main window; without the variable that does nothing.
+MK_VERIFY_PAGE=<page>, MK_VERIFY_SCHEME=dark|light, MK_VERIFY_DELAY_MS, MK_VERIFY_READY_MS).
+The app calls verify.attach(window) after presenting its main window; without the variable that
+does nothing.
+A window that loads something slow (a camera) can define verify_ready() -> bool: the shot then
+waits for it, up to MK_VERIFY_READY_MS (default 8000) past the delay, and is taken anyway after.
 
 Once the window has settled, the screen as it really looks is captured:
   * on X11 (scripts/verify.sh runs apps under Xvfb with GDK_BACKEND=x11): ImageMagick's
@@ -15,6 +18,10 @@ import os
 import shutil
 import subprocess
 import sys
+
+
+class EmptyDraw(RuntimeError):
+    """The window had nothing on screen yet (attach() waits a little and tries again)."""
 
 
 def requested():
@@ -69,7 +76,7 @@ def _save_gtk(window, path):
     paintable.snapshot(snapshot, width, height)
     node = snapshot.to_node()
     if node is None:
-        raise RuntimeError("the window drew nothing")
+        raise EmptyDraw("the window drew nothing")
     texture = window.get_renderer().render_texture(node, Graphene.Rect().init(0, 0, width, height))
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     texture.save_to_png(path)
@@ -83,14 +90,46 @@ def attach(window, app=None, before=None):
     from gi.repository import GLib
 
     delay = int(os.environ.get("MK_VERIFY_DELAY_MS", "1500"))
+    # After the delay, keep waiting (in short steps, up to this much longer) while the window is
+    # not mapped yet, says it isn't ready (an optional window.verify_ready(), e.g. Photo Booth's
+    # camera), or drew nothing. Past the limit the shot is taken anyway: never hang.
+    patience = int(os.environ.get("MK_VERIFY_READY_MS", "8000"))
+    step = 250
+    state = {"waited": 0}
+
+    def ready():
+        if not window.get_mapped():
+            return False
+        check = getattr(window, "verify_ready", None)
+        if callable(check):
+            try:
+                return bool(check())
+            except Exception as error:  # a broken check must not block the shot
+                print(f"mk-verify: verify_ready failed: {error}", file=sys.stderr, flush=True)
+        return True
+
+    def again():
+        if state["waited"] >= patience:
+            return False
+        state["waited"] += step
+        GLib.timeout_add(step, shoot)
+        return True
 
     def shoot():
+        if not ready() and again():
+            return GLib.SOURCE_REMOVE
+        if state["waited"] and os.environ.get("MK_VERIFY_DEBUG"):
+            print(f"mk-verify: waited {state['waited']} ms more for the window", file=sys.stderr, flush=True)
         if os.environ.get("MK_VERIFY_DEBUG"):
             _dump(window)
         try:
             if not _save_x11(window, path):
                 _save_gtk(window, path)
             print(f"mk-verify: saved {path}", flush=True)
+        except EmptyDraw:
+            if again():                 # nothing painted yet: give the window another frame or two
+                return GLib.SOURCE_REMOVE
+            print("mk-verify: screenshot failed: the window drew nothing", file=sys.stderr, flush=True)
         except Exception as error:      # verification must report, never hang
             print(f"mk-verify: screenshot failed: {error}", file=sys.stderr, flush=True)
         (app or window.get_application()).quit()

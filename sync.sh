@@ -230,8 +230,13 @@ if (( ! FRESH )); then
 fi
 # The extensions MK uses, and only these (fresh install / --reset-defaults turns exactly these on)
 CURATED_EXTENSIONS=(mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com
-    blur-my-shell@aunetx caffeine@patapon.info text-extractor@imshaaz21.github.com
+    caffeine@patapon.info text-extractor@imshaaz21.github.com
     touchpad-gesture-customization@coooolapps.com)
+# Extensions that do what the engine already does (dock, blur, minimize/close effects). Running two
+# of them on the same actors is the classic source of stuck docks and blank frames, so every sync
+# takes them off (the engine stands aside for them anyway: modules/conflicts.js).
+CONFLICTING_EXTENSIONS=(dash-to-dock@micxgx.gmail.com blur-my-shell@aunetx
+    compiz-alike-magic-lamp-effect@hermes83.github.com burn-my-windows@schneegans.github.com)
 
 # 1. Deploy local CLI tools and remember where the repo lives (used by `mk`)
 mkdir -p "$HOME/.local/bin" "$HOME/.config/mk-workstation"
@@ -859,6 +864,9 @@ if (( FRESH )); then
     # Extension managers are tools you open now and then, not dock apps.
     gsettings_remove org.gnome.shell favorite-apps com.mattjakeman.ExtensionManager.desktop org.gnome.Extensions.desktop
 fi
+# Every sync (fresh or update): the conflicting extensions stay off, switched off through GNOME's own lists
+gsettings_remove org.gnome.shell enabled-extensions "${CONFLICTING_EXTENSIONS[@]}"
+gsettings_append org.gnome.shell disabled-extensions "${CONFLICTING_EXTENSIONS[@]}"
 if [[ -d "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io" ]]; then
     gnome-extensions uninstall macos-dock@vinnytherobot.github.io 2>/dev/null \
         || rm -rf "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io"
@@ -962,16 +970,7 @@ gsettings set org.gnome.desktop.interface clock-show-weekday true
 gsettings set org.gnome.settings-daemon.plugins.color night-light-enabled true
 
 # 7. Smooth Animation Performance Tweaks
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.overview blur false
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.lockscreen blur false
-# The panel when Blur my Shell is on: dynamic blur (it follows what's behind), the
-# background overridden only while a window touches the bar, the default style
-# (style-panel 0), so it sits with MK's own glass islands instead of fighting them.
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel blur true
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel static-blur false
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel override-background true
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel override-background-dynamically true
-ext_set blur-my-shell@aunetx org.gnome.shell.extensions.blur-my-shell.panel style-panel 0
+# (Blur my Shell is off for good: the engine's own blur does the glass, see CONFLICTING_EXTENSIONS)
 # Fractional scaling (e.g. 125%) without blur: native framebuffer scaling, and
 # X11 apps (Steam, many games) rendered at native size instead of upscaled.
 # (GNOME 51 has both built in and no longer has the experimental-features key.)
@@ -1010,17 +1009,6 @@ for settings in "$SCRIPT_DIR"/config/extension-settings/*.dconf; do
     # (__USER_HOME__ from `mk export`; a literal /home/<someone>/ from an older dump is this home too)
     sed -E -e "s|__USER_HOME__|$HOME|g" -e "s#/home/[^/']+/#$HOME/#g" "$settings" | drop_missing_files | dconf load "$path"
 done
-# Blur my Shell's top bar: dynamic blur, its background overridden only while a window
-# touches the bar, the default style (straight to dconf: in place even before the
-# extension's schema is installed)
-dconf write /org/gnome/shell/extensions/blur-my-shell/panel/blur true
-dconf write /org/gnome/shell/extensions/blur-my-shell/panel/static-blur false
-dconf write /org/gnome/shell/extensions/blur-my-shell/panel/override-background true
-dconf write /org/gnome/shell/extensions/blur-my-shell/panel/override-background-dynamically true
-dconf write /org/gnome/shell/extensions/blur-my-shell/panel/style-panel 0
-# and no Dash to Dock blur: MK's dock isn't Dash to Dock, and that pass only ever left a
-# rectangle of blurred still wallpaper where a dock would be
-dconf write /org/gnome/shell/extensions/blur-my-shell/dash-to-dock/blur false
 fi  # (FRESH: default settings)
 
 # 8. Modern Modal Dialog Styling (written once; re-runs don't append again)

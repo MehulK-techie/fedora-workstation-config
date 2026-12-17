@@ -13,7 +13,7 @@ them live and lets you change any of them. Your changes go to
 | Switch apps | Super+Tab |
 | Dock apps 1–9 | Super+1–9 |
 | Go to workspace 1–4 · move the window there | Super+Alt+1–4 · Super+Shift+Alt+1–4 |
-| Switch windows of this app | Alt+` · Super+` |
+| Switch windows of this app | Alt+` |
 | Close window | Super+Q · Alt+F4 |
 | Snap left half | Super+Left · Super+Keypad 4 |
 | Snap right half | Super+Right · Super+Keypad 6 |

@@ -57,10 +57,26 @@ export class NotifyCenter {
             throw new Error('no notification list');
         this._menu = dm.menu;
         this._ids = [];
+        this._hideDnd();
         this._weather();
         this._shelf();
         this._focus();
         this._ids.push([this._menu, this._menu.connect('open-state-changed', (_m, open) => this._opened(open))]);
+    }
+
+    // GNOME's own Do Not Disturb switch in the notification column duplicates Quick Settings' toggle
+    // (and this centre's Focus pill): hidden while the engine runs, back when it stops. Held hidden
+    // through GNOME's own show/hide, which would otherwise bring it back with the list.
+    _hideDnd() {
+        const list = this._list;
+        this._dndHidden = [list._dndButton, list._dndSwitch?.get_parent?.() === list._dndButton ? null : list._dndSwitch]
+            .filter(a => a && typeof a.hide === 'function')
+            .map(actor => {
+                const was = actor.visible;
+                actor.hide();
+                const id = actor.connect('notify::visible', () => actor.visible && actor.hide());
+                return [actor, id, was];
+            });
     }
 
     // ----- the weather after the date
@@ -432,6 +448,13 @@ export class NotifyCenter {
         if (this._tick)
             GLib.source_remove(this._tick);
         this._stopFocus(false);
+        for (const [actor, id, was] of this._dndHidden ?? []) {
+            try {
+                actor.disconnect(id);
+                actor.visible = was;
+            } catch {}                       // (the menu went first)
+        }
+        this._dndHidden = [];
         for (const [obj, id] of this._ids)
             obj.disconnect(id);
         for (const msg of this._dressed ?? []) {

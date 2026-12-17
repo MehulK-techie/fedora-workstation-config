@@ -25,6 +25,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { PANEL_GLASS, addWallpaperGlass, blurAllowed, desktopCopy } from './blur.js';
 import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
+import { isRealMedia, STEADY_MS } from './mediaFilter.js';
 import * as Actions from './appActions.js';
 import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
@@ -522,6 +523,7 @@ class Clock {
         this._media.add_child(this._track);
         this._label.get_parent().insert_child_below(this._media, this._label);
         this._players = new Map();
+        this._seen = new Map();
         // (GNOME's own MPRIS source; if a GNOME version has it differently, the capsule just shows the time)
         import('resource:///org/gnome/shell/ui/mpris.js').then(Mpris => {
             if (!this._media)
@@ -549,8 +551,37 @@ class Clock {
         this._syncMedia();
     }
 
+    // what a player has been doing, and for how long: a browser's preview, reel or ad (muted, short or
+    // just started) never shows (modules/mediaFilter.js)
+    _eligible(player) {
+        const proxy = player._playerProxy;
+        let lengthUs = 0, volume;
+        try {
+            lengthUs = Number(proxy?.Metadata?.['mpris:length']?.deepUnpack?.() ?? proxy?.Metadata?.['mpris:length'] ?? 0);
+            volume = typeof proxy?.Volume === 'number' ? proxy.Volume : undefined;
+        } catch {}
+        const now = GLib.get_monotonic_time() / 1000;
+        const key = `${player.status}\n${player.trackTitle}\n${lengthUs}`;
+        let seen = this._seen.get(player);
+        if (seen?.key !== key) {
+            seen = {key, since: now};
+            this._seen.set(player, seen);
+        }
+        const steadyMs = now - seen.since;
+        const ok = isRealMedia({busName: player._busName, lengthUs, volume, steadyMs});
+        if (!ok && steadyMs < STEADY_MS && !this._recheckId) {
+            this._recheckId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(STEADY_MS - steadyMs) + 80, () => {
+                this._recheckId = 0;
+                if (this._media)
+                    this._syncMedia();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+        return ok;
+    }
+
     _syncMedia() {
-        const playing = [...this._players.keys()].find(p => p.status === 'Playing');
+        const playing = [...this._players.keys()].find(p => p.status === 'Playing' && p.trackTitle && this._eligible(p));
         const show = Boolean(playing?.trackTitle);
         if (show) {
             const title = playing.trackTitle;
@@ -600,6 +631,9 @@ class Clock {
         if (this._eqId)
             GLib.source_remove(this._eqId);
         this._eqId = 0;
+        if (this._recheckId)
+            GLib.source_remove(this._recheckId);
+        this._recheckId = 0;
         for (const [player, id] of this._players ?? [])
             player.disconnect(id);
         this._players?.clear();

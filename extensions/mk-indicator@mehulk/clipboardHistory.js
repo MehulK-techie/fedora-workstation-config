@@ -411,7 +411,7 @@ export class ClipboardHistory {
         this._entry = new St.Entry({hint_text: 'Search the clipboard', can_focus: true, x_expand: true,
             style_class: 'mk-clip-search'});
         head.add_child(this._entry);
-        const clear = new St.Button({label: 'Clear', style_class: 'mk-clip-clear', can_focus: true,
+        const clear = new St.Button({label: 'Clear Unpinned', style_class: 'mk-clip-clear', can_focus: true,
             y_align: Clutter.ActorAlign.CENTER, accessible_name: 'Clear the history (pinned entries stay)'});
         clear.connect('clicked', () => this._clear());
         head.add_child(clear);
@@ -513,6 +513,14 @@ export class ClipboardHistory {
         }
         if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
             this._copy(item, true);
+            return Clutter.EVENT_STOP;
+        }
+        if (key === Clutter.KEY_Delete || key === Clutter.KEY_KP_Delete) {
+            // the next card takes the focus, so Delete can be pressed down a column
+            const next = cards[i + 1] ?? cards[i - 1];
+            this._deleteItem(item);
+            const again = this._list.get_children().map(c => c._mkMain).filter(Boolean);
+            (again.find(c => c === next) ?? again[0])?.grab_key_focus();
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;
@@ -717,16 +725,7 @@ export class ClipboardHistory {
         if (item.text)                               // (the text alone, into the window you came from)
             tool('edit-paste-symbolic', 'Paste as plain text', () => this._copy(item, true));
         tool('bookmark-new-symbolic', 'Tags', () => this._tagEdit(card, item));
-        tool('edit-delete-symbolic', 'Delete', () => {
-            this._forget(item);
-            this._items = this._items.filter(i => i !== item);
-            if (item.image) {
-                removeFile(item.image);
-                removeFile(this._thumbPath(item));
-            }
-            this._save();
-            this._fill();
-        });
+        tool('edit-delete-symbolic', 'Delete', () => this._deleteItem(item));
         card.add_child(tools);
         return card;
     }
@@ -874,6 +873,17 @@ export class ClipboardHistory {
             });
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _deleteItem(item) {
+        this._forget(item);
+        this._items = this._items.filter(i => i !== item);
+        if (item.image) {
+            removeFile(item.image);
+            removeFile(this._thumbPath(item));
+        }
+        this._save();
+        this._fill();
     }
 
     _clear() {

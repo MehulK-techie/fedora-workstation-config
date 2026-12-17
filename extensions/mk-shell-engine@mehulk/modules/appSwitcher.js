@@ -26,6 +26,7 @@ import { AppSwitcherPopup } from 'resource:///org/gnome/shell/ui/altTab.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
 import { rect } from './geometry.js';
 import { accentRGB } from './colour.js';
+import { throttle } from './wheelMath.js';
 
 const ICON = 56, CARD_W = 136, GAP = 8, MARGIN = 16, MAX_COLS = 8;
 // the highlight: a 90 ms glide (ease-out cubic) for a single step, Tab or the
@@ -279,9 +280,16 @@ export class AppSwitcher {
             return undefined;
         };
 
+        // key repeat (Tab or an arrow held) steps at most once per 75 ms: the highlight glides one
+        // card at a time instead of racing through four apps faster than it can draw
+        const stepOk = throttle(75);
+        const STEPS = [Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab, Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Up, Clutter.KEY_Down];
         proto._keyPressHandler = function (keysym, action) {
             if (!this._mkEngineOwned || !this._mkAppGrid)
                 return base.keys.call(this, keysym, action);
+            if ((STEPS.includes(keysym) || action === Meta.KeyBindingAction.SWITCH_APPLICATIONS ||
+                action === Meta.KeyBindingAction.SWITCH_APPLICATIONS_BACKWARD) && !stepOk())
+                return Clutter.EVENT_STOP;
             const item = this._items[this._selectedIndex];
             if (action === Meta.KeyBindingAction.SWITCH_GROUP || action === Meta.KeyBindingAction.SWITCH_GROUP_BACKWARD ||
                 keysym === Clutter.KEY_grave || keysym === Clutter.KEY_asciitilde) {

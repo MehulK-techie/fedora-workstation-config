@@ -384,6 +384,8 @@ class ShellPage:
                                       active=bool(config.get("shell.blur", True)))
         self.blur_row.connect("notify::active", lambda r, _p: self._set_shell("blur", r.get_active()))
         tune.add(self.blur_row)
+        self.bar_row = self._bar_style_row()
+        tune.add(self.bar_row)
         self.size_row = self._slider("Dock icon size", "dock-icon-size", 36, 68, 2, "dockIconSize", integer=True)
         tune.add(self.size_row)
         self.scale_row = self._slider("Dock hover magnification", "dock-hover-scale", 1.0, 1.5, 0.02, "dockHoverScale")
@@ -395,6 +397,24 @@ class ShellPage:
             tune.set_description("MK Shell Engine isn't installed here: run ./sync.sh, then log in again")
         self.widget, _box = _page("Shell & Presets", "Pick a look; it changes live. The pill in the top bar does the same.",
                                   cards, tune)
+
+    BAR_STYLES = [("islands", "Floating Islands"), ("edge", "Streamlined Bar"), ("minimal", "Ultra-Minimal")]
+
+    def _bar_style_row(self):
+        row = Adw.ComboRow(title="Top bar", subtitle="Three glass islands, one seamless bar, or a slim borderless strip",
+                           model=Gtk.StringList.new([name for _id, name in self.BAR_STYLES]))
+        ids = [i for i, _name in self.BAR_STYLES]
+        if self.settings is not None and "top-bar-style" in self.settings.props.settings_schema.list_keys():
+            current = self.settings.get_string("top-bar-style")
+            row.set_selected(ids.index(current) if current in ids else 0)
+        else:
+            row.set_sensitive(False)
+
+        def changed(r, _p):
+            if self.settings is not None:
+                self.settings.set_string("top-bar-style", ids[r.get_selected()])
+        row.connect("notify::selected", changed)
+        return row
 
     def _slider(self, title, key, lo, hi, step, config_key, integer=False):
         row = Adw.ActionRow(title=title)

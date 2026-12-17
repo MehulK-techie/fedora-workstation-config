@@ -49,8 +49,8 @@ export function roundPicture(path, size) {
 const ISLAND_RADIUS = 12;            // (the islands' CSS corners; the glass is cut to match)
 
 // The focused app: icon (its own colours), name, and a menu of what you can do
-// with its window. Switching crossfades (150 ms); with nothing focused it's
-// gone, so an empty desktop shows only the workspace dots.
+// with its window. Switching crossfades (120 ms); with nothing focused it reads
+// "Desktop · WS n" (same capsule, so nothing resizes jarringly).
 class ActiveApp {
     constructor() {
         this.button = new PanelMenu.Button(0.0, 'Active app', false);
@@ -82,8 +82,8 @@ class ActiveApp {
         if (this._gone)
             return;
         const app = this._tracker.focus_app;
-        // no app focused: no button at all (never "WS 1" in its place)
-        this.button.visible = !Main.overview.visible && Boolean(app);
+        // no app focused: the capsule stays and says where you are, "Desktop · WS 2"
+        this.button.visible = !Main.overview.visible;
         this.onVisible?.(this.button.visible);
         const ws = global.workspace_manager.get_active_workspace_index() + 1;
         const key = app ? `app:${app.get_id()}` : `desk:${ws}`;
@@ -99,7 +99,7 @@ class ActiveApp {
             icon = new St.Icon({icon_name: 'user-desktop-symbolic', icon_size: 14});   // a desktop glyph
         }
         this._iconBin.set_child(icon);
-        this._label.text = app ? app.get_name() : '';
+        this._label.text = app ? app.get_name() : `Desktop · WS ${ws}`;
         if (animate && St.Settings.get().enable_animations) {
             // only the name and icon crossfade: the capsule (glass behind it) never changes size
             this._box.remove_transition('opacity');

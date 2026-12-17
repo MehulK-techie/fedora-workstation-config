@@ -34,6 +34,16 @@ function fullLabel(text) {
     return label;
 }
 
+// "now", "5m", "3h", "2d": the age of an entry, short enough for a badge
+function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60)
+        return 'now';
+    if (s < 3600)
+        return `${Math.floor(s / 60)}m`;
+    return s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+}
+
 // a copied colour (#rgb, #rrggbb, #rrggbbaa, rgb() / rgba()), checked strictly before it's used in a style
 function colourOf(text) {
     const t = (text ?? '').trim();
@@ -47,6 +57,7 @@ function colourOf(text) {
 
 const TABS = [['all', 'All', 'view-paged-symbolic'], ['text', 'Text', 'text-x-generic-symbolic'],
     ['images', 'Images', 'image-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
+// (the deck is ~400 px wide: the tabs keep their words, the two switches beside them are icons with tooltips)
 const PIN_KINDS = [['all', 'All pinned'], ['text', 'Code & text'], ['images', 'Screenshots']];
 
 const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
@@ -438,7 +449,6 @@ export class ClipboardHistory {
         const toggle = (icon, label, key, tip) => {
             const inner = new St.BoxLayout({style: 'spacing: 6px;'});
             inner.add_child(new St.Icon({icon_name: icon, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
-            inner.add_child(fullLabel(label));
             const b = new St.Button({child: inner, style_class: 'mk-clip-tab mk-clip-fold', can_focus: true,
                 toggle_mode: true, checked: this._view[key], accessible_name: tip});
             b.connect('clicked', () => {
@@ -655,13 +665,14 @@ export class ClipboardHistory {
                 style: ready ? `background-image: url("file://${thumb}");` : ''});
             const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
             holder.add_child(pic);
-            holder.add_child(new St.Label({text: item.w ? `${item.w} × ${item.h}` : 'Image', style_class: 'mk-clip-badge',
+            holder.add_child(new St.Label({text: `${item.w ? `${item.w} × ${item.h}  ·  ` : ''}${ago(item.time ?? Date.now())}`, style_class: 'mk-clip-badge',
                 x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.END, x_expand: true, y_expand: true}));
             main.set_child(holder);
         } else {
-            const label = new St.Label({text: item.text.split('\n').slice(0, 4).join('\n').slice(0, 400),
-                style_class: 'mk-clip-text', x_expand: true});
-            label.clutter_text.line_wrap = true;
+            const label = new St.Label({text: item.text.split('\n').slice(0, 3).join('\n').slice(0, 240),
+                style_class: 'mk-clip-text mk-clip-text-2', x_expand: true});
+            label.clutter_text.line_wrap = true;             // two lines, then "…"
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             const colour = colourOf(item.text);
             if (colour) {                            // a colour: its swatch beside it
                 const row = new St.BoxLayout({style: 'spacing: 10px;', x_expand: true});
@@ -726,6 +737,13 @@ export class ClipboardHistory {
             tool('edit-paste-symbolic', 'Paste as plain text', () => this._copy(item, true));
         tool('bookmark-new-symbolic', 'Tags', () => this._tagEdit(card, item));
         tool('edit-delete-symbolic', 'Delete', () => this._deleteItem(item));
+        // Pin, Delete and the rest show on hover or keyboard focus: a quiet card at rest
+        tools.opacity = 0;
+        const reveal = () => tools.ease({opacity: card.hover || main.has_key_focus() ? 255 : 0, duration: 130,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        card.connect('notify::hover', reveal);
+        main.connect('key-focus-in', reveal);
+        main.connect('key-focus-out', reveal);
         card.add_child(tools);
         return card;
     }

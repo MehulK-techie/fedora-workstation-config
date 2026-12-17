@@ -40,7 +40,8 @@ extensions/
   mk-indicator@mehulk/      greeting, system monitor, media tile, clipboard, timer pill ...
   wack-sonoma-lockscreen@…  vendored lock screen (third party, patched)
 assets/                  launchers, icons, polkit policies and rules, root helpers (libexec), systemd units
-scripts/                 verify.sh, lint.sh, setup-*.sh, repair-*.sh, install-hyprland-session.sh ...
+scripts/                 verify.sh, lint.sh, setup-*.sh (setup-hyprland.sh: the optional Hyprland session), repair-*.sh ...
+hyprland/                the optional Hyprland 0.57 session: hyprland.lua, hyprlock/hypridle, Waybar, swaync, helpers, offline checks
 tests/                   unit tests (stdlib unittest; fake sysfs)
 docs/                    user guides, AUDIT-F45.md (the Fedora 45 inventory), internals
 ```

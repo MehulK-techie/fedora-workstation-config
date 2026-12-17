@@ -2,6 +2,14 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### GNOME 51 overhaul (shell engine)
+- **One design system:** every floating surface shares `rgba(14, 15, 20, 0.80)` obsidian glass, a 1 px 10 % border and 14 / 10 px radii. The values live in `theme/tokens.json` ("shell"); `tests/test_shell_tokens.py` fails when `stylesheet.css` drifts. Dock defaults are now 14 px corners, 0.80 glass and 1.15x magnification (a dock style you saved keeps your values).
+- **Top bar:** `top-bar-style` gains `minimal` (Ultra-Minimal: a slim, borderless bar) next to `islands` (Floating Islands) and `edge` (Streamlined Bar).
+- **Gaps and keys:** tiled windows get `window-gap-inner` (8 px) and `window-gap-outer` (10 px); maximized windows never do. Super+H/J/K/L tile and maximize like the arrows; Super+Grave drops the scratchpad. **Moved:** Super+Grave no longer cycles windows of one app (Alt+Grave still does) and Spidey's key is Super+Shift+J, because J tiles now.
+- **Super+O quick-action wheel** (`modules/radialWheel.js`): eight actions around the pointer, a needle that turns 120 ms (EASE_OUT_CUBIC), arrows / Tab / scroll / pointer, 60 ms key and 80 ms wheel throttles, a modal grab that is always released. There is no earlier radial widget in this repository's history (it was in Spidey's own repo), so the concept is new here.
+- **Area snip** opens on the current monitor's own corner instead of the stage's 0, 0 (the `y = 0` jump).
+- **sync.sh keeps Dash to Dock, Blur my Shell, Magic Lamp and Burn My Windows off on every run;** Blur my Shell leaves the curated set and its saved settings are gone (the engine's own blur does the glass).
+
 ### Fixed
 - **CI:** ShellCheck is clean again (SC2043 single-item loops in `setup.sh` and `sync.sh`; SC2015 `A && B || C` in `sync.sh`, `bin/mk`, `scripts/setup-system-optimizations.sh`).
 - **Face unlock can't lock you out:** `setup-face-auth.sh` swaps a PAM file only once the new stack checks out (the old one plus exactly the face line); Howdy's line is `-auth sufficient pam_howdy.so`, so uninstalling Howdy leaves no faulty module behind.

@@ -74,12 +74,17 @@ export class Snip {
         };
     }
 
-    // No box: a 1 x 1 selection in the screen's top-left corner, its handles hidden, until
-    // you drag one. (It used to sit off-screen at -1, -1: with fractional scaling, 125 % on
-    // a laptop, that broke the tool's sizing, and the box you dragged landed at the top edge.)
+    // No box: a 1 x 1 selection in the top-left corner of the monitor the tool opens on, its
+    // handles hidden, until you drag one. Stage coordinates, so on a second monitor or a
+    // laptop with fractional scaling the corner is that monitor's (monitor.x, monitor.y), never
+    // the stage's 0, 0 and never off-screen (-1, -1 broke the tool's sizing at 125 %). Every
+    // cached coordinate of the last box is overwritten, so nothing carries over between opens.
     _blank() {
         const sel = this._sel;
-        sel._startX = sel._startY = sel._lastX = sel._lastY = 0;
+        const monitor = global.display.get_monitor_geometry(global.display.get_current_monitor());
+        const x = monitor?.x ?? 0, y = monitor?.y ?? 0;
+        sel._startX = sel._lastX = x;
+        sel._startY = sel._lastY = y;
         sel._mkBlank = true;
         sel._updateSelectionRect?.();
         this._handles(false);

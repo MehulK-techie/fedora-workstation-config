@@ -548,6 +548,7 @@ class Clock {
         if (id)
             player.disconnect(id);
         this._players.delete(player);
+        this._seen?.delete(player);
         this._syncMedia();
     }
 

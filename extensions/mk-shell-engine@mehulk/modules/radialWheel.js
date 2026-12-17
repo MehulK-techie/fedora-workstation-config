@@ -60,7 +60,14 @@ export class RadialWheel extends Module {
         this._keyOk = throttle(KEY_GAP);
         this._wheelOk = throttle(WHEEL_GAP);
         const modes = Shell.ActionMode.NORMAL;
-        addKey('radial-wheel', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => this.guard(() => this.toggle(), 'toggle'));
+        addKey('radial-wheel', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => {
+            try {
+                this.toggle();
+            } catch (e) {
+                this.error(e, 'toggle');
+                this.close();                // never leave a grab or an overlay behind
+            }
+        });
         this.onDestroy(() => {
             removeKey('radial-wheel');
             this.close();

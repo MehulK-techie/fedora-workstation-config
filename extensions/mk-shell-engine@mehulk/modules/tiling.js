@@ -577,9 +577,13 @@ export class HalfSwap {
 export function bindSnapLayouts(extension, snap) {
     const settings = extension.getSettings();
     const modes = Shell.ActionMode.NORMAL;
-    const syncGaps = () => setGaps(settings.get_int('window-gap-inner'), settings.get_int('window-gap-outer'));
-    syncGaps();
-    gapIds = ['changed::window-gap-inner', 'changed::window-gap-outer'].map(sig => [settings, settings.connect(sig, syncGaps)]);
+    // (an older compiled schema without the gap keys keeps the defaults instead of stopping the module)
+    const hasGaps = settings.settings_schema.has_key('window-gap-inner') && settings.settings_schema.has_key('window-gap-outer');
+    if (hasGaps) {
+        const syncGaps = () => setGaps(settings.get_int('window-gap-inner'), settings.get_int('window-gap-outer'));
+        syncGaps();
+        gapIds = ['changed::window-gap-inner', 'changed::window-gap-outer'].map(sig => [settings, settings.connect(sig, syncGaps)]);
+    }
     addKey('snap-layouts', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.toggle());
     addKey('coder-desktop', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.coderDesktop());
 }

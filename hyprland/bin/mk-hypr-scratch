@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# mk-hypr-scratch: Super+` drops a terminal down over whatever workspace you are on, and
+# Super+` again tucks it away. The terminal keeps running in between (special:scratch); the
+# window rule "mk-scratchpad" in hyprland.lua sizes and places it.
+set -euo pipefail
+
+if ! hyprctl -j clients | grep -q '"class": "mk-scratch"'; then
+    setsid -f kitty --class mk-scratch --title Scratchpad > /dev/null 2>&1
+    # give the window a moment to map onto special:scratch before showing it
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 0.05
+        hyprctl -j clients | grep -q '"class": "mk-scratch"' && break
+    done
+fi
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("scratch")' > /dev/null

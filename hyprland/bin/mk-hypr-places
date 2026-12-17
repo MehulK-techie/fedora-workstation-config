@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# mk-hypr-places: a quick list of your folders (right-click the Files chip on the bar):
+# Home, the XDG folders, GTK bookmarks; pick one and it opens in Files.
+set -euo pipefail
+
+declare -a names=() paths=()
+add() { [[ -d "$2" ]] && names+=("$1") && paths+=("$2"); return 0; }
+
+add "Home" "$HOME"
+for d in DESKTOP DOCUMENTS DOWNLOAD MUSIC PICTURES VIDEOS; do
+    p=$(xdg-user-dir "$d" 2> /dev/null || true)
+    [[ -n "$p" && "$p" != "$HOME" ]] && add "$(basename "$p")" "$p"
+done
+add "Screenshots" "$HOME/Pictures/Screenshots"
+if [[ -r "$HOME/.config/gtk-3.0/bookmarks" ]]; then
+    while read -r uri label; do
+        [[ "$uri" == file://* ]] || continue
+        p=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1][7:]))' "$uri")
+        add "${label:-$(basename "$p")}" "$p"
+    done < "$HOME/.config/gtk-3.0/bookmarks"
+fi
+
+i=$(printf '%s\n' "${names[@]}" | fuzzel --dmenu --index --prompt="Places  " --lines=10 2> /dev/null) || exit 0
+[[ "$i" =~ ^[0-9]+$ ]] && exec nautilus --new-window "${paths[$i]}"

@@ -1,0 +1,28 @@
+# MK Workstation: fuzzel, used for the Super+V clipboard menu and the places list.
+# Written by scripts/setup-hyprland.sh --configure (accent from GNOME). Overwritten on each run.
+[main]
+font=Adwaita Sans:size=11
+dpi-aware=auto
+prompt="  "
+icon-theme=Adwaita
+width=46
+lines=10
+horizontal-pad=16
+vertical-pad=12
+inner-pad=8
+tabs=4
+layer=overlay
+line-height=22
+
+[colors]
+background=0e0f14cc
+text=ffffffeb
+match=@ACCENT@ff
+selection=ffffff1f
+selection-text=ffffffff
+selection-match=@ACCENT@ff
+border=ffffff1a
+
+[border]
+width=1
+radius=14

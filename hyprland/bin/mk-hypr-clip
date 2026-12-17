@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# mk-hypr-clip: the Super+V clipboard menu for the MK Hyprland session (cliphist + fuzzel).
+#
+#   mk-hypr-clip            pick an entry: it goes back on the clipboard
+#   mk-hypr-clip --delete   pick an entry to remove from the history
+#   mk-hypr-clip --wipe     clear the whole history
+#
+# Type to search. Images show a thumbnail and their size; thumbnails are made once and cached
+# in ~/.cache/mk-hyprland/clip, so the menu opens at once. The list is read once when the menu
+# opens, so nothing moves under the pointer while you choose.
+set -euo pipefail
+
+MODE=${1:-pick}
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/mk-hyprland/clip"
+mkdir -p "$CACHE"
+
+if [[ "$MODE" == --wipe ]]; then
+    cliphist wipe
+    rm -f "$CACHE"/*.png
+    notify-send -a "Clipboard" -e -t 1500 "Clipboard history cleared" || true
+    exit 0
+fi
+
+# Pressing Super+V while a menu is open closes it (fuzzel only runs for MK's menus here).
+if pkill -u "$UID" -x fuzzel 2> /dev/null; then
+    exit 0
+fi
+
+mapfile -t ENTRIES < <(cliphist list | head -n 200)
+(( ${#ENTRIES[@]} )) || { notify-send -a "Clipboard" -e -t 1500 "Clipboard history is empty" || true; exit 0; }
+
+menu() {
+    local line id rest thumb
+    for line in "${ENTRIES[@]}"; do
+        id=${line%%$'\t'*}
+        rest=${line#*$'\t'}
+        if [[ "$rest" =~ ^\[\[\ binary\ data\ (.*)\ (png|jpe?g|webp|bmp|gif)\ ([0-9]+x[0-9]+)\ \]\]$ ]]; then
+            thumb="$CACHE/$id.png"
+            if [[ ! -s "$thumb" ]]; then
+                printf '%s\n' "$line" | cliphist decode > "$thumb.tmp" 2> /dev/null && mv -f "$thumb.tmp" "$thumb"
+            fi
+            printf 'Image  %s  ·  %s\0icon\x1f%s\n' "${BASH_REMATCH[3]}" "${BASH_REMATCH[1]}" "$thumb"
+        else
+            # one line of preview, tabs and runs of spaces squeezed
+            printf '%s\n' "$(printf '%s' "$rest" | tr '\t' ' ' | tr -s ' ' | cut -c 1-120)"
+        fi
+    done
+}
+
+PROMPT="  "
+[[ "$MODE" == --delete ]] && PROMPT="Delete  "
+INDEX=$(menu | fuzzel --dmenu --index --prompt="$PROMPT" --width=48 --lines=10 2> /dev/null) || exit 0
+[[ "$INDEX" =~ ^[0-9]+$ ]] || exit 0
+CHOSEN=${ENTRIES[$INDEX]}
+
+if [[ "$MODE" == --delete ]]; then
+    printf '%s\n' "$CHOSEN" | cliphist delete
+    rm -f "$CACHE/${CHOSEN%%$'\t'*}.png"
+else
+    printf '%s\n' "$CHOSEN" | cliphist decode | wl-copy
+fi
+
+# Thumbnails of entries no longer in the history go.
+find "$CACHE" -name '*.png' -mtime +7 -delete 2> /dev/null || true

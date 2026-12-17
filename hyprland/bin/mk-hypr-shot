@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# mk-hypr-shot: screenshots for the MK Hyprland session (grim + slurp).
+#
+#   mk-hypr-shot screen   the monitor under the pointer (Print)
+#   mk-hypr-shot window   the focused window (Alt+Print)
+#   mk-hypr-shot area     drag out an area (Super+Shift+S)
+#   mk-hypr-shot ocr      drag out an area and copy the text in it (Super+Shift+T)
+#
+# Every picture is saved to ~/Pictures/Screenshots and copied to the clipboard, with a shutter
+# sound and a notification that shows it. A cancelled selection (Esc) does nothing at all.
+set -euo pipefail
+
+MODE=${1:-area}
+DIR="$(xdg-user-dir PICTURES 2> /dev/null || echo "$HOME/Pictures")/Screenshots"
+[[ "$DIR" == /Screenshots || "$DIR" == "$HOME/Screenshots" ]] && DIR="$HOME/Pictures/Screenshots"
+mkdir -p "$DIR"
+FILE="$DIR/Screenshot $(date '+%Y-%m-%d %H-%M-%S').png"
+
+shutter() {
+    canberra-gtk-play -i camera-shutter > /dev/null 2>&1 \
+        || pw-play /usr/share/sounds/freedesktop/stereo/camera-shutter.oga > /dev/null 2>&1 \
+        || true
+}
+
+toast() { notify-send -a "Screenshot" -e -t 2500 -h string:x-canonical-private-synchronous:mk-shot "$@" || true; }
+
+# The geometry for grim: "X,Y WxH" in the compositor's global layout. grim and slurp both use
+# global coordinates, so a selection on a second monitor lands where you drew it.
+monitor_geometry() {
+    hyprctl -j monitors | python3 -c '
+import json, sys
+for m in json.load(sys.stdin):
+    if m.get("focused"):
+        s = m.get("scale", 1) or 1
+        w, h = m["width"], m["height"]
+        if m.get("transform", 0) % 2:
+            w, h = h, w
+        print("%d,%d %dx%d" % (m["x"], m["y"], round(w / s), round(h / s)))
+        break
+'
+}
+
+window_geometry() {
+    hyprctl -j activewindow | python3 -c '
+import json, sys
+try:
+    w = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+if not w or "at" not in w:
+    sys.exit(1)
+print("%d,%d %dx%d" % (w["at"][0], w["at"][1], w["size"][0], w["size"][1]))
+'
+}
+
+pick_area() {
+    # -d shows the size while dragging; Esc exits non-zero and we stop quietly
+    slurp -d -b '#0e0f1466' -c '#ffffffcc' -s '#ffffff14' -w 1 2> /dev/null
+}
+
+case "$MODE" in
+    screen) GEOM=$(monitor_geometry) ;;
+    window) GEOM=$(window_geometry) || GEOM=$(monitor_geometry) ;;
+    area | ocr) GEOM=$(pick_area) || exit 0 ;;
+    *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+[[ -n "$GEOM" ]] || exit 0
+
+if [[ "$MODE" == ocr ]]; then
+    TMP=$(mktemp -d)
+    trap 'rm -rf "$TMP"' EXIT
+    grim -g "$GEOM" "$TMP/snip.png"
+    if ! command -v tesseract > /dev/null; then
+        toast "Copy text" "tesseract isn't installed"
+        exit 1
+    fi
+    TEXT=$(tesseract "$TMP/snip.png" - --psm 6 -l eng 2> /dev/null | sed -E 's/[[:space:]]+$//' | sed '/./,$!d')
+    if [[ -z "$TEXT" ]]; then
+        toast "Copy text" "No text found in that area"
+        exit 0
+    fi
+    printf '%s' "$TEXT" | wl-copy
+    shutter
+    toast -i edit-copy "Text copied" "$(printf '%s' "$TEXT" | head -n 2 | cut -c 1-60)"
+    exit 0
+fi
+
+grim -g "$GEOM" "$FILE"
+wl-copy --type image/png < "$FILE"
+shutter
+toast -i "$FILE" "Screenshot saved" "Copied to the clipboard · $(basename "$FILE")"

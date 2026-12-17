@@ -1,0 +1,145 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 34,
+  "margin-top": 6,
+  "margin-left": 10,
+  "margin-right": 10,
+  "spacing": 0,
+  "exclusive": true,
+  "reload_style_on_change": true,
+
+  "modules-left": ["group/island-left"],
+  "modules-center": ["group/island-center"],
+  "modules-right": ["group/island-right"],
+
+  "group/island-left": {
+    "orientation": "horizontal",
+    "modules": ["custom/mk", "custom/files", "custom/divider", "hyprland/workspaces", "hyprland/window"]
+  },
+  "group/island-center": {
+    "orientation": "horizontal",
+    "modules": ["clock", "custom/media"]
+  },
+  "group/island-right": {
+    "orientation": "horizontal",
+    "modules": ["group/tray-drawer", "custom/pulse", "group/status"]
+  },
+
+  "custom/mk": {
+    "format": "MK",
+    "tooltip-format": "Quick actions (Super+A)\nRight-click: log out or power off",
+    "on-click": "$HOME/.local/bin/mk-hypr-wheel",
+    "on-click-right": "hyprshutdown"
+  },
+  "custom/files": {
+    "format": "▤",
+    "tooltip-format": "Files (Super+E)",
+    "on-click": "nautilus --new-window",
+    "on-click-right": "$HOME/.local/bin/mk-hypr-places"
+  },
+  "custom/divider": {
+    "format": "",
+    "tooltip": false
+  },
+
+  "hyprland/workspaces": {
+    "format": "",
+    "show-special": false,
+    "persistent-workspaces": { "*": 4 },
+    "on-scroll-up": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e-1\" })'",
+    "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
+  },
+  "hyprland/window": {
+    "format": "{initialTitle}",
+    "icon": true,
+    "icon-size": 18,
+    "max-length": 32,
+    "separate-outputs": true,
+    "rewrite": { "^$": "Desktop" }
+  },
+
+  "clock": {
+    "format": "{:%a %d %b  %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>",
+    "calendar": { "mode": "month", "format": { "today": "<b><u>{}</u></b>" } },
+    "on-click": "swaync-client -t -sw"
+  },
+  "custom/media": {
+    "exec": "$HOME/.local/bin/mk-hypr-media",
+    "return-type": "json",
+    "interval": 2,
+    "hide-empty-text": true,
+    "max-length": 40,
+    "on-click": "playerctl play-pause",
+    "on-scroll-up": "playerctl previous",
+    "on-scroll-down": "playerctl next"
+  },
+
+  "group/tray-drawer": {
+    "orientation": "horizontal",
+    "drawer": {
+      "transition-duration": 180,
+      "children-class": "tray-child",
+      "transition-left-to-right": false,
+      "click-to-reveal": true
+    },
+    "modules": ["custom/chevron", "tray"]
+  },
+  "custom/chevron": {
+    "format": "‹",
+    "tooltip-format": "Show tray"
+  },
+  "tray": {
+    "icon-size": 16,
+    "spacing": 8
+  },
+
+  "custom/pulse": {
+    "exec": "$HOME/.local/bin/mk-hypr-pulse",
+    "return-type": "json",
+    "interval": 2,
+    "on-click": "$HOME/.local/bin/mk-hypr-pulse --open"
+  },
+
+  "group/status": {
+    "orientation": "horizontal",
+    "modules": ["network", "wireplumber", "bluetooth", "battery"]
+  },
+  "network": {
+    "format-wifi": "Wi-Fi",
+    "format-ethernet": "LAN",
+    "format-disconnected": "Offline",
+    "format-disabled": "Airplane",
+    "tooltip-format-wifi": "{essid}  {signalStrength}%\n{ipaddr}",
+    "tooltip-format-ethernet": "{ifname}\n{ipaddr}",
+    "on-click": "swaync-client -t -sw",
+    "on-click-right": "nm-connection-editor"
+  },
+  "wireplumber": {
+    "format": "♪ {volume}",
+    "format-muted": "♪ off",
+    "scroll-step": 5,
+    "max-volume": 100,
+    "on-click": "swaync-client -t -sw",
+    "on-click-middle": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-click-right": "pavucontrol"
+  },
+  "bluetooth": {
+    "format": "",
+    "format-connected": "ᛒ {num_connections}",
+    "format-off": "",
+    "tooltip-format-connected": "{device_enumerate}",
+    "tooltip-format-enumerate-connected": "{device_alias}",
+    "on-click": "blueman-manager"
+  },
+  "battery": {
+    "interval": 20,
+    "states": { "warning": 25, "critical": 12 },
+    "format": "{capacity}%",
+    "format-charging": "+{capacity}%",
+    "format-plugged": "={capacity}%",
+    "tooltip-format": "{timeTo}\n{power:.1f} W",
+    "on-click": "swaync-client -t -sw"
+  }
+}

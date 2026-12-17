@@ -1,0 +1,118 @@
+{
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "ignore-gtk-theme": true,
+  "positionX": "right",
+  "positionY": "top",
+  "layer": "overlay",
+  "control-center-layer": "top",
+  "layer-shell": true,
+  "layer-shell-cover-screen": true,
+  "cssPriority": "user",
+  "control-center-margin-top": 8,
+  "control-center-margin-bottom": 8,
+  "control-center-margin-right": 10,
+  "control-center-margin-left": 0,
+  "notification-2fa-action": true,
+  "notification-inline-replies": false,
+  "notification-icon-size": 40,
+  "notification-body-image-height": 100,
+  "notification-body-image-width": 200,
+  "timeout": 6,
+  "timeout-low": 3,
+  "timeout-critical": 0,
+  "fit-to-screen": true,
+  "relative-timestamps": true,
+  "control-center-width": 400,
+  "control-center-height": 640,
+  "notification-window-width": 380,
+  "keyboard-shortcuts": true,
+  "notification-grouping": true,
+  "image-visibility": "when-available",
+  "transition-time": 160,
+  "hide-on-clear": false,
+  "hide-on-action": true,
+  "text-empty": "You're all caught up",
+  "script-fail-notify": true,
+  "widgets": [
+    "title",
+    "buttons-grid",
+    "volume",
+    "backlight",
+    "mpris",
+    "dnd",
+    "notifications"
+  ],
+  "widget-config": {
+    "title": {
+      "text": "Quick Settings",
+      "clear-all-button": true,
+      "button-text": "Clear"
+    },
+    "buttons-grid": {
+      "buttons-per-row": 4,
+      "actions": [
+        {
+          "label": "Wi-Fi",
+          "type": "toggle",
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then nmcli radio wifi on; else nmcli radio wifi off; fi'",
+          "update-command": "sh -c '[ \"$(nmcli radio wifi)\" = enabled ] && echo true || echo false'"
+        },
+        {
+          "label": "Bluetooth",
+          "type": "toggle",
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then rfkill unblock bluetooth; else rfkill block bluetooth; fi'",
+          "update-command": "sh -c 'rfkill list bluetooth | grep -q \"Soft blocked: no\" && echo true || echo false'"
+        },
+        {
+          "label": "Airplane",
+          "type": "toggle",
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then rfkill block all; else rfkill unblock all; fi'",
+          "update-command": "sh -c 'rfkill list | grep -q \"Soft blocked: no\" && echo false || echo true'"
+        },
+        {
+          "label": "Power mode",
+          "command": "@BIN@/mk-hypr-session power-cycle"
+        },
+        {
+          "label": "Screenshot",
+          "command": "sh -c 'swaync-client -cp; sleep 0.25; @BIN@/mk-hypr-shot area'"
+        },
+        {
+          "label": "Sound",
+          "command": "sh -c 'swaync-client -cp; pavucontrol'"
+        },
+        {
+          "label": "Lock",
+          "command": "sh -c 'swaync-client -cp; loginctl lock-session'"
+        },
+        {
+          "label": "Settings",
+          "command": "sh -c 'swaync-client -cp; env XDG_CURRENT_DESKTOP=GNOME gnome-control-center'"
+        }
+      ]
+    },
+    "volume": {
+      "label": "Volume",
+      "show-per-app": true,
+      "show-per-app-icon": true,
+      "show-per-app-label": false
+    },
+    "backlight": {
+      "label": "Brightness",
+      "device": "@BACKLIGHT@",
+      "subsystem": "backlight",
+      "min": 5
+    },
+    "mpris": {
+      "autohide": true,
+      "show-album-art": "when-available",
+      "loop-carousel": false
+    },
+    "dnd": {
+      "text": "Do Not Disturb"
+    },
+    "notifications": {
+      "vexpand": true
+    }
+  }
+}

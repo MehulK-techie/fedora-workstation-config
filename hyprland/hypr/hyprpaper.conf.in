@@ -1,0 +1,10 @@
+# MK Workstation: hyprpaper (hyprlang format)
+# Written by scripts/setup-hyprland.sh --configure from your GNOME wallpaper. Overwritten on each run.
+splash = false
+ipc = true
+
+wallpaper {
+    monitor =
+    path = @WALLPAPER@
+    fit_mode = cover
+}

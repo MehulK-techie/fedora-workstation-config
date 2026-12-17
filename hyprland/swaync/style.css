@@ -1,0 +1,151 @@
+/* MK Workstation: swaync, Bento quick settings and notifications (GTK4 CSS).
+ * Installed by scripts/setup-hyprland.sh --configure; overwritten on each run.
+ * Same tokens as Waybar and the GNOME shell engine. @accent comes from mk-colors.css. */
+
+@import url("mk-colors.css");
+
+:root {
+    --cc-bg: rgba(14, 15, 20, 0.80);
+    --noti-border-color: rgba(255, 255, 255, 0.10);
+    --noti-bg: 14, 15, 20;
+    --noti-bg-alpha: 0.80;
+    --noti-bg-darker: rgba(255, 255, 255, 0.04);
+    --noti-bg-hover: rgba(255, 255, 255, 0.08);
+    --noti-bg-focus: rgba(255, 255, 255, 0.10);
+    --noti-close-bg: rgba(255, 255, 255, 0.10);
+    --noti-close-bg-hover: rgba(255, 255, 255, 0.18);
+    --text-color: rgba(255, 255, 255, 0.92);
+    --text-color-disabled: rgba(255, 255, 255, 0.45);
+    --border: 1px solid rgba(255, 255, 255, 0.10);
+    --border-radius: 10px;
+    --notification-icon-size: 40px;
+    --notification-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    --font-size-body: 13px;
+    --font-size-summary: 14px;
+    --hover-transition: background 160ms ease-out;
+}
+
+* {
+    font-family: "Adwaita Sans", "Cantarell", "Inter", sans-serif;
+    font-feature-settings: "tnum";
+}
+
+.control-center {
+    background: rgba(14, 15, 20, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 6px;
+}
+
+.widget {
+    margin: 4px 6px;
+}
+
+.widget-title > label {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.widget-title > button {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+    padding: 2px 10px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+/* Bento grid: four tiles a row, lit with the accent when on */
+.widget-buttons-grid {
+    padding: 0;
+}
+
+.widget-buttons-grid flowboxchild > button {
+    min-height: 44px;
+    margin: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+    color: rgba(255, 255, 255, 0.92);
+    font-weight: 600;
+    font-size: 12px;
+    transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+
+.widget-buttons-grid flowboxchild > button:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.widget-buttons-grid flowboxchild > button.toggle:checked {
+    background: alpha(@accent, 0.85);
+    border-color: alpha(@accent, 0.9);
+    color: #ffffff;
+}
+
+/* Uniform glass sliders: no harsh red, the accent fills the track */
+.widget-volume,
+.widget-backlight {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+    padding: 6px 10px;
+}
+
+.widget-volume label,
+.widget-backlight label {
+    color: rgba(255, 255, 255, 0.70);
+    font-size: 12px;
+    min-width: 72px;
+}
+
+scale trough {
+    min-height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+scale trough highlight {
+    border-radius: 999px;
+    background: @accent;
+}
+
+scale trough slider {
+    min-width: 14px;
+    min-height: 14px;
+    margin: -5px;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.widget-mpris .widget-mpris-player {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+}
+
+.widget-dnd {
+    font-size: 13px;
+}
+
+.widget-dnd switch:checked {
+    background: @accent;
+}
+
+/* Notifications: the same glass, a 1 px edge, 10 px cards */
+.notification-row .notification-background .notification {
+    background: rgba(14, 15, 20, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+}
+
+.notification-row .notification-background .notification.critical {
+    border-color: rgba(224, 27, 36, 0.7);
+}
+
+.notification-row:focus .notification-background .notification {
+    border-color: alpha(@accent, 0.8);
+}
+
+.control-center-list-placeholder {
+    opacity: 0.5;
+}

@@ -30,8 +30,8 @@ import { openModal } from './modal.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
 import { gateEffect, rect } from './geometry.js';
 import { addKey, removeKey } from './keys.js';
+import { partRect, setGaps } from './gaps.js';
 
-const GAP = 8;               // between tiles, and to the screen's edge
 const FADE = 90;             // the card's fade in, ms
 const GLIDE = 140;           // a window gliding to its place, ms
 const SWAP_GLIDE = 120;      // two halves trading places, ms
@@ -75,12 +75,7 @@ const LOCALHOST = /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|:\d{4,5}\b/;
 const appId = win => (Shell.WindowTracker.get_default().get_window_app(win)?.get_id() ?? win.get_wm_class() ?? '')
     .toLowerCase().replace(/\.desktop$/, '');
 
-// Where part P of the work area AREA is, in pixels, with GAP between tiles.
-export function partRect(area, [px, py, pw, ph]) {
-    const x0 = Math.round(area.x + GAP + px * (area.width - GAP)), y0 = Math.round(area.y + GAP + py * (area.height - GAP));
-    const x1 = Math.round(area.x + GAP + (px + pw) * (area.width - GAP)), y1 = Math.round(area.y + GAP + (py + ph) * (area.height - GAP));
-    return {x: x0, y: y0, width: x1 - x0 - GAP, height: y1 - y0 - GAP};
-}
+export { partRect };
 
 // The ordinary windows on the current desktop, most recently used first.
 function windowsHere() {
@@ -582,11 +577,19 @@ export class HalfSwap {
 export function bindSnapLayouts(extension, snap) {
     const settings = extension.getSettings();
     const modes = Shell.ActionMode.NORMAL;
+    const syncGaps = () => setGaps(settings.get_int('window-gap-inner'), settings.get_int('window-gap-outer'));
+    syncGaps();
+    gapIds = ['changed::window-gap-inner', 'changed::window-gap-outer'].map(sig => [settings, settings.connect(sig, syncGaps)]);
     addKey('snap-layouts', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.toggle());
     addKey('coder-desktop', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes, () => snap.coderDesktop());
 }
 
+let gapIds = [];
+
 export function unbindSnapLayouts() {
+    for (const [settings, id] of gapIds)
+        settings.disconnect(id);
+    gapIds = [];
     removeKey('snap-layouts');
     removeKey('coder-desktop');
 }

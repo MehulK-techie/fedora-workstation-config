@@ -1,7 +1,14 @@
+/* ===== MK shell design tokens (St has no CSS variables, so they live here as plain values; the
+   same numbers are in theme/tokens.json "shell" and tests/test_shell_tokens.py fails when the two drift)
+     surface   rgba(14, 15, 20, 0.80)          obsidian glass, every floating surface
+     border    1px solid rgba(255, 255, 255, 0.10)
+     radius    14px outer, 10px inner cards and controls, 999px pills
+     accent    -st-accent-color (GNOME's accent colour, synced by mk-indicator); soft = st-transparentize(..., 0.7)
+     motion    130-200 ms (EASE_OUT_*); numbers that change live use font-feature-settings: "tnum"
+   One blur per surface (Shell.BlurEffect through blur.js gateEffect), never a stack of shaders. ===== */
 /* Snap layouts, Super+Z (modules/tiling.js) */
-.mk-snap-panel { border-radius: 22px; padding: 16px 18px; spacing: 12px; background-color: rgba(15, 16, 22, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12); border-top-color: rgba(255, 255, 255, 0.24);
-  box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
+.mk-snap-panel { border-radius: 14px; padding: 16px 18px; spacing: 12px; background-color: rgba(14, 15, 20, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
 .mk-snap-heading { color: #f2f6ff; font-weight: 700; font-size: 1.05em; }
 .mk-snap-card { border-radius: 14px; padding: 10px; background-color: rgba(255, 255, 255, 0.04);
   border: 1px solid transparent; transition-duration: 90ms; }
@@ -25,9 +32,8 @@
 
 /* The MK dock (modules/dock.js): a frosted shelf, lit along its top edge like glass,
    with dots under running apps */
-.mk-dock { background-color: rgba(18, 20, 30, 0.46); border: 1px solid rgba(255, 255, 255, 0.20);
-  border-top-color: rgba(255, 255, 255, 0.42); border-bottom-color: rgba(255, 255, 255, 0.08);
-  border-radius: 22px; padding: 6px 10px; spacing: 2px;
+.mk-dock { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px; padding: 6px 10px; spacing: 2px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); }
 /* dock-style: the default above is obsidian-glass; the others (all keep the 22 px corners
    the blur behind is cut to) */
@@ -67,8 +73,8 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 
 /* The Super+Tab app switcher (modules/appSwitcher.js) */
-.mk-appsw-panel { border-radius: 18px; background-color: rgba(16, 18, 24, 0.78); border: 1px solid rgba(255, 255, 255, 0.14);
-  border-top-color: rgba(255, 255, 255, 0.22); box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
+.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
 .mk-appsw-card { padding: 16px 10px 12px; spacing: 8px; border-radius: 14px; }
 .mk-appsw-title { color: #f2f6ff; font-weight: 700; font-size: 13pt; }
 .mk-appsw-tag { color: rgba(242, 246, 255, 0.7); font-size: 0.75em; font-weight: 700; padding: 1px 8px;
@@ -82,11 +88,11 @@
 /* the three capsules: 28 px tall (2 px off the 32 px bar), 12 px in at the sides, a 1 px
    hairline edge and deep frosted glass */
 #panel.mk-islands #panelLeft, #panel.mk-islands #panelCenter, #panel.mk-islands #panelRight {
-  background-color: rgba(15, 18, 26, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px; margin: 2px 8px; padding: 0 12px; }
 /* (no drop shadow on the islands: it makes GNOME paint them larger than they are, and the glass's
    rounded corners would no longer line up with the borders) */
-#panel.mk-edge { background-color: rgba(14, 16, 22, 0.74); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }
+#panel.mk-edge { background-color: rgba(14, 15, 20, 0.80); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }
 #panel.mk-islands .panel-button { border-radius: 10px; transition-duration: 180ms; }
 #panel.mk-islands .panel-button:hover { background-color: rgba(255, 255, 255, 0.10); }
 #panel.mk-islands .panel-button:active, #panel.mk-islands .panel-button:checked { background-color: st-transparentize(-st-accent-color, 0.7); }
@@ -98,11 +104,11 @@
 /* Quick Settings (modules/controlCenter.js): quiet frosted glass. Every colour stays inside its
    tile: no outer glow (it spilled past the tiles), the arrow is part of the same tile. On: a soft
    accent tint, a hairline accent border, the icon lit and a thin accent line along the bottom. */
-.quick-settings.mk-bento { border-radius: 24px; padding: 16px; background-color: rgba(14, 16, 22, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+.quick-settings.mk-bento { border-radius: 14px; padding: 16px; background-color: rgba(14, 15, 20, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 .mk-bento .quick-settings-grid { spacing-rows: 10px; spacing-columns: 10px; }
 .mk-bento .quick-toggle, .mk-bento .quick-toggle-has-menu {
-  border-radius: 12px; min-width: 14.5em; max-width: 14.5em; min-height: 3.5em; box-shadow: none; }
+  border-radius: 10px; min-width: 14.5em; max-width: 14.5em; min-height: 3.5em; box-shadow: none; }
 .mk-bento .quick-toggle-has-menu .quick-toggle { min-width: 0; max-width: 10000px; }
 /* at rest */
 .mk-bento .quick-toggle { background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
@@ -120,8 +126,8 @@
 .mk-bento .quick-toggle:checked .quick-toggle-subtitle { color: rgba(255, 255, 255, 0.7); }
 /* a toggle with a menu: one tile, the arrow a quiet part of it */
 .mk-bento .quick-toggle-has-menu { background-color: transparent; box-shadow: none; }
-.mk-bento .quick-toggle-has-menu .quick-toggle { border-radius: 12px 0 0 12px; border-right-width: 0; }
-.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button { border-radius: 0 12px 12px 0; box-shadow: none;
+.mk-bento .quick-toggle-has-menu .quick-toggle { border-radius: 10px 0 0 10px; border-right-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button { border-radius: 0 10px 10px 0; box-shadow: none;
   background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.08); border-left-width: 0; }
 .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
@@ -158,11 +164,11 @@
    LeftIslands draws one frosted backdrop per group, 6 px apart) */
 #panel.mk-islands #panelLeft { background-color: transparent; border: none; padding: 0 0 0 4px; spacing: 8px; }
 /* the top-left glass block: logo, Places and the dots in one frosted pill */
-.mk-left-island { height: 28px; padding: 0 12px; background-color: rgba(15, 18, 26, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; }
+.mk-left-island { height: 28px; padding: 0 12px; background-color: rgba(14, 15, 20, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 999px; }
 /* the suite's app pill: one clean capsule of its own, same glass as the block */
 #panel.mk-islands .wack-app-pill { height: 28px; padding: 0 12px; border-radius: 999px;
-  background-color: rgba(15, 18, 26, 0.72); border: 1px solid rgba(255, 255, 255, 0.16); }
+  background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); }
 #panel.mk-islands .panel-button.wack-app-indicator:hover .wack-app-pill { background-color: rgba(36, 38, 46, 0.66); }
 #panel.mk-islands .panel-button.wack-app-indicator:hover, #panel.mk-islands .panel-button.wack-app-indicator:active,
 #panel.mk-islands .panel-button.wack-app-indicator:checked { background-color: transparent; }
@@ -179,13 +185,13 @@
 /* Menus, the calendar, Quick Settings and tooltips share one light shadow: 0 4px 14px at 22 %,
    and a 1 px hairline at 12 % white (no heavy drop shadows) */
 /* The calendar, as glass (modules/calendarDeck.js) */
-.mk-cal { background-color: rgba(16, 19, 28, 0.72); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12);
+.mk-cal { background-color: rgba(14, 15, 20, 0.80); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 .mk-cal #calendarArea .message, .mk-cal .events-button, .mk-cal .world-clocks-button, .mk-cal .weather-button,
 .mk-cal .datemenu-today-button { background-color: rgba(255, 255, 255, 0.07); border-radius: 14px; }
 .mk-cal #calendarArea .message:hover, .mk-cal .events-button:hover, .mk-cal .world-clocks-button:hover,
 .mk-cal .weather-button:hover { background-color: rgba(255, 255, 255, 0.12); }
-.mk-cal .calendar { background-color: rgba(255, 255, 255, 0.05); border-radius: 16px; }
+.mk-cal .calendar { background-color: rgba(255, 255, 255, 0.05); border-radius: 10px; }
 /* a typographic grid: plain numbers, no discs or glows; a soft round hover; today and the chosen
    day in the accent (".mk-cal .calendar ..." outranks mk-indicator's accent glow rules) */
 .mk-cal .calendar .calendar-day-base, .mk-cal .calendar .calendar-day-heading, .mk-cal .calendar .calendar-day,
@@ -259,8 +265,8 @@
 
 /* the top bar's menus as floating glass (panel.js GlassMenus): 8 px below the bar, 6 px from the edge */
 .popup-menu-boxpointer.mk-glass-pointer { -arrow-rise: 6px; -boxpointer-gap: 8px; }
-.popup-menu-content.mk-glass-menu { border-radius: 16px; padding: 6px 0; background-color: rgba(16, 18, 24, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+.popup-menu-content.mk-glass-menu { border-radius: 14px; padding: 6px 0; background-color: rgba(14, 15, 20, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 .mk-glass-menu .popup-menu-item { padding: 8px 14px; margin: 2px 6px; border-radius: 10px; transition-duration: 80ms; }
 .mk-glass-menu .popup-menu-item:hover, .mk-glass-menu .popup-menu-item:focus,
 .mk-glass-menu .popup-menu-item.selected { background-color: rgba(255, 255, 255, 0.08); }
@@ -306,9 +312,7 @@
    catch-light, a soft shadow; hover lifts a touch, the active state is a pill */
 
 /* the calendar menu and its task list */
-.mk-cal { background-gradient-direction: vertical; background-gradient-start: rgba(30, 34, 46, 0.80);
-  background-gradient-end: rgba(14, 16, 24, 0.84); border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top-color: rgba(255, 255, 255, 0.28); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26); }
+.mk-cal { border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26); }
 .mk-cal-queue-card { border-radius: 12px; background-color: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06); border-top-color: rgba(255, 255, 255, 0.14);
   transition-duration: 160ms; }
@@ -332,8 +336,8 @@
 /* the Dynamic Island: over the clock's capsule, as one with the top bar's glass */
 .mk-island-pill { border-radius: 999px; padding: 0 14px;
   background-gradient-direction: vertical; background-gradient-start: rgba(28, 31, 42, 0.94);
-  background-gradient-end: rgba(8, 9, 14, 0.96); border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top-color: rgba(255, 255, 255, 0.28); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+  background-gradient-end: rgba(8, 9, 14, 0.96); border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 .mk-island-content { spacing: 10px; }
 .mk-island-icon { color: white; }
 .mk-island-label { color: white; font-weight: 600; font-size: 0.92em; max-width: 190px; }
@@ -348,8 +352,8 @@
 .mk-dock-item:hover { background-color: rgba(255, 255, 255, 0.06); border-radius: 14px; transition-duration: 140ms; }
 
 /* the wallpaper grid (Super+W, modules/wallpaperGrid.js) */
-.mk-wall-grid { background-color: rgba(15, 17, 23, 0.88); border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 22px; padding: 18px; spacing: 14px;
+.mk-wall-grid { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px; padding: 18px; spacing: 14px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 24px 60px rgba(0, 0, 0, 0.55); }
 .mk-wall-head { spacing: 8px; }
 .mk-wall-search { border-radius: 12px; padding: 7px 12px; background-color: rgba(255, 255, 255, 0.07);
@@ -384,7 +388,7 @@
 .mk-tint-swatch { width: 14px; height: 14px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.35); margin-right: 8px; }
 
 /* the command palette (Super+Space, modules/commandPalette.js) */
-.mk-palette { background-color: rgba(13, 15, 21, 0.90); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 18px;
+.mk-palette { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 14px;
   padding: 10px; spacing: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 48px rgba(0, 0, 0, 0.5); }
 .mk-palette-entry { font-size: 13pt; padding: 10px 14px; border-radius: 12px; border: none; box-shadow: none;
   background-color: rgba(255, 255, 255, 0.06); color: #fff; }
@@ -430,3 +434,18 @@
 /* The preset pill's menu */
 .mk-preset-title { font-weight: 700; font-size: 0.85em; color: rgba(255, 255, 255, 0.6); }
 .mk-preset-blurb { font-size: 0.85em; color: rgba(255, 255, 255, 0.55); padding-left: 16px; }
+
+/* ===== the quick-action wheel (modules/radialWheel.js) ===== */
+.mk-wheel { border-radius: 999px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); }
+.mk-wheel-button { border-radius: 999px; background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.10);
+  color: rgba(255, 255, 255, 0.85); transition-duration: 130ms; }
+.mk-wheel-button:hover, .mk-wheel-button:active { background-color: st-transparentize(-st-accent-color, 0.62);
+  border-color: st-transparentize(-st-accent-color, 0.3); color: #ffffff; }
+.mk-wheel-needle { border-radius: 3px; background-color: -st-accent-color; }
+.mk-wheel-label { color: #f2f6ff; font-weight: 700; text-align: center; }
+
+/* ===== top-bar-style "minimal" (Ultra-Minimal): a slim, borderless bar, no capsules ===== */
+#panel.mk-minimal { height: 24px; font-size: 0.92em; background-color: transparent !important;
+  border: none !important; box-shadow: none !important; }
+#panel.mk-minimal .panel-button { border-radius: 8px; padding: 0 6px; }

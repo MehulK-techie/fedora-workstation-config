@@ -873,7 +873,9 @@ export class Panel {
     _build() {
         const panel = Main.panel;
         const style = this._settings.get_string('top-bar-style');
-        panel.add_style_class_name(style === 'edge' ? 'mk-edge' : 'mk-islands');
+        panel.add_style_class_name(style === 'islands' ? 'mk-islands' : 'mk-edge');
+        if (style === 'minimal')
+            panel.add_style_class_name('mk-minimal');
         if (!isActive(BLUR_MY_SHELL))
             panel.add_style_class_name('mk-clear');     // (Blur my Shell's panel blur shows through otherwise)
         this._backdrop = new Backdrop(this._settings);
@@ -1111,6 +1113,7 @@ export class Panel {
         Main.panel.remove_style_class_name('mk-islands');
         Main.panel.remove_style_class_name('mk-clear');
         Main.panel.remove_style_class_name('mk-edge');
+        Main.panel.remove_style_class_name('mk-minimal');
         for (const off of this._unblur ?? [])
             off();
         this._unblur = null;

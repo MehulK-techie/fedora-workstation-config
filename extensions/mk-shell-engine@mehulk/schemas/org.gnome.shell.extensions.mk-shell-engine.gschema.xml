@@ -92,6 +92,23 @@
       <summary>Command palette</summary>
       <description>Windows on every workspace, the shell's actions, math and S.P.I.D.E.Y, in one search bar.</description>
     </key>
+    <key name="window-gap-inner" type="i">
+      <range min="0" max="64"/>
+      <default>8</default>
+      <summary>Gap between tiled windows (px)</summary>
+      <description>Space between two neighbouring tiles (Super+Z layouts, Snap Assist). Maximized and full-screen windows never get gaps.</description>
+    </key>
+    <key name="window-gap-outer" type="i">
+      <range min="0" max="64"/>
+      <default>10</default>
+      <summary>Gap between tiles and the screen edge (px)</summary>
+      <description>Margin around tiled windows.</description>
+    </key>
+    <key name="radial-wheel" type="as">
+      <default><![CDATA[['<Super>o']]]></default>
+      <summary>Quick-action wheel</summary>
+      <description>Opens the radial quick-action wheel at the pointer.</description>
+    </key>
     <key name="focus-ring" type="b">
       <default>true</default>
       <summary>Focus outline</summary>
@@ -130,7 +147,7 @@
     </key>
     <key name="dock-opacity" type="d">
       <range min="0.10" max="0.95"/>
-      <default>0.46</default>
+      <default>0.80</default>
       <summary>Dock glass opacity</summary>
       <description>How solid the glass styles' tint is (obsidian-glass, crystal-clear, tahoe-pill, cyber-neon): 0.10 nearly clear, 0.95 nearly solid.</description>
     </key>
@@ -141,7 +158,7 @@
     </key>
     <key name="dock-corner-radius" type="i">
       <range min="12" max="32"/>
-      <default>22</default>
+      <default>14</default>
       <summary>Dock corner radius (px)</summary>
       <description>The shelf's corners (the Tahoe pill is always fully round).</description>
     </key>
@@ -181,7 +198,7 @@
     </key>
     <key name="dock-hover-scale" type="d">
       <range min="1.00" max="1.50"/>
-      <default>1.32</default>
+      <default>1.15</default>
       <summary>Dock magnification</summary>
       <description>How much the icon right under the pointer grows (and it lifts 12 px); only that one icon, so the dock never shifts. 1.00: off.</description>
     </key>
@@ -201,10 +218,10 @@
       <description>Letting go of a new area takes the screenshot at once (saved and copied).</description>
     </key>
     <key name="top-bar-style" type="s">
-      <choices><choice value="islands"/><choice value="edge"/></choices>
+      <choices><choice value="islands"/><choice value="edge"/><choice value="minimal"/></choices>
       <default>'islands'</default>
       <summary>Top bar style</summary>
-      <description>islands: three floating glass capsules. edge: one seamless glass bar.</description>
+      <description>islands: three floating glass capsules (Floating Islands). edge: one seamless glass bar (Streamlined Bar). minimal: a slim, borderless bar (Ultra-Minimal).</description>
     </key>
     <key name="show-active-app" type="b">
       <default>true</default>

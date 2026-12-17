@@ -29,6 +29,8 @@
 //                                tucked away, a Companion session; again: all back as it was
 //   modules/workspaceFlow.js     workspace switches glide (260 ms, EASE_OUT_EXPO) with a little depth
 //   modules/presetMenu.js        the top-bar preset pill: MacGlass, HyprMinimal, FedoraClean in one click
+//   modules/radialWheel.js       Super+O: a ring of eight quick actions around the pointer (needle, arrows, scroll)
+//   modules/gaps.js              inner / outer window gaps for tiled windows (window-gap-inner / -outer)
 //   modules/base.js              the Module base class new and reworked modules build on (AGENTS.md)
 // Each module has an id (config.json "modules.<id>"); ids listed in the disabled-modules key don't
 // start, and changing that key restarts the modules. shell-preset puts .mk-preset-<name> on the
@@ -60,6 +62,7 @@ import { Panel } from './modules/panel.js';
 import { ControlCenter } from './modules/controlCenter.js';
 import { UNIFIED, isActive, watch } from './modules/conflicts.js';
 import { PresetMenu } from './modules/presetMenu.js';
+import { RadialWheel } from './modules/radialWheel.js';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
@@ -191,6 +194,7 @@ export default class MKShellEngine extends Extension {
         this._start('notificationCentre', 'notification centre', () => new NotifyCenter());
         this._start('screenshotActions', 'screenshot actions', () => new ScreenshotActions());
         this._start('presetMenu', 'preset menu', () => new PresetMenu(this._settings));
+        this._start('radialWheel', 'quick-action wheel', () => new RadialWheel(this._settings));
         // one line in the journal that says it all (journalctl --user -b | grep mk-shell-engine)
         if (this._failed.length)
             console.warn(`mk-shell-engine: ${this._started.length} modules started; failed: ${this._failed.join(', ')}`);

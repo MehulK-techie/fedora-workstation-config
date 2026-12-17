@@ -1,15 +1,15 @@
 #!/usr/bin/python3
-"""mk-hypr-wheel: the quick-action wheel for the MK Hyprland session (Super+A).
+"""mk-hypr-wheel: the quick-action wheel for the MK Hyprland session (Super+O, as in GNOME).
 
 Eight actions on a glass ring. The ring turns so the chosen action sits at the top:
   Left/Right, Up/Down, Tab, the scroll wheel   turn the ring (one step per press, never queued)
   1-8                                          jump to an action
   Enter / Space / click an action              run it
-  Esc / click outside the ring / Super+A       close
+  Esc / click outside the ring / Super+O       close
 
 It is a layer-shell overlay (gtk4-layer-shell) when that library is installed, and a plain
 undecorated window otherwise, so it never fails to open. Only one wheel runs at a time: a
-second Super+A closes the first.
+second Super+O closes the first.
 """
 
 import ctypes
@@ -45,15 +45,18 @@ if LAYER_SHELL:
         LAYER_SHELL = False
 
 BIN = os.path.expanduser("~/.local/bin")
+# Same eight actions, in the same order, as the GNOME session's Super+O wheel (radialWheel.js),
+# with the Hyprland equivalents: Overview becomes the app launcher and Night Light (no
+# night-light service in this session) becomes the clipboard history.
 ACTIONS = [
-    ("Screenshot", "▣", f"{BIN}/mk-hypr-shot area"),
-    ("Copy text", "T", f"{BIN}/mk-hypr-shot ocr"),
-    ("Clipboard", "≡", f"{BIN}/mk-hypr-clip"),
-    ("Scratchpad", "›_", f"{BIN}/mk-hypr-scratch"),
-    ("Files", "▤", "nautilus --new-window"),
-    ("Quick settings", "◐", "swaync-client -t -sw"),
-    ("Power mode", "ϟ", f"{BIN}/mk-hypr-session power-cycle"),
     ("Lock", "⏻", "loginctl lock-session"),
+    ("Area snip", "▣", f"{BIN}/mk-hypr-shot area"),
+    ("Apps", "⊞", "hyprlauncher"),
+    ("Terminal", "›_", "kitty"),
+    ("Files", "▤", "nautilus --new-window"),
+    ("Settings", "⚙", "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center"),
+    ("Do Not Disturb", "◐", "swaync-client -d -sw"),
+    ("Clipboard", "≡", f"{BIN}/mk-hypr-clip"),
 ]
 
 SIZE = 360            # px, the whole wheel
@@ -198,7 +201,7 @@ class Wheel(Gtk.ApplicationWindow):
     # ---------- input ----------
     def on_key(self, _ctrl, keyval, _code, state):
         name = Gdk.keyval_name(keyval) or ""
-        if name == "Escape" or (name in ("a", "A") and state & Gdk.ModifierType.SUPER_MASK):
+        if name == "Escape" or (name in ("o", "O") and state & Gdk.ModifierType.SUPER_MASK):
             self.close_wheel()
         elif name in ("Right", "Down", "Tab", "l", "j"):
             self.step(+1)

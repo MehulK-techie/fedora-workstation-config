@@ -28,7 +28,7 @@
 
   "custom/mk": {
     "format": "MK",
-    "tooltip-format": "Quick actions (Super+A)\nRight-click: log out or power off",
+    "tooltip-format": "Quick actions (Super+O)\nRight-click: log out or power off",
     "on-click": "$HOME/.local/bin/mk-hypr-wheel",
     "on-click-right": "hyprshutdown"
   },

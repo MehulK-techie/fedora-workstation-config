@@ -29,7 +29,7 @@ yours: they're created empty and never overwritten.
 | Super+Return / Super+T | Terminal (kitty) |
 | Super+E | Files |
 | Super+V | Clipboard history: text and image thumbnails, type to search |
-| Super+A | Quick-action wheel |
+| Super+O | Quick-action wheel: the same eight actions as GNOME's Super+O wheel (Apps stands in for Overview, Clipboard for Night Light) |
 | Super+N | Quick settings and notifications (swaync) |
 | Super+\` | Scratchpad terminal that drops down over any workspace |
 | Super+Tab, Alt+Tab (with Shift to go back) | Next / previous window |

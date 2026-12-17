@@ -1,0 +1,120 @@
+# MK Hyprland session
+
+An optional second session next to GNOME. At the GDM login screen, click the gear and pick
+**Hyprland** or **GNOME**. GNOME stays the default, and nothing here changes it.
+
+## Install
+
+```bash
+cd ~/fedora-workstation-config            # wherever the repo is
+git switch feat/hyprland
+./scripts/setup-hyprland.sh --check       # offline checks; changes nothing
+sudo ./scripts/setup-hyprland.sh          # COPR + packages (root)
+./scripts/setup-hyprland.sh --configure   # dotfiles + helpers (as you, no sudo)
+```
+
+Then log out, click the gear, and choose **Hyprland**, not *Hyprland (uwsm-managed)*.
+To undo it, run `sudo ./scripts/setup-hyprland.sh --remove`. Your `~/.config` is left alone.
+
+`--configure` is safe to run again at any time. It reads GNOME's accent colour and wallpaper
+again, rewrites only MK's files, and backs up a file you wrote yourself as `FILE.bak` (once)
+before replacing it. `~/.config/hypr/user.lua` and `~/.config/mk-hyprland/kitty/user.conf` are
+yours: they're created empty and never overwritten.
+
+## What you get
+
+| Key | Action |
+| --- | --- |
+| Super+Space / Super+R | App launcher (hyprlauncher) |
+| Super+Return / Super+T | Terminal (kitty) |
+| Super+E | Files |
+| Super+V | Clipboard history: text and image thumbnails, type to search |
+| Super+A | Quick-action wheel |
+| Super+N | Quick settings and notifications (swaync) |
+| Super+\` | Scratchpad terminal that drops down over any workspace |
+| Super+Tab, Alt+Tab (with Shift to go back) | Next / previous window |
+| Super+H/J/K/L, Super+Left/Right/Down | Move focus; add Shift to move the window |
+| Super+Ctrl+H/J/K/L | Resize |
+| Super+Up | Maximize / restore (no gaps or border while maximized) |
+| Super+F | Fullscreen |
+| Super+Shift+Space | Float / tile |
+| Super+Q | Close |
+| Super+1..0, Super+Shift+1..0 | Go to a workspace / send the window there |
+| Print, Alt+Print, Super+Shift+S | Screenshot: screen, window, area. Saved to ~/Pictures/Screenshots, copied, shutter sound, notification |
+| Super+Shift+T | Copy the text in an area (OCR) |
+| Super+Escape | Lock |
+| Super+Shift+Escape | Log out / power (hyprshutdown) |
+
+Ctrl+Alt+Arrow is left free for Zen Browser's workspaces. The track keys (F9/F11 on the Legion)
+never repeat, so one press is one skip. `tests/check-config.lua` enforces both.
+
+- **Waybar**: three floating glass islands. Left: MK (opens the wheel; right-click opens power),
+  Files (right-click lists Places), workspace pills (the active one is stretched and lit with
+  the accent), and the active app with its icon. Centre: date and time, plus a media pill that
+  only shows real listening (it ignores clips under 25 s and muted players). Right: a tray behind
+  a chevron, the MK Pulse CPU and temperature pill (fixed width, tabular numbers; click opens
+  System Monitor), Wi-Fi, volume, Bluetooth, and a colour-coded battery.
+- **Quick settings** (swaync): Wi-Fi, Bluetooth and Airplane toggles. Each one only touches its
+  own radio. Also a power-mode button, Screenshot, Sound, Lock, and Settings, which opens GNOME
+  Settings. There are accent-filled volume and brightness sliders, media controls, one Do Not
+  Disturb switch, and notifications.
+- **Look**: obsidian glass `rgba(14,15,20,0.80)`, a 1 px white/10% edge, 14 px outer and 10 px
+  inner radius, a single-pass blur, 8 px inner and 10 px outer gaps, a 2 px accent border on the
+  focused window, and 130 to 200 ms motion with a very small settle. These are the same tokens
+  as the GNOME shell engine.
+- **Idle**: dim at 4.5 min, lock at 5, screen off at 5.5, suspend at 20. The screen also locks
+  before sleep, so waking up shows the lock screen straight away. Fullscreen video and games
+  keep the screen awake.
+
+## Fedora 45 notes
+
+- **Hyprland 0.57 only reads `hyprland.lua`.** The old `hyprland.conf` format was removed in
+  0.57, so MK's config is Lua. hyprlock, hypridle and hyprpaper still use `.conf` files.
+- **COPR `ashbuk/Hyprland-Fedora`**: Fedora 44/45 don't package Hyprland. This COPR builds the
+  current release with its hypr* libraries vendored, so no `hyprutils` ABI mismatch is possible.
+  hyprlock, hypridle, hyprlauncher, hyprshutdown and hyprpaper come from the same build. If
+  another Hyprland COPR is enabled, the installer warns you but doesn't disable it.
+- **Secrets**: Fedora 45 replaced gnome-keyring with oo7. `--configure` enables
+  `oo7-daemon.service` for your user if it exists, and the session never starts
+  `gnome-keyring-daemon`, because two Secret Service providers would fight over the bus name.
+- **Portals**: at login, `mk-hypr-session start` hands the session's environment to systemd and
+  D-Bus and restarts the portals in order (hyprland backend, gtk, then the front end). That makes
+  VS Code and browser sign-ins, the dark GTK theme, and screen sharing work on the first login.
+- **Isolation**: every Hyprland-only environment variable lives in `hyprland.lua`. Kitty's
+  Hyprland look is in `~/.config/mk-hyprland/kitty` and is picked up through
+  `KITTY_CONFIG_DIRECTORY`, so GNOME's kitty doesn't change.
+
+### Substitutions (asked for, but don't exist or don't fit)
+
+- `hyprland.conf` became `hyprland.lua`, because 0.57 dropped the old format.
+- `swww` became `hyprpaper`. swww was renamed upstream (awww) and isn't in Fedora, while
+  hyprpaper comes from the same COPR build as Hyprland itself.
+- The cliphist menu uses fuzzel. hyprlauncher has no dmenu mode.
+- There's no pinning in the clipboard menu: cliphist doesn't support pins. `mk-hypr-clip
+  --delete` removes an entry and `--wipe` clears everything.
+- The polkit agent is mate-polkit, because hyprpolkitagent isn't in this COPR or Fedora. It
+  still gets used if you install it later.
+- The empty-desktop label on the bar reads "Desktop". Waybar's window module can't show the
+  workspace number.
+
+## Checks
+
+`./scripts/setup-hyprland.sh --check` runs `tests/validate.sh` with no compositor:
+
+- `bash -n` and shellcheck on every script.
+- `hyprland.lua` against a strict stand-in for Hyprland's Lua API. `tests/hyprland-api.lua` is
+  generated from Hyprland 0.57's source by `tests/gen-api.py`, and lists every option,
+  function, dispatcher, rule field and animation leaf, so a typo fails the check instead of the
+  login.
+- hyprlock, hypridle and hyprpaper keys, generated from their sources by
+  `tests/gen-hyprlang-keys.py`.
+- Waybar and swaync JSON, Waybar CSS parsed by GTK 3, swaync CSS parsed by GTK 4, fuzzel.ini,
+  and the wheel's Python.
+
+On a new Hyprland release, regenerate the snapshot and run the check again:
+
+```bash
+git clone --depth 1 --branch v0.58.0 https://github.com/hyprwm/Hyprland /tmp/Hyprland
+python3 hyprland/tests/gen-api.py /tmp/Hyprland > hyprland/tests/hyprland-api.lua
+./scripts/setup-hyprland.sh --check
+```

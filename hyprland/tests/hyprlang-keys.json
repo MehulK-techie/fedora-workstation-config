@@ -1,0 +1,157 @@
+{
+ "hypridle": {
+  "general": [
+   "after_sleep_cmd",
+   "before_sleep_cmd",
+   "ignore_dbus_inhibit",
+   "ignore_systemd_inhibit",
+   "ignore_wayland_inhibit",
+   "inhibit_sleep",
+   "lock_cmd",
+   "on_lock_cmd",
+   "on_unlock_cmd",
+   "unlock_cmd"
+  ],
+  "listener": [
+   "condition_cmd",
+   "condition_retry",
+   "ignore_inhibit",
+   "on-resume",
+   "on-timeout",
+   "timeout"
+  ]
+ },
+ "hyprlock": {
+  "animations": [
+   "enabled"
+  ],
+  "auth:fingerprint": [
+   "enabled",
+   "present_message",
+   "ready_message",
+   "retry_delay"
+  ],
+  "auth:pam": [
+   "enabled",
+   "module"
+  ],
+  "background": [
+   "blur_passes",
+   "blur_size",
+   "brightness",
+   "color",
+   "contrast",
+   "crossfade_time",
+   "monitor",
+   "noise",
+   "path",
+   "reload_cmd",
+   "reload_time",
+   "vibrancy",
+   "vibrancy_darkness",
+   "zindex"
+  ],
+  "general": [
+   "compositor_fade",
+   "disable_screencopy",
+   "fail_timeout",
+   "fractional_scaling",
+   "hide_cursor",
+   "ignore_empty_input",
+   "immediate_render",
+   "screencopy_mode",
+   "text_trim"
+  ],
+  "image": [
+   "border_color",
+   "border_size",
+   "halign",
+   "monitor",
+   "path",
+   "position",
+   "reload_cmd",
+   "reload_time",
+   "rotate",
+   "rounding",
+   "size",
+   "valign",
+   "zindex"
+  ],
+  "input-field": [
+   "bothlock_color",
+   "capslock_color",
+   "check_color",
+   "check_text",
+   "dots_center",
+   "dots_rounding",
+   "dots_size",
+   "dots_spacing",
+   "dots_text_format",
+   "fade_on_empty",
+   "fade_timeout",
+   "fail_color",
+   "fail_text",
+   "font_color",
+   "font_family",
+   "halign",
+   "hide_input",
+   "hide_input_base_color",
+   "inner_color",
+   "invert_numlock",
+   "monitor",
+   "numlock_color",
+   "outer_color",
+   "outline_thickness",
+   "placeholder_text",
+   "position",
+   "rounding",
+   "size",
+   "swap_font_color",
+   "valign",
+   "zindex"
+  ],
+  "label": [
+   "color",
+   "font_family",
+   "font_size",
+   "halign",
+   "monitor",
+   "position",
+   "rotate",
+   "text",
+   "text_align",
+   "valign",
+   "zindex"
+  ],
+  "shape": [
+   "border_color",
+   "border_size",
+   "color",
+   "halign",
+   "monitor",
+   "position",
+   "rotate",
+   "rounding",
+   "size",
+   "valign",
+   "xray",
+   "zindex"
+  ]
+ },
+ "hyprpaper": {
+  "": [
+   "ipc",
+   "splash",
+   "splash_offset",
+   "splash_opacity"
+  ],
+  "wallpaper": [
+   "fit_mode",
+   "monitor",
+   "order",
+   "path",
+   "recursive",
+   "timeout"
+  ]
+ }
+}

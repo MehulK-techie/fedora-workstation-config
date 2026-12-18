@@ -202,11 +202,11 @@
 .mk-monitor-fill { height: 4px; border-radius: 2px; }
 
 /* Window switcher card (windowGrid.js): compact, centred, no full-screen dim */
-.mk-switch-panel { border-radius: 24px; background-color: rgba(18, 22, 32, 0.82);
+.mk-switch-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 12px 32px 0 rgba(0, 0, 0, 0.35); }
-.mk-switch-card { border-radius: 14px; padding: 8px; background-color: rgba(255, 255, 255, 0.04); }
+.mk-switch-card { border-radius: 10px; padding: 8px; background-color: rgba(255, 255, 255, 0.03); }
 .mk-switch-card:hover { background-color: rgba(255, 255, 255, 0.10); }
-.mk-switch-thumb { border-radius: 8px; }
+.mk-switch-thumb { border-radius: 6px; }
 .mk-switch-title { color: #f2f6ff; font-weight: 600; font-size: 0.85em; }
 .mk-switch-badge { color: rgba(255, 255, 255, 0.75); font-size: 0.75em; font-weight: 700; padding: 0 6px;
   border-radius: 8px; background-color: rgba(255, 255, 255, 0.12); }

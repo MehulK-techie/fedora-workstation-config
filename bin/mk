@@ -232,6 +232,12 @@ case "${1:-help}" in
         "$HOME/.local/bin/mk-doctor" "$@"
         ;;
 
+    ram)
+        # Memory report and reversible trim: mk ram [status | trim | restore | llm]
+        shift
+        "$HOME/.local/bin/mk-ram" "$@"
+        ;;
+
     legion)
         # Lenovo Legion: mk legion [status | mode | conservation | charge-limit | fnlock | brightness | external]
         shift
@@ -741,7 +747,7 @@ case "${1:-help}" in
             rm -rf "$HOME/.local/share/gnome-shell/extensions/$ext"
         done
         rm -rf "$HOME/.local/share/mk-workstation/lib" "$HOME/.local/share/mk-workstation/config" "$HOME/.local/share/mk-workstation/assets"
-        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-notes-studio mk-screensaver mk-timer mk-reminders mk-power mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
+        for tool in mk mk-apps mk-doctor mk-session mk-scratchpad mk-companion mk-notes mk-notes-studio mk-screensaver mk-timer mk-reminders mk-power mk-ram mk-voice mk-sound mk-watchdog ocr-snip show-shortcuts \
             camera-controls fix-alt-tab close-workspace-apps; do
             rm -f "$HOME/.local/bin/$tool"
         done
@@ -1032,6 +1038,7 @@ KEYRING
         echo "  device     What this computer has, and what MK tunes for it"
         echo "  fingerprint  Enroll a finger for login and sudo (list, delete, settings)"
         echo "  focus      Start the focus timer: mk focus 25 \"Writing\" (also 1:30, 90s)"
+        echo "  ram        Memory report; trim background services (reversible); LLM prep"
         echo "  legion     Lenovo Legion: status, mode quiet|balanced|performance, conservation on|off, fnlock, brightness"
         echo "  power      Power profiles: status, comfort, quiet, performance; smart on|off; boot PROFILE"
         echo "  screensaver  Scenes when you step away: on, off, show, scene web|knight|matrix|aurora, delay N"

@@ -3,6 +3,8 @@
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
 ### GNOME 51 overhaul (shell engine)
+- **Alt+Tab look:** obsidian glass card with 14/10 px radii, larger thumbnails (280 px), a soft accent ring (1 px, 55 %) that glides to the selection in 140 ms instead of jumping. Super+Tab already uses the same tokens.
+- **`mk ram`:** memory snapshot, a reversible trim (masks per-user indexer/Evolution/gvfs-monitor services; `mk ram restore` undoes it) and `mk ram llm` prep notes. No root, no power or kernel changes.
 - **One design system:** every floating surface shares `rgba(14, 15, 20, 0.80)` obsidian glass, a 1 px 10 % border and 14 / 10 px radii. The values live in `theme/tokens.json` ("shell"); `tests/test_shell_tokens.py` fails when `stylesheet.css` drifts. Dock defaults are now 14 px corners, 0.80 glass and 1.15x magnification (a dock style you saved keeps your values).
 - **Top bar:** `top-bar-style` gains `minimal` (Ultra-Minimal: a slim, borderless bar) next to `islands` (Floating Islands) and `edge` (Streamlined Bar).
 - **Gaps and keys:** tiled windows get `window-gap-inner` (8 px) and `window-gap-outer` (10 px); maximized windows never do. Super+H/J/K/L tile and maximize like the arrows; Super+Grave drops the scratchpad. **Moved:** Super+Grave no longer cycles windows of one app (Alt+Grave still does) and Spidey's key is Super+Shift+J, because J tiles now.

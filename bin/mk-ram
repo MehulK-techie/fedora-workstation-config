@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# mk-ram: where the memory goes, and a reversible way to give it back (for local LLMs).
+#
+#   mk ram            snapshot: free, swap/zram, top 12 processes, GNOME Shell + extensions
+#   mk ram trim       stop background indexers/helpers you rarely need (this login and after)
+#   mk ram restore    undo trim
+#   mk ram llm        what to do before loading a model (no root, nothing forced)
+#
+# Trim only masks per-user services (systemctl --user mask): no root, nothing under /etc,
+# and `mk ram restore` unmasks them. It never touches power profiles or kernel settings.
+set -u
+TRIM_UNITS=(
+    localsearch-3.service localsearch-control-3.service
+    tracker-miner-fs-3.service tracker-extract-3.service tracker-miner-fs-control-3.service
+    gnome-software-service.service
+    evolution-source-registry.service evolution-calendar-factory.service
+    evolution-addressbook-factory.service
+    gvfs-goa-volume-monitor.service gvfs-gphoto2-volume-monitor.service
+    gvfs-mtp-volume-monitor.service gvfs-afc-volume-monitor.service
+)
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/mk-workstation/ram-trimmed"
+
+snapshot() {
+    echo "== Memory =="; free -h
+    echo; echo "== Swap / zram =="; swapon --show 2>/dev/null || true
+    zramctl 2>/dev/null || true
+    echo; echo "== Top processes by RSS =="
+    ps -eo rss,comm,args --sort=-rss | awk 'NR>1 && NR<=13 {printf "%7.0f MB  %s\n", $1/1024, substr($3,1,70)}'
+    echo; echo "== GNOME Shell =="
+    ps -C gnome-shell -o rss= | awk '{printf "gnome-shell: %.0f MB\n", $1/1024}'
+    echo; echo "== Per-user services (cgroup, MB) =="
+    systemd-cgtop --user -m -n1 --raw 2>/dev/null | head -8 || true
+    echo; echo "Tip: compare 'mk ram' before and after 'mk ram trim' + re-login."
+}
+
+trim() {
+    mkdir -p "$(dirname "$STATE")"
+    : > "$STATE.new"
+    for u in "${TRIM_UNITS[@]}"; do
+        # only units that exist and are not already masked by the user
+        if systemctl --user cat "$u" >/dev/null 2>&1 &&
+           [[ "$(systemctl --user is-enabled "$u" 2>/dev/null)" != masked* ]]; then
+            systemctl --user stop "$u" 2>/dev/null || true
+            systemctl --user mask "$u" 2>/dev/null && echo "$u" >> "$STATE.new"
+        fi
+    done
+    cat "$STATE.new" >> "$STATE" 2>/dev/null; rm -f "$STATE.new"
+    sort -u "$STATE" -o "$STATE" 2>/dev/null || true
+    echo "Trimmed $(wc -l < "$STATE") services. Undo with: mk ram restore"
+    echo "File search in Nautilus/Overview and calendar sync will be quiet until restored."
+}
+
+restore() {
+    [[ -s "$STATE" ]] || { echo "Nothing trimmed."; return 0; }
+    while read -r u; do
+        [[ -n "$u" ]] && systemctl --user unmask "$u" 2>/dev/null
+    done < "$STATE"
+    rm -f "$STATE"; echo "Restored. Log out and back in."
+}
+
+llm() {
+    cat <<'T'
+Before loading a model:
+  1. mk ram trim            (optional; reversible with mk ram restore)
+  2. Close the browser: Zen/Chromium is usually the biggest single user. Check: mk ram
+  3. Plug in, then pick the mode yourself (nothing here forces it):
+       mk legion mode performance      # back with: mk legion mode balanced
+  4. GPU offload: use the discrete GPU for the model runtime, e.g. `mk-gpu-run ollama serve`
+  5. Memory headroom: zram is already on (setup.sh). A model that fits in free RAM+VRAM
+     runs far better than one that swaps; watch with `watch -n2 free -h`.
+T
+}
+
+case "${1:-}" in
+    ""|status) snapshot ;;
+    trim) trim ;;
+    restore) restore ;;
+    llm) llm ;;
+    *) sed -n 2,10p "$0"; exit 2 ;;
+esac

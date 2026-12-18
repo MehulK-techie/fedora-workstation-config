@@ -17,7 +17,7 @@ import { accentRGB } from './accent.js';
 import { gateEffect, rect } from './geometry.js';
 
 const GAP = 12, PAD = 4, MARGIN = 16;
-const THUMB_W = 200, MAX_COLS = 6;
+const THUMB_W = 280, MAX_COLS = 6;
 
 export class WindowGrid {
     constructor(popup) {
@@ -182,17 +182,29 @@ export class WindowGrid {
 
     _paintRing() {
         const c = accentRGB().join(',');
-        this._ring.style = `border-radius: 16px; border: 2px solid rgba(${c},0.95);
-            background-color: rgba(${c},0.10);`;
+        this._ring.style = `border-radius: 16px; border: 1px solid rgba(${c},0.55);
+            background-color: rgba(${c},0.12);`;
     }
 
-    // Instant: the ring jumps to the selected card, no glide.
+    // One highlight actor glides to the selected card (140ms); the first
+    // placement and any placement while hidden snaps.
     _placeRing() {
         const card = this._cards?.[this._popup._selectedIndex];
-        if (!card)
+        if (!card || !this._ring)
             return;
-        this._ring.set_position(card.x - PAD, card.y - PAD);
-        this._ring.set_size(card.width + 2 * PAD, card.height + 2 * PAD);
+        const x = card.x - PAD, y = card.y - PAD;
+        const w = card.width + 2 * PAD, h = card.height + 2 * PAD;
+        if (!this._ringPlaced || !this._ring.mapped) {
+            this._ring.set_position(x, y);
+            this._ring.set_size(w, h);
+            this._ringPlaced = true;
+            return;
+        }
+        this._ring.remove_all_transitions();
+        this._ring.ease({
+            x, y, width: w, height: h, duration: 140,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
     }
 
     select(index) {

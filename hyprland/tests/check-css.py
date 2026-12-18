@@ -25,8 +25,17 @@ try:
         text = re.sub(r":root\s*\{[^}]*\}", "", text)
         open(target, "w").write(text)
         print(f"  (GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()} here: skipping the :root block)")
-    with open(os.path.join(tmp, "mk-colors.css"), "w") as f:
-        f.write("@define-color accent #3584e4;\n")
+    # every mk-colors.css the file imports, with a sample accent, at the same relative path
+    import re
+    sub = os.path.join(tmp, "a", "b")
+    os.makedirs(sub)
+    target = os.path.join(sub, os.path.basename(path))
+    shutil.move(os.path.join(tmp, os.path.basename(path)), target)
+    for rel in re.findall(r'@import\s+(?:url\()?"([^"]*mk-colors\.css)"', open(target).read()):
+        dest = os.path.normpath(os.path.join(sub, rel))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w") as f:
+            f.write("@define-color accent #3584e4;\n")
     errors = []
     provider = Gtk.CssProvider()
     provider.connect("parsing-error", lambda _p, section, error: errors.append(

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# mk-hypr-dock: the bottom dock for the MK Hyprland session (nwg-dock-hyprland), auto-hidden:
+# it slides up when the pointer touches the bottom edge and goes away when you leave it or
+# click an app, so it never sits over your windows. Another dock instance (from another
+# dotfiles setup) is stopped first. Style: ~/.config/nwg-dock-hyprland/mk-dock.css.
+#
+# Needs nwg-dock-hyprland 0.4.10 or newer (older ones use Hyprland's pre-0.57 dispatch syntax,
+# so clicks would do nothing). sudo ./scripts/setup-hyprland.sh builds it when Fedora has none.
+set -uo pipefail
+command -v nwg-dock-hyprland > /dev/null || exit 0
+
+version=$(nwg-dock-hyprland -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+if [[ -n "$version" ]] && [[ "$(printf '%s\n0.4.10\n' "$version" | sort -V | head -n 1)" != 0.4.10 ]]; then
+    notify-send -a "MK" -e "Dock not started" "nwg-dock-hyprland $version is too old for Hyprland 0.57: run sudo ./scripts/setup-hyprland.sh" || true
+    exit 0
+fi
+
+pkill -u "$UID" -x nwg-dock-hyprland 2> /dev/null
+sleep 0.3
+# -d auto-hide  -p bottom  -i 40 px icons  -mb 4 px above the edge  -l top layer (under
+# fullscreen video and games)  -nolauncher (Super+Space is the launcher)  -iw: the scratchpad's
+# terminal isn't a dock app
+exec setsid -f nwg-dock-hyprland -d -p bottom -i 40 -mb 4 -l top -nolauncher -iw special \
+    -s mk-dock.css > /dev/null 2>&1

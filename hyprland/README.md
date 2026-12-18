@@ -39,7 +39,8 @@ yours: they're created empty and never overwritten.
 | Super+F | Fullscreen |
 | Super+Shift+Space | Float / tile |
 | Super+Q | Close |
-| Super+1..0, Super+Shift+1..0 | Go to a workspace / send the window there |
+| Super+1..0, Super+Shift+1..0 | Go to a workspace / send the window there (1 to 5 always exist) |
+| Ctrl+Super+Left/Right | Previous / next workspace (Ctrl+Alt+Left/Right stays Zen's) |
 | Print, Alt+Print, Super+Shift+S | Screenshot: screen, window, area. Saved to ~/Pictures/Screenshots, copied, shutter sound, notification |
 | Super+Shift+T | Copy the text in an area (OCR) |
 | Super+Escape | Lock |
@@ -48,12 +49,19 @@ yours: they're created empty and never overwritten.
 Ctrl+Alt+Arrow is left free for Zen Browser's workspaces. The track keys (F9/F11 on the Legion)
 never repeat, so one press is one skip. `tests/check-config.lua` enforces both.
 
-- **Waybar**: three floating glass islands. Left: MK (opens the wheel; right-click opens power),
-  Files (right-click lists Places), workspace pills (the active one is stretched and lit with
-  the accent), and the active app with its icon. Centre: date and time, plus a media pill that
-  only shows real listening (it ignores clips under 25 s and muted players). Right: a tray behind
-  a chevron, the MK Pulse CPU and temperature pill (fixed width, tabular numbers; click opens
-  System Monitor), Wi-Fi, volume, Bluetooth, and a colour-coded battery.
+- **Waybar**: a slim 28 px floating bar in obsidian glass (`rgba(14,15,20,0.85)`, 1 px
+  white/10% edge). Left: five workspace dots (the active one is a short accent pill). Centre:
+  the clock. Right: one media indicator (only for real listening; it ignores clips under 25 s
+  and muted players), the CPU/temperature stats (tabular numbers), Wi-Fi, volume and battery.
+  Its files live in `~/.config/mk-hyprland/waybar` and `mk-hypr-bar` starts it with them, so
+  another Waybar setup in `~/.config/waybar` (ML4W etc.) is never used or doubled here.
+- **Dock**: nwg-dock-hyprland at the bottom, auto-hidden. It slides up when the pointer touches
+  the bottom edge and hides again when you leave it or open an app. It needs 0.4.10 or newer,
+  since older versions use the pre-0.57 dispatch syntax, so the installer builds v0.4.11 into
+  `/usr/local` when Fedora has none. Its style is `~/.config/nwg-dock-hyprland/mk-dock.css`;
+  another setup's `style.css` there isn't touched.
+- **Scale**: the laptop panel (`eDP-1`, 2560x1600) runs at 1.25 and its highest refresh rate.
+  Other screens use their own preferred mode. A `hl.monitor` line in `user.lua` overrides both.
 - **Quick settings** (swaync): Wi-Fi, Bluetooth and Airplane toggles. Each one only touches its
   own radio. Also a power-mode button, Screenshot, Sound, Lock, and Settings, which opens GNOME
   Settings. There are accent-filled volume and brightness sliders, media controls, one Do Not

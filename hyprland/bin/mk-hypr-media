@@ -42,4 +42,4 @@ label="$title"
 [[ -n "$artist" ]] && label="$title · $artist"
 
 python3 -c 'import json, sys; print(json.dumps({"text": sys.argv[1], "tooltip": sys.argv[2], "class": sys.argv[3]}))' \
-    "$icon  ${label:0:38}" "$label ($best)" "$class"
+    "$icon  ${label:0:22}" "$label ($best)" "$class"

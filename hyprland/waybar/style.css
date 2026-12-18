@@ -1,21 +1,19 @@
-/* MK Workstation: Waybar, three floating glass islands (GTK3 CSS).
- * Installed by scripts/setup-hyprland.sh --configure; overwritten on each run.
- * Tokens match the GNOME shell engine: obsidian glass rgba(14,15,20,0.80), 1px white/10% border,
- * 14px island radius, 10px inner radius, 130-200 ms motion, tabular numbers everywhere.
- * @accent comes from mk-colors.css (GNOME's accent colour), written by the same step. */
+/* MK Workstation: slim Waybar for the Hyprland session (GTK3 CSS), 28 px tall.
+ * Installed to ~/.config/mk-hyprland/waybar by setup-hyprland.sh --configure; overwritten on
+ * each run. Three small obsidian-glass islands: workspace dots, the clock, and the status
+ * group (media, CPU/temp, Wi-Fi, volume, battery). Tabular numbers everywhere, so nothing
+ * shifts as the numbers change. @accent comes from mk-colors.css (GNOME's accent colour). */
 
 @import "mk-colors.css";
 
-@define-color glass rgba(14, 15, 20, 0.80);
+@define-color glass rgba(14, 15, 20, 0.85);
 @define-color edge rgba(255, 255, 255, 0.10);
 @define-color text rgba(255, 255, 255, 0.92);
 @define-color dim rgba(255, 255, 255, 0.55);
-@define-color chip rgba(255, 255, 255, 0.06);
-@define-color chiphover rgba(255, 255, 255, 0.12);
 
 * {
     font-family: "Adwaita Sans", "Cantarell", "Inter", sans-serif;
-    font-size: 13px;
+    font-size: 12px;
     font-feature-settings: "tnum";
     min-height: 0;
     border: none;
@@ -37,81 +35,30 @@ tooltip {
 
 tooltip label {
     color: @text;
-    padding: 2px 4px;
 }
 
-/* The islands */
-#island-left,
-#island-center,
+/* the islands */
+#workspaces,
+#clock,
 #island-right {
     background: @glass;
     border: 1px solid @edge;
     border-radius: 14px;
-    padding: 0 6px;
+    margin: 0;
 }
 
-/* Every module inside an island is a quiet chip that lights up on hover */
-#custom-mk,
-#custom-files,
-#workspaces,
-#window,
-#clock,
-#custom-media,
-#custom-chevron,
-#tray,
-#custom-pulse,
-#network,
-#wireplumber,
-#bluetooth,
-#battery {
-    color: @text;
-    padding: 0 9px;
-    margin: 4px 1px;
-    border-radius: 10px;
-    transition: background-color 160ms ease-out, color 160ms ease-out;
-}
-
-#custom-mk:hover,
-#custom-files:hover,
-#clock:hover,
-#custom-media:hover,
-#custom-chevron:hover,
-#custom-pulse:hover,
-#network:hover,
-#wireplumber:hover,
-#bluetooth:hover,
-#battery:hover {
-    background: @chiphover;
-}
-
-#custom-mk {
-    color: @accent;
-    font-weight: 800;
-    letter-spacing: 1px;
-}
-
-#custom-files {
-    color: @dim;
-}
-
-#custom-divider {
-    min-width: 1px;
-    margin: 9px 4px;
-    background: @edge;
-}
-
-/* Adaptive workspace pills: small dots, the active one stretched and lit with the accent */
+/* workspace dots: small and quiet, the active one a short accent pill */
 #workspaces {
-    padding: 0 4px;
+    padding: 0 8px;
 }
 
 #workspaces button {
-    min-width: 8px;
-    min-height: 8px;
+    min-width: 7px;
+    min-height: 7px;
     padding: 0;
     margin: 0 3px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.25);
     transition: min-width 180ms ease-out, background-color 180ms ease-out;
 }
 
@@ -120,67 +67,60 @@ tooltip label {
 }
 
 #workspaces button.empty {
-    background: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.12);
 }
 
 #workspaces button.active {
-    min-width: 26px;
+    min-width: 20px;
     background: @accent;
-    box-shadow: 0 0 8px alpha(@accent, 0.55);
 }
 
 #workspaces button.urgent {
     background: #e5a50a;
 }
 
-/* Active app capsule */
-#window {
-    background: @chip;
-    padding: 0 10px 0 6px;
-    margin-left: 6px;
-    font-weight: 600;
-}
-
-window#waybar.empty #window {
-    background: transparent;
-    color: @dim;
-    font-weight: 400;
-}
-
-/* Centre */
 #clock {
+    padding: 0 12px;
     font-weight: 700;
 }
 
-#custom-media {
-    background: @chip;
+/* status group */
+#island-right {
+    padding: 0 4px;
+}
+
+#custom-media,
+#custom-pulse,
+#network,
+#wireplumber,
+#battery {
+    padding: 0 7px;
+    margin: 3px 0;
+    border-radius: 10px;
     color: @text;
-    margin-left: 6px;
+    transition: background-color 160ms ease-out;
+}
+
+#custom-media:hover,
+#custom-pulse:hover,
+#network:hover,
+#wireplumber:hover,
+#battery:hover,
+#clock:hover {
+    background: rgba(255, 255, 255, 0.10);
+}
+
+#custom-media {
+    color: @accent;
 }
 
 #custom-media.paused {
     color: @dim;
 }
 
-/* Right */
-#custom-chevron {
-    color: @dim;
-    font-size: 15px;
-}
-
-#tray {
-    padding: 0 6px;
-}
-
-#tray > .needs-attention {
-    background: alpha(@accent, 0.35);
-    border-radius: 8px;
-}
-
 #custom-pulse {
-    min-width: 92px;
-    background: @chip;
-    font-weight: 600;
+    min-width: 84px;
+    color: @dim;
 }
 
 #custom-pulse.warm {
@@ -197,9 +137,7 @@ window#waybar.empty #window {
     color: @dim;
 }
 
-/* Battery capsule: green when charging, amber at 25 %, red at 12 % */
 #battery {
-    min-width: 46px;
     font-weight: 700;
 }
 

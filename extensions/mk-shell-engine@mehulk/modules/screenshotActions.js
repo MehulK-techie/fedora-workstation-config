@@ -72,6 +72,7 @@ export class ScreenshotActions {
         const file = newestShot();
         if (!file)
             return;                           // (not saved to disk: GNOME's notification as it is)
+        Main.panel._mkIsland?.show({icon: 'camera-photo-symbolic', text: 'Screenshot saved and copied'});
         const path = file.get_path();
         const annotator = ANNOTATORS.find(([bin]) => GLib.find_program_in_path(bin));
         notification.clearActions();

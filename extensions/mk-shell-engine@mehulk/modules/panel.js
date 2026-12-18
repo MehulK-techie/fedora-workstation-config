@@ -519,8 +519,28 @@ class Clock {
             return bar;
         });
         this._track = new St.Label({style_class: 'mk-clock-track', y_align: Clutter.ActorAlign.CENTER});
+        // the Dynamic Island's playing state: cover art, the title, and three small controls
+        this._art = new St.Widget({style_class: 'mk-clock-art', y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._controls = new St.BoxLayout({style_class: 'mk-clock-controls', y_align: Clutter.ActorAlign.CENTER});
+        for (const [icon, name, method] of [['media-skip-backward-symbolic', 'Previous', 'previous'],
+            ['media-playback-pause-symbolic', 'Pause', 'playPause'], ['media-skip-forward-symbolic', 'Next', 'next']]) {
+            const b = new St.Button({style_class: 'mk-clock-control', can_focus: false, accessible_name: name,
+                child: new St.Icon({icon_name: icon, icon_size: 12})});
+            b.connect('clicked', () => {
+                try {
+                    this._playing?.[method]?.();
+                } catch (e) {
+                    console.warn(`mk-shell-engine: capsule media ${name}: ${e.message}`);
+                }
+                return Clutter.EVENT_STOP;
+            });
+            this._controls.add_child(b);
+        }
+        this._media.clip_to_allocation = true;
+        this._media.add_child(this._art);
         this._media.add_child(this._eq);
         this._media.add_child(this._track);
+        this._media.add_child(this._controls);
         this._label.get_parent().insert_child_below(this._media, this._label);
         this._players = new Map();
         this._seen = new Map();
@@ -588,10 +608,21 @@ class Clock {
             const title = playing.trackTitle;
             this._track.text = title.length > 28 ? `${title.slice(0, 27).trimEnd()}…` : title;
         }
-        if (show === this._media.visible)
+        this._playing = show ? playing : null;
+        if (show) {
+            // the cover (a local file only: nothing fetched here), else the dancing bars
+            const url = playing.trackCoverUrl ?? '';
+            const art = /^file:\/\/[^"')]+$/.test(url);
+            this._art.visible = art;
+            this._eq.visible = !art;
+            if (art)
+                this._art.style = `background-image: url("${url}");`;
+        }
+        if (show === this._mediaOpen)
             return;
-        this._media.visible = show;
-        if (show && !this._eqId) {
+        this._mediaOpen = show;
+        this._morphMedia(show);
+        if (show && !this._eqId && !this._art.visible) {
             // the bars dance (a new height every 160 ms, eased): only while something plays
             this._eqId = GLib.timeout_add(GLib.PRIORITY_LOW, 160, () => {
                 for (const bar of this._bars)
@@ -601,6 +632,43 @@ class Clock {
         } else if (!show && this._eqId) {
             GLib.source_remove(this._eqId);
             this._eqId = 0;
+        }
+    }
+
+    // The capsule widens to take the player in, and narrows back to the time alone (200 ms,
+    // EASE_OUT_CUBIC): the width is eased, then released to natural so a longer title never clips.
+    _morphMedia(open) {
+        const media = this._media;
+        if (!media)
+            return;
+        media.remove_all_transitions();
+        if (!St.Settings.get().enable_animations) {
+            media.set_width(-1);
+            media.visible = open;
+            media.opacity = 255;
+            return;
+        }
+        if (open) {
+            media.set_width(-1);
+            const [, natural] = media.get_preferred_width(-1);
+            media.set({visible: true, opacity: 0});
+            media.set_width(media.width > 0 && media.mapped ? media.width : 0);
+            media.ease({width: natural, opacity: 255, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onStopped: () => {
+                    if (this._media === media && this._mediaOpen) {
+                        media.set_width(-1);
+                        media.opacity = 255;
+                    }
+                }});
+        } else {
+            media.ease({width: 0, opacity: 0, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onStopped: () => {
+                    if (this._media === media && !this._mediaOpen) {
+                        media.visible = false;
+                        media.set_width(-1);
+                        media.opacity = 255;
+                    }
+                }});
         }
     }
 

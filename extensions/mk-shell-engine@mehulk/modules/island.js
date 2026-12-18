@@ -6,9 +6,9 @@
 //   power profile changes (power-profiles-daemon)
 //   a new track (mk-indicator's media tile), a timer or focus session ending (the calendar)
 //
-// Motion: it opens from the clock's own size to its width with a spring (EASE_OUT_BACK, 340 ms),
+// Motion: it opens from the clock's own size to its width (EASE_OUT_CUBIC, 200 ms),
 // its contents fading in a beat later so nothing is clipped mid-morph; a level fills its bar
-// smoothly; a long line widens it (to 680 px) and stays longer to be read; after 1.6 s without news it settles back (EASE_OUT_EXPO, 300 ms) and fades away. A
+// smoothly; a long line widens it (to 680 px) and stays longer to be read; after 1.6 s without news it settles back (EASE_OUT_CUBIC, 200 ms) and fades away. A
 // new event while it's open just retargets it: no flicker, no restart. Idle, it costs nothing:
 // no timers, no actors drawn (it's hidden).
 import Clutter from 'gi://Clutter';
@@ -18,7 +18,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { rect } from './geometry.js';
 
-const OPEN_MS = 340, CLOSE_MS = 300, HOLD_MS = 1600;
+const OPEN_MS = 200, CLOSE_MS = 200, HOLD_MS = 1600;     // (a morph: 180-220 ms, EASE_OUT_CUBIC)
 const WIDTH = 300;                 // the island's width when open (px): at least this
 const MAX_WIDTH = 680;             // a longer line (Spidey's greeting) widens it up to this
 const READ_MS_PER_CHAR = 55;       // and holds it long enough to read (up to 6 s)
@@ -62,6 +62,7 @@ export class Island {
                 over: max > 1 && level > 1});
         };
         this._watchPowerProfile();
+        this._watchCharging();
         Main.panel._mkIsland = this;
     }
 
@@ -107,8 +108,8 @@ export class Island {
             this.actor.set({x: a.x - a.w / 2, y: a.y, width: a.w, height: a.h, opacity: 0, visible: true});
             this._content.opacity = 0;
         }
-        this.actor.ease({x: a.x - width / 2, width, opacity: 255, duration: opening ? OPEN_MS : 180,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        this.actor.ease({x: a.x - width / 2, width, opacity: 255, duration: opening ? OPEN_MS : 160,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
         this._content.ease({opacity: 255, delay: opening ? 90 : 0, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         if (level >= 0) {
             // (the bar's width is known once it's laid out: the level is set as a fraction of it)
@@ -148,7 +149,7 @@ export class Island {
         const a = this._anchor();
         this._content.ease({opacity: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         this.actor.ease({x: a.x - a.w / 2, width: a.w, opacity: 0, duration: CLOSE_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             onStopped: done => {
                 if (done && !this._open && this.actor) {
                     this.actor.hide();
@@ -182,6 +183,37 @@ export class Island {
             });
     }
 
+    // UPower: plugging in / unplugging says so (a notice, not a poll)
+    _watchCharging() {
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, 'org.freedesktop.UPower',
+            '/org/freedesktop/UPower/devices/DisplayDevice', 'org.freedesktop.UPower.Device', null, (_o, res) => {
+                let proxy;
+                try {
+                    proxy = Gio.DBusProxy.new_for_bus_finish(res);
+                } catch {
+                    return;                          // (no UPower)
+                }
+                if (!this.actor) {
+                    return;                          // (stopped while connecting)
+                }
+                this._upower = proxy;
+                const charging = state => state === 1 || state === 5;     // charging, pending charge
+                const state = () => this._upower.get_cached_property('State')?.unpack();
+                this._charging = charging(state());
+                this._upowerId = proxy.connect('g-properties-changed', () => {
+                    if (!this.actor)
+                        return;
+                    const now = charging(state());
+                    if (now === this._charging)
+                        return;
+                    this._charging = now;
+                    const pct = Math.round(this._upower.get_cached_property('Percentage')?.unpack() ?? 0);
+                    this.show({icon: now ? 'battery-full-charging-symbolic' : 'battery-good-symbolic',
+                        text: now ? `Charging · ${pct}%` : `On battery · ${pct}%`});
+                });
+            });
+    }
+
     destroy() {
         for (const id of [this._holdId, this._fillId].filter(Boolean))
             GLib.source_remove(id);
@@ -194,6 +226,9 @@ export class Island {
         if (this._ppdId)
             this._ppd.disconnect(this._ppdId);
         this._ppd = null;
+        if (this._upowerId)
+            this._upower.disconnect(this._upowerId);
+        this._upower = null;
         if (Main.panel._mkIsland === this)
             delete Main.panel._mkIsland;
         Main.layoutManager.removeChrome(this.actor);

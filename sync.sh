@@ -359,13 +359,13 @@ open(path, "w").write((text + "\n\n" if text else "") + block)
 PY
 done
 
-# Cursor: Bibata Modern Classic (GPL-3.0, github.com/ful1e5/Bibata_Cursor), a
-# sleek black pointer with a white edge that suits the dark desktop. Pinned
+# Cursor: Bibata Modern Ice (GPL-3.0, github.com/ful1e5/Bibata_Cursor), a
+# crisp white pointer with a dark edge that reads on the obsidian glass. Pinned
 # release and checksum; CURSOR= in config/theme.conf (or yours) picks another
 # installed theme, CURSOR=Adwaita goes back to GNOME's.
-CURSOR_NAME="Bibata-Modern-Classic"
-CURSOR_URL="https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Classic.tar.xz"
-CURSOR_SHA="7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8"
+CURSOR_NAME="Bibata-Modern-Ice"
+CURSOR_URL="https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Ice.tar.xz"
+CURSOR_SHA="a68cae60c4dc706350e194ebc91c5fe48bc7bc9d59e119555834a2a7ee5078ef"
 cursor=$(cat "$SCRIPT_DIR/config/theme.conf" "$HOME/.config/mk-workstation/theme.conf" 2> /dev/null |
     sed -n 's/^CURSOR=//p' | tail -1 || true)
 cursor="${cursor:-$CURSOR_NAME}"
@@ -380,8 +380,13 @@ if [[ "$cursor" == "$CURSOR_NAME" && ! -d "$HOME/.local/share/icons/$CURSOR_NAME
     fi
     rm -rf "$tmp"
 fi
-if (( FRESH )) && [[ -d "$HOME/.local/share/icons/$cursor" || -d "/usr/share/icons/$cursor" ]]; then
+# Set on a fresh install, and on an update only while the pointer is still one of MK's earlier
+# defaults (GNOME's, or Bibata Classic): a theme you picked yourself is left alone.
+current_cursor=$(gsettings get org.gnome.desktop.interface cursor-theme 2> /dev/null | tr -d "'" || true)
+if [[ -d "$HOME/.local/share/icons/$cursor" || -d "/usr/share/icons/$cursor" ]] &&
+    { (( FRESH )) || [[ "$current_cursor" =~ ^(|Adwaita|default|Bibata-Modern-Classic)$ ]]; }; then
     gsettings set org.gnome.desktop.interface cursor-theme "$cursor"
+    gsettings set org.gnome.desktop.interface cursor-size 24
 fi
 
 

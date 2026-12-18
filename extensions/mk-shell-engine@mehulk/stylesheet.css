@@ -449,3 +449,22 @@
 #panel.mk-minimal { height: 24px; font-size: 0.92em; background-color: transparent !important;
   border: none !important; box-shadow: none !important; }
 #panel.mk-minimal .panel-button { border-radius: 8px; padding: 0 6px; }
+
+/* ===== the top bar as a Waybar/Hyprland bar: tight floating obsidian capsules ===== */
+#panel.mk-islands #panelLeft, #panel.mk-islands #panelCenter, #panel.mk-islands #panelRight {
+  background-color: rgba(14, 15, 20, 0.84); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 14px;
+  margin: 3px 8px; padding: 0 10px; }
+#panel.mk-islands #panelLeft { background-color: transparent; border: none; }
+.mk-left-island, #panel.mk-islands .wack-app-pill { background-color: rgba(14, 15, 20, 0.84); border: 1px solid rgba(255, 255, 255, 0.10); }
+#panel.mk-islands .panel-button { padding: 0 6px; }
+#panel .mk-ws-anchor .workspace-dot { transition-duration: 160ms; }
+/* every live number holds its width */
+#panel .mk-monitor-text, #panel .mk-clock, #panel .mk-clock-track, #panel .power-status StLabel { font-feature-settings: "tnum"; }
+
+/* the centre capsule as a Dynamic Island: idle it is the time alone; playing, it widens to take the
+   cover, the title and three small controls (modules/panel.js Clock) */
+.mk-clock-art { width: 20px; height: 20px; border-radius: 6px; background-size: cover; background-position: center;
+  background-color: rgba(255, 255, 255, 0.08); }
+.mk-clock-controls { spacing: 2px; margin-left: 4px; }
+.mk-clock-control { padding: 3px; border-radius: 999px; color: rgba(255, 255, 255, 0.8); transition-duration: 130ms; }
+.mk-clock-control:hover, .mk-clock-control:focus { background-color: rgba(255, 255, 255, 0.14); color: #ffffff; }

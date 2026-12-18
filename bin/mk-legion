@@ -94,10 +94,17 @@ case "${1:-status}" in
     fnlock) helper fnlock "${2:-}" && echo "✔ Fn Lock ${2}" ;;
     brightness)
         command -v brightnessctl > /dev/null || { echo "[-] brightnessctl isn't installed (sudo dnf install brightnessctl)" >&2; exit 1; }
+        # the panel's own backlight (amdgpu_bl*, intel_backlight, acpi_video): never nvidia_*, which
+        # would wake the dGPU just to change the screen's brightness
+        panel_bl=""
+        for bl in /sys/class/backlight/*; do
+            [[ -e "$bl" && "${bl##*/}" != nvidia_* ]] && { panel_bl="${bl##*/}"; break; }
+        done
+        [[ -n "$panel_bl" ]] || { echo "[-] no panel backlight found (only an NVIDIA one, or none)" >&2; exit 1; }
         if [[ -n "${2:-}" ]]; then
-            brightnessctl --class=backlight --quiet set "$2"
+            brightnessctl --device="$panel_bl" --quiet set "$2"
         fi
-        brightnessctl --class=backlight --machine-readable info | awk -F, '{print "Built-in screen: " $4}'
+        brightnessctl --device="$panel_bl" --machine-readable info | awk -F, '{print "Built-in screen: " $4}'
         ;;
     external)
         command -v ddcutil > /dev/null || { echo "[-] ddcutil isn't installed (sudo ./scripts/setup-legion.sh)" >&2; exit 1; }

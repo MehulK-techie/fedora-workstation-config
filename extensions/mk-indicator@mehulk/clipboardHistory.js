@@ -156,8 +156,7 @@ export class ClipboardHistory {
         this._prebuildId = 0;
         this._thumbCancel?.cancel();
         this._thumbQueue = [];
-        this._shown = false;
-        this._releaseGrab();
+        this._abort();
         this._panel?.remove_all_transitions();
         this._root?.destroy();
         this._root = this._panel = null;
@@ -372,9 +371,21 @@ export class ClipboardHistory {
         this._root.set_size(monitor.width, monitor.height);
     }
 
+    // Opening is all-or-nothing: whatever throws, the grab is let go and the overlay hidden again, so a
+    // failure can never leave the desktop with input taken (the old failure: renders, takes no click).
     _show() {
         if (Main.sessionMode.isLocked || this._shown)
             return;
+        try {
+            this._showUnsafe();
+        } catch (e) {
+            console.error(`mk-indicator: clipboard deck failed to open: ${e.message}\n${e.stack}`);
+            this._abort();
+        }
+    }
+
+    _showUnsafe() {
+        console.log('mk-indicator: clipboard: opening');
         this._target = global.display.focus_window;  // where Enter pastes
         this._closeMenus();
         this._entry.set_text('');
@@ -383,6 +394,7 @@ export class ClipboardHistory {
         if (!f || f[0] !== this._version || f[1] !== this._viewKey() || f[2] !== '')
             this._fill();
         this._scroll.vadjustment.value = 0;
+        this._root.reactive = false;                // (takes no input until the grab is really ours)
         this._root.visible = true;
         this._place();
         // the keyboard and pointer: checked the way GNOME checks its own, let go at once if not granted
@@ -396,10 +408,13 @@ export class ClipboardHistory {
             if (grab)
                 Main.popModal(grab);
             this._root.visible = false;
+            console.warn('mk-indicator: clipboard: the keyboard was not granted: not opened');
             return;
         }
         this._grab = grab;
+        this._root.reactive = true;
         this._shown = true;
+        this._armWatchdog();
         // a fade and an 8 px slide down into place (120 ms, ease-out cubic), picked up from wherever a
         // closing one was, so pressing again never jumps
         const card = this._panel;
@@ -411,6 +426,41 @@ export class ClipboardHistory {
         this._closing = false;
         card.ease({opacity: 255, translation_y: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
         global.stage.set_key_focus(this._entry.clutter_text);
+        console.log('mk-indicator: clipboard: open');
+    }
+
+    // Anything went wrong: the grab goes, the overlay hides, nothing stays on the stage taking clicks.
+    _abort() {
+        this._shown = false;
+        this._closing = false;
+        if (this._watchdog) {
+            GLib.source_remove(this._watchdog);
+            this._watchdog = 0;
+        }
+        this._releaseGrab();
+        try {
+            if (this._root) {
+                this._root.reactive = false;
+                this._root.visible = false;
+            }
+            this._panel?.remove_all_transitions();
+        } catch (e) {
+            console.warn(`mk-indicator: clipboard abort: ${e.message}`);
+        }
+    }
+
+    // 30 s with no key, click, scroll or movement: the deck closes itself (a stuck grab is never forever)
+    _armWatchdog() {
+        if (this._watchdog)
+            GLib.source_remove(this._watchdog);
+        this._watchdog = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
+            this._watchdog = 0;
+            if (this._shown) {
+                console.warn('mk-indicator: clipboard: no input for 30 s: closed');
+                this._hide();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // an open top-bar menu holds its own grab: closed first, so ours is granted
@@ -438,8 +488,13 @@ export class ClipboardHistory {
         this._closeEditor();                         // (opened again, it's the list)
         this._shown = false;
         this._closing = true;
+        if (this._watchdog) {
+            GLib.source_remove(this._watchdog);
+            this._watchdog = 0;
+        }
         this._releaseGrab();                         // first, so a paste that follows reaches its window
         const card = this._panel, root = this._root;
+        root.reactive = false;                       // (fading out: it takes no more clicks)
         card.remove_all_transitions();
         card.ease({opacity: 0, translation_y: -6, duration: 90, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             onStopped: () => {
@@ -463,6 +518,11 @@ export class ClipboardHistory {
             if (event.get_source() === this._root)
                 this._hide();
             return Clutter.EVENT_STOP;
+        });
+        this._root.connect('captured-event', () => {
+            if (this._shown)
+                this._armWatchdog();
+            return Clutter.EVENT_PROPAGATE;
         });
         this._root.connect('key-press-event', (_a, event) => {
             if (event.get_key_symbol() === Clutter.KEY_Escape) {
@@ -724,10 +784,9 @@ export class ClipboardHistory {
                 style_class: 'mk-clip-meta'}));
             main.set_child(holder);
         } else {
-            const label = new St.Label({text: item.text.split('\n').slice(0, 3).join('\n').slice(0, 240),
+            const label = new St.Label({text: item.text.split('\n').slice(0, 2).join('\n').slice(0, 140),
                 style_class: 'mk-clip-text mk-clip-text-2', x_expand: true});
-            label.clutter_text.line_wrap = true;             // two lines, then "…"
-            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            label.clutter_text.line_wrap = true;
             const colour = colourOf(item.text);
             if (colour) {                            // a colour: its swatch beside it
                 const row = new St.BoxLayout({style: 'spacing: 10px;', x_expand: true});
@@ -972,7 +1031,15 @@ export class ClipboardHistory {
 
 export function bindClipboardHistory(extension, history) {
     addKey('clipboard-history', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => history.open());
+        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => {
+            // the key can never take the desktop down: any failure lets go of the grab at once
+            try {
+                history.open();
+            } catch (e) {
+                console.error(`mk-indicator: clipboard key: ${e.message}\n${e.stack}`);
+                history._abort();
+            }
+        });
 }
 
 export function unbindClipboardHistory() {

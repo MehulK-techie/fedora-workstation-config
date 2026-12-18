@@ -57,9 +57,15 @@ export class Island {
         this._osd = osd;
         this._savedShow = osd.show;
         osd.show = (_monitor, gicon, label, level, maxLevel) => {
-            const max = maxLevel ?? 1;
-            this.show({gicon, text: label ?? '', level: level === undefined || level === null ? -1 : level / Math.max(max, 1e-6),
-                over: max > 1 && level > 1});
+            // GNOME calls this on every brightness / volume step (and once per monitor): never throws
+            // into the caller, and a level that isn't a finite number is shown as no bar
+            try {
+                const max = Number.isFinite(maxLevel) && maxLevel > 0 ? maxLevel : 1;
+                const fraction = Number.isFinite(level) ? Math.max(0, level / max) : -1;
+                this.show({gicon, text: label ?? '', level: fraction, over: max > 1 && level > 1});
+            } catch (e) {
+                console.warn(`mk-shell-engine: island: ${e.message}`);
+            }
         };
         this._watchPowerProfile();
         this._watchCharging();
@@ -79,7 +85,7 @@ export class Island {
     }
 
     show({icon = null, gicon = null, text = '', level = -1, over = false} = {}) {
-        if (Main.sessionMode.isLocked)
+        if (Main.sessionMode.isLocked || !this.actor)
             return;
         // (no icon this time: none shown, rather than the last event's left behind)
         if (gicon)

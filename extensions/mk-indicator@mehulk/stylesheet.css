@@ -212,16 +212,16 @@
   border-radius: 8px; background-color: rgba(255, 255, 255, 0.12); }
 
 /* Media tile (mediaTile.js) */
-.mk-media-disc { border-radius: 10px; background-color: rgba(255, 255, 255, 0.15); }
+.mk-media-disc { border-radius: 12px; background-color: rgba(255, 255, 255, 0.15); }
 .mk-media-ticker { font-size: 0.92em; font-weight: 600; color: rgba(255, 255, 255, 0.85); max-width: 160px; }
 .mk-media-menu { min-width: 300px; max-width: 340px; }
-.mk-media-art { background-color: rgba(255, 255, 255, 0.06); border-radius: 18px; margin: 6px; }
+.mk-media-art { background-color: rgba(255, 255, 255, 0.06); border-radius: 14px; margin: 10px 12px 4px; }
 .mk-media-title { font-size: 1.15em; font-weight: 800; color: #ffffff; }
 .mk-media-artist { color: rgba(255, 255, 255, 0.65); }
 .mk-media-time { font-size: 0.85em; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
-.mk-media-control { border-radius: 99px; padding: 10px; }
+.mk-media-control { border-radius: 99px; padding: 11px; }
 .mk-media-control:hover { background-color: rgba(255, 255, 255, 0.10); }
-.mk-media-play { background-color: rgba(255, 255, 255, 0.92); color: #101420; padding: 14px; }
+.mk-media-play { background-color: rgba(255, 255, 255, 0.92); color: #101420; padding: 13px; }
 .mk-media-play:hover { background-color: #ffffff; }
 
 /* Emoji board (emojiBoard.js) */
@@ -234,12 +234,13 @@
 .mk-emoji-cell { font-size: 26px; padding: 4px; border-radius: 10px; min-width: 44px; min-height: 44px; }
 .mk-emoji-cell:hover, .mk-emoji-cell:focus { background-color: rgba(255, 255, 255, 0.14); }
 .mk-clip-panel { spacing: 8px; padding: 12px; min-width: 400px; max-width: 420px; border-radius: 14px;
-  background-color: rgba(14, 15, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.10);
+  background-color: rgba(14, 15, 20, 0.90); border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); color: #eef2f7; }
 .mk-clip-head { spacing: 8px; }
 .mk-clip-search { border-radius: 10px; padding: 7px 12px; background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08); color: #eef2f7; }
-.mk-clip-search:focus { border-color: -st-accent-color; box-shadow: 0 0 0 2px st-transparentize(-st-accent-color, 0.6); }
+.mk-clip-search:focus { border-color: st-transparentize(-st-accent-color, 0.35); box-shadow: none; }
+.mk-clip-search StEntry:focus, .mk-clip-search:focus StText { box-shadow: none; }
 .mk-clip-clear { padding: 7px; border-radius: 10px; color: rgba(255, 255, 255, 0.6); background-color: transparent; }
 .mk-clip-clear:hover, .mk-clip-clear:focus { color: white; background-color: rgba(255, 92, 110, 0.30); }
 .mk-clip-scroll { max-height: 520px; min-height: 120px; }
@@ -250,7 +251,7 @@
 .mk-clip-main { padding: 5px 10px; border-radius: 9px; text-align: left; }
 .mk-clip-main:hover, .mk-clip-main:focus { background-color: rgba(255, 255, 255, 0.10); }
 .mk-clip-text { font-size: 0.95em; }
-.mk-clip-image { width: 340px; height: 170px; border-radius: 10px; background-color: rgba(0, 0, 0, 0.35); background-size: contain; background-position: center; }
+.mk-clip-image { width: 320px; height: 140px; border-radius: 10px; background-color: rgba(0, 0, 0, 0.35); background-size: contain; background-position: center; }
 .mk-clip-meta { font-size: 0.78em; font-weight: 600; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
 .mk-clip-badge { font-size: 0.8em; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: white; background-color: rgba(0, 0, 0, 0.6); }
 .mk-clip-tools { spacing: 2px; }

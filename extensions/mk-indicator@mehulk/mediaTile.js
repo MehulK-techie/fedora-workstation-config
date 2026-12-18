@@ -169,7 +169,7 @@ export class MediaTile {
         this._button = new PanelMenu.Button(0.5, 'Media', false);
         this._button.add_style_class_name('mk-media');
         const box = new St.BoxLayout({style: 'spacing: 8px;', y_align: Clutter.ActorAlign.CENTER});
-        this._disc = new St.Widget({style_class: 'mk-media-disc', width: 20, height: 20,
+        this._disc = new St.Widget({style_class: 'mk-media-disc', width: 24, height: 24,
             pivot_point: new Graphene.Point({x: 0.5, y: 0.5}), y_align: Clutter.ActorAlign.CENTER});
         // Title only, cut short with "…": no scrolling text in the top bar.
         this._ticker = new St.Label({style_class: 'mk-media-ticker', y_align: Clutter.ActorAlign.CENTER,
@@ -689,7 +689,7 @@ export class MediaTile {
         const uri = Gio.File.new_for_path(path).get_uri();
         this._art.style = `background-image: url("${uri}"); background-size: cover; border-radius: 18px;
             box-shadow: 0 10px 36px 4px rgba(${glow},0.45);`;
-        this._disc.style = `background-image: url("${uri}"); background-size: cover; border-radius: 10px;
+        this._disc.style = `background-image: url("${uri}"); background-size: cover; border-radius: 12px;
             border: 2px solid rgba(255,255,255,0.25);`;
         // The art often arrives after the pill showed: fill it in then.
         this._artStyle = `background-image: url("${uri}"); background-size: cover;`;

@@ -61,6 +61,17 @@ function shellAgeSeconds() {
 }
 
 export default class MKIndicatorExtension extends Extension {
+    // One part failing to start never stops the others (and never leaves the desktop half-built):
+    // it is logged once and skipped.
+    _safe(name, fn) {
+        try {
+            fn();
+        } catch (e) {
+            console.error(`mk-indicator: ${name} didn't start: ${e.message}\n${e.stack}`);
+            this._failed = [...(this._failed ?? []), name];
+        }
+    }
+
     enable() {
         this._indicator = new St.Button({
             style_class: 'panel-button',
@@ -120,34 +131,56 @@ export default class MKIndicatorExtension extends Extension {
         // so unlocking doesn't rebuild everything: pause the dock parts while
         // locked and pick them up again after.
         // Accent first: the other parts read its colour.
-        this._accent = new Accent();
-        this._accent.enable(() => this._timerPill?.repaint());
-        this._welcome = new Welcome();
-        this._welcome.enable();
-        this._timerPill = new TimerPill();
-        this._timerPill.enable();
-        this._taskBadge = new TaskBadge();
-        this._taskBadge.enable();
-        this._switcher = new SwitcherAnimation();
-        this._switcher.enable();
-        this._osdStack = new OsdStack();
-        this._osdStack.enable();
-        this._sysMonitor = new SystemMonitor();
-        this._sysMonitor.enable();
-        this._media = new MediaTile();
-        this._media.enable();
-        this._focus = new FocusHelper();
-        this._focus.enable();
-        this._appNap = new AppNap();
-        this._appNap.enable();
+        this._safe('accent', () => {
+            this._accent = new Accent();
+            this._accent.enable(() => this._timerPill?.repaint());
+        });
+        this._safe('welcome', () => {
+            this._welcome = new Welcome();
+            this._welcome.enable();
+        });
+        this._safe('timerPill', () => {
+            this._timerPill = new TimerPill();
+            this._timerPill.enable();
+        });
+        this._safe('taskBadge', () => {
+            this._taskBadge = new TaskBadge();
+            this._taskBadge.enable();
+        });
+        this._safe('switcher', () => {
+            this._switcher = new SwitcherAnimation();
+            this._switcher.enable();
+        });
+        this._safe('osdStack', () => {
+            this._osdStack = new OsdStack();
+            this._osdStack.enable();
+        });
+        this._safe('sysMonitor', () => {
+            this._sysMonitor = new SystemMonitor();
+            this._sysMonitor.enable();
+        });
+        this._safe('media', () => {
+            this._media = new MediaTile();
+            this._media.enable();
+        });
+        this._safe('focus', () => {
+            this._focus = new FocusHelper();
+            this._focus.enable();
+        });
+        this._safe('appNap', () => {
+            this._appNap = new AppNap();
+            this._appNap.enable();
+        });
         this._emoji = new EmojiBoard(this.path);
         try {
             bindEmojiBoard(this, this._emoji);
         } catch (e) {
             console.warn(`mk-indicator: emoji board key: ${e.message}`);  // schema not compiled yet
         }
-        this._radios = new RadioMemory();
-        this._radios.enable();
+        this._safe('radios', () => {
+            this._radios = new RadioMemory();
+            this._radios.enable();
+        });
         this._purge = new WorkspacePurge();
         try {
             bindWorkspacePurge(this, this._purge);
@@ -161,14 +194,14 @@ export default class MKIndicatorExtension extends Extension {
             ~(Shell.ActionMode.LOGIN_SCREEN | Shell.ActionMode.LOCK_SCREEN | Shell.ActionMode.UNLOCK_SCREEN);
         for (const name of SCREENSHOT_KEYS)
             Main.wm.allowKeybinding(name, unlocked);
-        this._liveWallpaper = new LiveWallpaper();
-        this._liveWallpaper.enable();
-        this._clipboardHistory = new ClipboardHistory();
-        try {
+        this._safe('liveWallpaper', () => {
+            this._liveWallpaper = new LiveWallpaper();
+            this._liveWallpaper.enable();
+        });
+        this._safe('clipboard history', () => {
+            this._clipboardHistory = new ClipboardHistory();
             bindClipboardHistory(this, this._clipboardHistory);
-        } catch (e) {
-            console.warn(`mk-indicator: clipboard key: ${e.message}`);
-        }
+        });
         this._sessionId = Main.sessionMode.connect('updated', () => this._onSessionMode());
         this._onSessionMode();
 

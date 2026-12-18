@@ -138,7 +138,7 @@ class Apply(unittest.TestCase):
         cfg = config.merge(config.defaults(), {"modules": {"dock": False}, "shell": {"dockIconSize": 60},
                                                "preset": "hypr-minimal"})
         values = apply.engine_values(cfg)
-        self.assertEqual(values["disabled-modules"], ["dock"])
+        self.assertEqual(values["disabled-modules"], ["dock", "liveWallpaper"])   # (the live wallpaper is off by default)
         self.assertEqual(values["dock-icon-size"], 60)
         self.assertEqual(values["top-bar-style"], "edge")
         self.assertEqual(apply.gvariant([]), "@as []")

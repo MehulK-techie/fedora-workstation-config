@@ -92,7 +92,9 @@ def piper_cmd():
     that moves Python on, 3.14 to 3.15 in Fedora 45, leaves the old environment
     unable to find its own packages: that counts as not installed.)"""
     lib = VOICE_DIR / f"venv/lib/python{sys.version_info.major}.{sys.version_info.minor}"
-    if PIPER.exists() and lib.is_dir():
+    # (Python 3.13 and later: no onnxruntime wheels for the Python package, so only the standalone
+    # program counts, whatever an earlier install left in the venv)
+    if PIPER.exists() and lib.is_dir() and sys.version_info < (3, 13):
         return PIPER
     return PIPER_BIN if PIPER_BIN.exists() else None
 
@@ -210,15 +212,21 @@ def install_natural_voice(progress=print):
     venv = VOICE_DIR / "venv"
     if piper_cmd() is None:
         # (also after a Python upgrade: the old environment is rebuilt in place)
-        progress("Creating the voice engine environment...")
-        subprocess.run(["python3", "-m", "venv", "--clear", str(venv)], check=True)
-        progress("Downloading Piper (about 200 MB)...")
-        try:
-            subprocess.run([str(venv / "bin/pip"), "install", "-q", "piper-tts"], check=True)
-        except subprocess.CalledProcessError:
-            # no Piper for this Python yet: the standalone program instead (about 26 MB)
+        if sys.version_info >= (3, 13):
+            # Fedora 45's Python 3.15: pip's Piper can't run (no onnxruntime), so straight to the
+            # standalone program (about 26 MB); a broken old environment goes
             shutil.rmtree(venv, ignore_errors=True)
             install_piper_binary(progress)
+        else:
+            progress("Creating the voice engine environment...")
+            subprocess.run(["python3", "-m", "venv", "--clear", str(venv)], check=True)
+            progress("Downloading Piper (about 200 MB)...")
+            try:
+                subprocess.run([str(venv / "bin/pip"), "install", "-q", "piper-tts"], check=True)
+            except subprocess.CalledProcessError:
+                # no Piper for this Python yet: the standalone program instead (about 26 MB)
+                shutil.rmtree(venv, ignore_errors=True)
+                install_piper_binary(progress)
     for url, dest in ((MODEL_URL, MODEL), (MODEL_URL + ".json", Path(str(MODEL) + ".json"))):
         if not dest.exists():
             progress(f"Downloading {dest.name}...")

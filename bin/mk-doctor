@@ -172,9 +172,16 @@ fi
 
 section "Screen and graphics"
 if compgen -G "/sys/class/backlight/*" > /dev/null; then
-    if command -v brightnessctl &>/dev/null && brightnessctl --class=backlight --quiet set +0% &>/dev/null; then
-        backlights=(/sys/class/backlight/*)
-        ok "Screen brightness can be set without sudo (${backlights[0]##*/})"
+    # the panel's own backlight, never nvidia_* (it would wake the dGPU)
+    panel_bl=""
+    for bl in /sys/class/backlight/*; do
+        [[ "${bl##*/}" != nvidia_* ]] && { panel_bl="${bl##*/}"; break; }
+    done
+    if [[ -e /sys/class/backlight/nvidia_0 && -n "$panel_bl" ]]; then
+        warn "Two backlights: $panel_bl and nvidia_0" "Brightness should use $panel_bl only; if a brightness change ever logs you out, report it with: journalctl -b -1 -g gnome-shell | tail -50"
+    fi
+    if [[ -n "$panel_bl" ]] && command -v brightnessctl &>/dev/null && brightnessctl --device="$panel_bl" --quiet set +0% &>/dev/null; then
+        ok "Screen brightness can be set without sudo ($panel_bl)"
     else
         warn "brightnessctl can't set the screen's brightness" "Run: sudo ./scripts/setup-legion.sh --force (udev rule, video group), then log in again"
     fi
@@ -231,6 +238,15 @@ if (( shortcuts >= 5 )); then
 else
     warn "Only $shortcuts of 5 MK shortcuts registered" "Run: mk sync"
 fi
+
+section "Voice"
+if python3 - << 'PY' 2> /dev/null
+import os, sys
+sys.path.insert(0, os.path.expanduser("~/.local/share/mk-workstation/lib"))
+from mkworkstation import welcome
+sys.exit(0 if welcome.engine() == "piper" else 1)
+PY
+then ok "Greeting voice: Piper, British (natural)"; else warn "Greeting voice: espeak-ng (robotic)" "Run: mk-voice install  (standalone Piper, about 26 MB + the en_GB voice, no sudo)"; fi
 
 section "Apps and packages"
 if [[ -d "$repo/assets/applications" ]]; then

@@ -777,16 +777,17 @@ MK_LOCK="wack-sonoma-lockscreen@rinzler69-wastaken.github.com"
 rm -rf "${USER_EXT_DIR:?}/$MK_LOCK"
 cp -r "$SCRIPT_DIR/extensions/$MK_LOCK" "$USER_EXT_DIR/"
 glib-compile-schemas "$USER_EXT_DIR/$MK_LOCK/schemas" || true
-# It now plays the desktop's live wallpaper too (MK Shell Engine's stands aside while
-# it's on): the desktop file chosen before (~/.config/mk/wallpaper.json) carries over
-# to its desktop-wallpaper-path, once, while that is still empty.
+# The desktop live wallpaper is OFF by default: a video behind the shell covered the top bar and the
+# dock and flickered on the Overview. LOCK_SCHEMA's desktop-wallpaper-path stays empty (GNOME's own
+# static wallpaper) and the old carry-over from ~/.config/mk/wallpaper.json is gone. Once per install
+# an earlier path is cleared; set one again in the suite settings if you want it (your choice sticks).
 LOCK_SCHEMA="org.gnome.shell.extensions.wack-sonoma-lockscreen"
-old_desktop=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("desktop",""))' \
-    "$HOME/.config/mk/wallpaper.json" 2>/dev/null || true)
-if [[ -n "$old_desktop" ]] &&
-    [[ "$(gsettings --schemadir "$USER_EXT_DIR/$MK_LOCK/schemas" get "$LOCK_SCHEMA" desktop-wallpaper-path 2>/dev/null)" == "''" ]]; then
-    ext_set "$MK_LOCK" "$LOCK_SCHEMA" desktop-wallpaper-path "$old_desktop"
-    echo "    [+] Desktop live wallpaper: now played by WACK Sonoma Live Lockscreen"
+LIVE_LEDGER="$HOME/.config/mk-workstation/extensions-applied"
+mkdir -p "$(dirname "$LIVE_LEDGER")"
+if ! grep -qxF "live-wallpaper-off-v1" "$LIVE_LEDGER" 2>/dev/null; then
+    ext_set "$MK_LOCK" "$LOCK_SCHEMA" desktop-wallpaper-path "''" > /dev/null
+    echo "live-wallpaper-off-v1" >> "$LIVE_LEDGER"
+    echo "    [+] Desktop live wallpaper: off (static wallpaper; the video no longer covers the bar or dock)"
 fi
 # v23: the desktop video is decoded on the graphics card (VA-API), once: a CPU-decoded HD
 # video made GNOME Shell drop frames under the dock and the top bar. Choosing "Processor"

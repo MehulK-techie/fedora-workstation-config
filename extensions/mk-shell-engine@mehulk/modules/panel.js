@@ -46,7 +46,8 @@ export function roundPicture(path, size) {
             `border-radius: ${size / 2}px;`});
 }
 
-const ISLAND_RADIUS = 12;            // (the islands' CSS corners; the glass is cut to match)
+const ISLAND_RADIUS = 12;
+const CAPSULE_STYLE = 'background-color: rgba(14, 15, 20, 0.85); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; margin: 3px 8px; padding: 0 10px;';            // (the islands' CSS corners; the glass is cut to match)
 
 // The focused app: icon (its own colours), name, and a menu of what you can do
 // with its window. Switching crossfades (120 ms); with nothing focused it reads
@@ -495,7 +496,7 @@ class Clock {
         this._label = new St.Label({style_class: 'mk-clock', y_align: Clutter.ActorAlign.CENTER});
         this._display.get_parent().insert_child_above(this._label, this._display);
         this._display.hide();
-        this._buildMedia();
+        // (no now-playing here: the round album-art pill on the right is the one media control)
         this._morph();
         this._iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._wall = new GnomeDesktop.WallClock();
@@ -982,13 +983,18 @@ export class Panel {
         panel.add_style_class_name(style === 'islands' ? 'mk-islands' : 'mk-edge');
         if (style === 'minimal')
             panel.add_style_class_name('mk-minimal');
+        // the capsules' glass is also set directly on the boxes: it shows whatever else the stylesheet does
+        if (style === 'islands') {
+            for (const box of [panel._centerBox, panel._rightBox])
+                box?.set_style(CAPSULE_STYLE);
+        }
         if (!isActive(BLUR_MY_SHELL))
             panel.add_style_class_name('mk-clear');     // (Blur my Shell's panel blur shows through otherwise)
         this._backdrop = new Backdrop(this._settings);
         if (blurAllowed(this._settings)) {
-            const glass = style === 'edge' ? [panel] : [panel._centerBox, panel._rightBox];  // (the left: LeftIslands)
+            const glass = style !== 'islands' ? [panel] : [panel._centerBox, panel._rightBox];  // (the left: LeftIslands)
             this._unblur = glass.map(actor => addWallpaperGlass(actor, Main.layoutManager.panelBox, PANEL_GLASS,
-                style === 'edge' ? 0 : ISLAND_RADIUS));
+                style !== 'islands' ? 0 : ISLAND_RADIUS));
         }
         if (this._settings.get_boolean('finder-show-button')) {
             try {
@@ -1220,6 +1226,8 @@ export class Panel {
         Main.panel.remove_style_class_name('mk-clear');
         Main.panel.remove_style_class_name('mk-edge');
         Main.panel.remove_style_class_name('mk-minimal');
+        for (const box of [Main.panel._centerBox, Main.panel._rightBox])
+            box?.set_style(null);
         for (const off of this._unblur ?? [])
             off();
         this._unblur = null;

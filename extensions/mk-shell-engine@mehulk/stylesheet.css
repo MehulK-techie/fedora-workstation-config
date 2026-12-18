@@ -452,10 +452,10 @@
 
 /* ===== the top bar as a Waybar/Hyprland bar: tight floating obsidian capsules ===== */
 #panel.mk-islands #panelLeft, #panel.mk-islands #panelCenter, #panel.mk-islands #panelRight {
-  background-color: rgba(14, 15, 20, 0.84); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 14px;
+  background-color: rgba(14, 15, 20, 0.85); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px;
   margin: 3px 8px; padding: 0 10px; }
 #panel.mk-islands #panelLeft { background-color: transparent; border: none; }
-.mk-left-island, #panel.mk-islands .wack-app-pill { background-color: rgba(14, 15, 20, 0.84); border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-left-island, #panel.mk-islands .wack-app-pill { background-color: rgba(14, 15, 20, 0.85); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; }
 #panel.mk-islands .panel-button { padding: 0 6px; }
 #panel .mk-ws-anchor .workspace-dot { transition-duration: 160ms; }
 /* every live number holds its width */

@@ -26,7 +26,7 @@
     "calendar": true,
     "notificationCentre": true,
     "screenshotActions": true,
-    "liveWallpaper": true,
+    "liveWallpaper": false,
     "presetMenu": true
   },
   "apps": {

@@ -24,9 +24,8 @@ import Shell from 'gi://Shell';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { addKey, removeKey } from './keys.js';
-import { gateEffect, rect } from './geometry.js';
+import { rect } from './geometry.js';
 // a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
 function fullLabel(text) {
     const label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER});
@@ -108,13 +107,15 @@ export class ClipboardHistory {
         // even the first Super+V only shows it.
         this._prebuildId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 5, () => {
             this._prebuildId = 0;
-            if (!this._dialog && !Main.sessionMode.isLocked) {
+            if (!this._root && !Main.sessionMode.isLocked) {
                 this._build();
                 this._entry.set_text('');
                 this._fill();
             }
             return GLib.SOURCE_REMOVE;
         });
+        // a lock while the deck is open: its grab goes with the session mode
+        this._sessionId = Main.sessionMode.connect('updated', () => Main.sessionMode.isLocked && this._hide());
         this._selection = global.display.get_selection();
         this._ownerId = this._selection.connect('owner-changed', (_s, type) => {
             if (type === Meta.SelectionType.SELECTION_CLIPBOARD)
@@ -144,6 +145,9 @@ export class ClipboardHistory {
         if (this._ownerId)
             this._selection.disconnect(this._ownerId);
         this._ownerId = 0;
+        if (this._sessionId)
+            Main.sessionMode.disconnect(this._sessionId);
+        this._sessionId = 0;
         if (this._fillId)
             GLib.source_remove(this._fillId);
         this._fillId = 0;
@@ -152,10 +156,11 @@ export class ClipboardHistory {
         this._prebuildId = 0;
         this._thumbCancel?.cancel();
         this._thumbQueue = [];
-        this._blurGate?.release();
-        this._blurGate = null;
-        this._dialog?.destroy();
-        this._dialog = null;
+        this._shown = false;
+        this._releaseGrab();
+        this._panel?.remove_all_transitions();
+        this._root?.destroy();
+        this._root = this._panel = null;
         this._cards.clear();
         this._keyboard?.run_dispose();
         this._keyboard = null;
@@ -337,93 +342,144 @@ export class ClipboardHistory {
     }
 
     // ---------------------------------------------------------------- the window
-    // Super+V: open, or close when it's open. The deck is built once and
-    // kept: opening again only shows it (and builds cards for new entries),
-    // so it opens at once however often you press the key.
+    // Super+V: open, or close when it's open. The deck is a light floating panel (no dimmed screen,
+    // no Close bar): built once and kept, so opening again only shows it (and builds cards for new
+    // entries). It sits just under the top bar, centred on the window you came from. Esc, a click
+    // outside, or picking an entry closes it, and the keyboard grab is released on every path.
     open() {
-        const d = this._dialog;
-        if (d && this._shown) {
+        if (this._root && this._shown) {
             this._hide();
             return;
         }
-        if (!d)
+        if (!this._root)
             this._build();
         this._show();
     }
 
+    _place() {
+        const win = global.display.focus_window;
+        const index = win ? win.get_monitor() : global.display.get_current_monitor();
+        const monitor = Main.layoutManager.monitors[index] ?? Main.layoutManager.primaryMonitor;
+        const area = Main.layoutManager.getWorkAreaForMonitor(index);
+        const [, width] = this._panel.get_preferred_width(-1);
+        const wr = win ? win.get_frame_rect() : null;
+        const mid = wr ? wr.x + wr.width / 2 : monitor.x + monitor.width / 2;
+        const x = Math.round(Math.max(monitor.x + 12, Math.min(monitor.x + monitor.width - width - 12, mid - width / 2)));
+        const [, height] = this._panel.get_preferred_height(width);
+        const y = Math.round(Math.max(area.y + 8, Math.min(area.y + 40, area.y + area.height - height - 8)));
+        this._panel.set_position(x - monitor.x, y - monitor.y);
+        this._root.set_position(monitor.x, monitor.y);
+        this._root.set_size(monitor.width, monitor.height);
+    }
+
     _show() {
-        const d = this._dialog;
+        if (Main.sessionMode.isLocked || this._shown)
+            return;
         this._target = global.display.focus_window;  // where Enter pastes
-        this._shown = true;
+        this._closeMenus();
         this._entry.set_text('');
         // Nothing changed since last time: the list is already right.
         const f = this._filled;
         if (!f || f[0] !== this._version || f[1] !== this._viewKey() || f[2] !== '')
             this._fill();
         this._scroll.vadjustment.value = 0;
-        if (d.state !== ModalDialog.State.OPENED && d.state !== ModalDialog.State.OPENING)
-            d.open();
-        // The card: a quick scale and fade in (ease-out cubic), picked up
-        // from wherever a closing one was, so pressing again never jumps.
-        const card = d.dialogLayout;
+        this._root.visible = true;
+        this._place();
+        // the keyboard and pointer: checked the way GNOME checks its own, let go at once if not granted
+        let grab = null;
+        try {
+            grab = Main.pushModal(this._root, {actionMode: Shell.ActionMode.POPUP});
+        } catch (e) {
+            console.warn(`mk-indicator: clipboard grab: ${e.message}`);
+        }
+        if (!grab || ((grab.get_seat_state?.() ?? Clutter.GrabState.ALL) & Clutter.GrabState.KEYBOARD) === 0) {
+            if (grab)
+                Main.popModal(grab);
+            this._root.visible = false;
+            return;
+        }
+        this._grab = grab;
+        this._shown = true;
+        // a fade and an 8 px slide down into place (120 ms, ease-out cubic), picked up from wherever a
+        // closing one was, so pressing again never jumps
+        const card = this._panel;
         card.remove_all_transitions();
-        card.set_pivot_point(0.5, 0.5);
-        if (card.opacity === 255 && !this._closing) {
+        if (!this._closing) {
             card.opacity = 0;
-            card.scale_x = card.scale_y = 0.97;
+            card.translation_y = -8;
         }
         this._closing = false;
-        card.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: 150,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK});   // (a small spring past 1 and back)
+        card.ease({opacity: 255, translation_y: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
         global.stage.set_key_focus(this._entry.clutter_text);
     }
 
+    // an open top-bar menu holds its own grab: closed first, so ours is granted
+    _closeMenus() {
+        try {
+            Main.panel.menuManager?.activeMenu?.close(0);
+        } catch {}
+    }
+
+    _releaseGrab() {
+        const grab = this._grab;
+        this._grab = null;
+        if (grab) {
+            try {
+                Main.popModal(grab);
+            } catch (e) {
+                console.warn(`mk-indicator: clipboard grab release: ${e.message}`);
+            }
+        }
+    }
+
     _hide() {
-        const d = this._dialog;
-        if (!d || !this._shown)
+        if (!this._root || !this._shown)
             return;
         this._closeEditor();                         // (opened again, it's the list)
         this._shown = false;
         this._closing = true;
-        const card = d.dialogLayout;
+        this._releaseGrab();                         // first, so a paste that follows reaches its window
+        const card = this._panel, root = this._root;
         card.remove_all_transitions();
-        card.ease({opacity: 0, scale_x: 0.97, scale_y: 0.97, duration: 90,
-            mode: Clutter.AnimationMode.EASE_IN_QUAD,
-            onComplete: () => {
-                if (!this._shown) {  // not reopened meanwhile
+        card.ease({opacity: 0, translation_y: -6, duration: 90, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            onStopped: () => {
+                if (!this._shown && root === this._root) {  // not reopened meanwhile
                     this._closing = false;
-                    d.close();
+                    root.visible = false;
                     card.opacity = 255;
-                    card.scale_x = card.scale_y = 1;
+                    card.translation_y = 0;
                 }
             }});
     }
 
     _build() {
-        // GNOME's own 100 ms fades off: the card animates itself (above).
-        const dialog = new ModalDialog.ModalDialog({styleClass: 'mk-clip-dialog', destroyOnClose: false,
-            shouldFadeIn: false, shouldFadeOut: false});
-        this._dialog = dialog;
-        // The backdrop: dimmed and blurred; a click on it closes the deck.
-        if (dialog._lightbox) {
-            // (the blur runs only while the backdrop is mapped on the stage)
-            const blur = new Shell.BlurEffect({radius: 24, brightness: 0.55,
-                mode: Shell.BlurMode.BACKGROUND, enabled: false});
-            dialog._lightbox.add_effect(blur);
-            this._blurGate = gateEffect(dialog._lightbox, blur);
-            dialog._lightbox.connect('button-press-event', () => {
+        // transparent catcher over the monitor (no dimming): a click outside the card closes the deck
+        this._root = new St.Widget({reactive: true, visible: false, layout_manager: new Clutter.FixedLayout()});
+        this._panel = new St.BoxLayout({style_class: 'mk-clip-panel', orientation: Clutter.Orientation.VERTICAL,
+            reactive: true});
+        this._root.add_child(this._panel);
+        Main.uiGroup.add_child(this._root);
+        this._root.connect('button-press-event', (_a, event) => {
+            if (event.get_source() === this._root)
+                this._hide();
+            return Clutter.EVENT_STOP;
+        });
+        this._root.connect('key-press-event', (_a, event) => {
+            if (event.get_key_symbol() === Clutter.KEY_Escape) {
                 this._hide();
                 return Clutter.EVENT_STOP;
-            });
-        }
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
         this._tab = 'all';
-        const box = dialog.contentLayout;
+        const box = this._panel;
         const head = new St.BoxLayout({style_class: 'mk-clip-head'});
         this._entry = new St.Entry({hint_text: 'Search the clipboard', can_focus: true, x_expand: true,
             style_class: 'mk-clip-search'});
         head.add_child(this._entry);
-        const clear = new St.Button({label: 'Clear Unpinned', style_class: 'mk-clip-clear', can_focus: true,
-            y_align: Clutter.ActorAlign.CENTER, accessible_name: 'Clear the history (pinned entries stay)'});
+        const clear = new St.Button({style_class: 'mk-clip-clear', can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'edit-clear-all-symbolic', icon_size: 16}),
+            accessible_name: 'Clear Unpinned (pinned entries stay)'});
         clear.connect('clicked', () => this._clear());
         head.add_child(clear);
         box.add_child(head);
@@ -495,7 +551,6 @@ export class ClipboardHistory {
             this._firstButton.grab_key_focus();
             return Clutter.EVENT_STOP;
         });
-        dialog.addButton({label: 'Close', action: () => this._hide(), key: Clutter.KEY_Escape});
     }
 
     // ↑/↓ between cards (↑ from the first goes back to the search box),
@@ -663,10 +718,10 @@ export class ClipboardHistory {
             const ready = GLib.file_test(thumb, GLib.FileTest.EXISTS);
             const pic = new St.Widget({style_class: 'mk-clip-image',
                 style: ready ? `background-image: url("file://${thumb}");` : ''});
-            const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
+            const holder = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 4px;'});
             holder.add_child(pic);
-            holder.add_child(new St.Label({text: `${item.w ? `${item.w} × ${item.h}  ·  ` : ''}${ago(item.time ?? Date.now())}`, style_class: 'mk-clip-badge',
-                x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.END, x_expand: true, y_expand: true}));
+            holder.add_child(new St.Label({text: `${item.w ? `${item.w} × ${item.h}  ·  ` : ''}${ago(item.time ?? Date.now())}`,
+                style_class: 'mk-clip-meta'}));
             main.set_child(holder);
         } else {
             const label = new St.Label({text: item.text.split('\n').slice(0, 3).join('\n').slice(0, 240),

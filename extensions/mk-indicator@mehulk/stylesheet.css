@@ -233,23 +233,28 @@
 .mk-emoji-scroll { max-height: 340px; min-height: 340px; }
 .mk-emoji-cell { font-size: 26px; padding: 4px; border-radius: 10px; min-width: 44px; min-height: 44px; }
 .mk-emoji-cell:hover, .mk-emoji-cell:focus { background-color: rgba(255, 255, 255, 0.14); }
-.mk-clip-dialog .modal-dialog-content-box { spacing: 10px; padding: 16px; }
+.mk-clip-panel { spacing: 8px; padding: 12px; min-width: 400px; max-width: 420px; border-radius: 14px;
+  background-color: rgba(14, 15, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); color: #eef2f7; }
 .mk-clip-head { spacing: 8px; }
-.mk-clip-search { border-radius: 12px; padding: 8px 12px; }
-.mk-clip-clear { padding: 7px 14px; border-radius: 12px; color: white; font-weight: 600; background-color: rgba(255, 255, 255, 0.10); }
-.mk-clip-clear:hover, .mk-clip-clear:focus { background-color: rgba(255, 92, 110, 0.35); }
-.mk-clip-scroll { min-width: 400px; max-width: 420px; max-height: 560px; min-height: 420px; }
+.mk-clip-search { border-radius: 10px; padding: 7px 12px; background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08); color: #eef2f7; }
+.mk-clip-search:focus { border-color: -st-accent-color; box-shadow: 0 0 0 2px st-transparentize(-st-accent-color, 0.6); }
+.mk-clip-clear { padding: 7px; border-radius: 10px; color: rgba(255, 255, 255, 0.6); background-color: transparent; }
+.mk-clip-clear:hover, .mk-clip-clear:focus { color: white; background-color: rgba(255, 92, 110, 0.30); }
+.mk-clip-scroll { max-height: 520px; min-height: 120px; }
 .mk-clip-swatch { width: 18px; height: 18px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.35); }
 .mk-clip-list { spacing: 8px; padding-right: 6px; }
-.mk-clip-card { spacing: 4px; padding: 4px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.06); }
+.mk-clip-card { spacing: 2px; padding: 2px; border-radius: 10px; background-color: rgba(255, 255, 255, 0.06); }
 .mk-clip-card.pinned { background-color: rgba(255, 196, 64, 0.12); }
-.mk-clip-main { padding: 8px 10px; border-radius: 9px; text-align: left; }
+.mk-clip-main { padding: 5px 10px; border-radius: 9px; text-align: left; }
 .mk-clip-main:hover, .mk-clip-main:focus { background-color: rgba(255, 255, 255, 0.10); }
 .mk-clip-text { font-size: 0.95em; }
-.mk-clip-image { width: 300px; height: 130px; border-radius: 10px; background-size: contain; background-position: center; }
+.mk-clip-image { width: 340px; height: 170px; border-radius: 10px; background-color: rgba(0, 0, 0, 0.35); background-size: contain; background-position: center; }
+.mk-clip-meta { font-size: 0.78em; font-weight: 600; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
 .mk-clip-badge { font-size: 0.8em; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: white; background-color: rgba(0, 0, 0, 0.6); }
 .mk-clip-tools { spacing: 2px; }
-.mk-clip-tool { padding: 5px; border-radius: 8px; }
+.mk-clip-tool { padding: 3px; border-radius: 7px; }
 .mk-clip-tool:hover, .mk-clip-tool:focus { background-color: rgba(255, 255, 255, 0.14); }
 .mk-clip-edit { min-height: 140px; border-radius: 10px; padding: 10px 12px; background-color: rgba(14, 16, 22, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.10); color: #eef2f7; }
@@ -335,8 +340,6 @@
   border-radius: 999px; background-color: -st-accent-color; }
 
 /* Clipboard Deck (~400 px): obsidian glass, 2-line text previews, accent ring on the focused card */
-.mk-clip-dialog .modal-dialog-content-box { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 14px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); }
 .mk-clip-card { border-radius: 10px; }
 .mk-clip-text-2 { max-height: 2.9em; }
 .mk-clip-main:focus { box-shadow: inset 0 0 0 2px -st-accent-color; }

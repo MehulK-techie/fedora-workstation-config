@@ -1,0 +1,374 @@
+#!/usr/bin/python3
+"""mk-hypr-wheel: the quick-action wheel for the MK Hyprland session (Super+O, as in GNOME).
+
+Eight actions on a glass ring. The ring turns so the chosen action sits at the top:
+  Left/Right, Up/Down, Tab, the scroll wheel   turn the ring (one step per press, never queued)
+  1-8                                          jump to an action
+  Enter / Space / click an action              run it
+  Esc / click outside the ring / Super+O       close
+
+It is a layer-shell overlay (gtk4-layer-shell) when that library is installed, and a plain
+undecorated window otherwise, so it never fails to open. Only one wheel runs at a time: a
+second Super+O closes the first.
+"""
+
+import ctypes
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+# gtk4-layer-shell must be loaded before GTK itself, or its window hooks never attach.
+LAYER_SHELL = False
+if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("MK_WHEEL_NO_LAYER"):
+    try:
+        ctypes.CDLL("libgtk4-layer-shell.so.0")
+        LAYER_SHELL = True
+    except OSError:
+        LAYER_SHELL = False
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Pango", "1.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+
+if LAYER_SHELL:
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell  # noqa: E402
+    except (ValueError, ImportError):
+        LAYER_SHELL = False
+
+BIN = os.path.expanduser("~/.local/bin")
+# Same eight actions, in the same order, as the GNOME session's Super+O wheel (radialWheel.js),
+# with the Hyprland equivalents: Overview becomes the app launcher and Night Light (no
+# night-light service in this session) becomes the clipboard history.
+ACTIONS = [
+    ("Lock", "⏻", "loginctl lock-session"),
+    ("Area snip", "▣", f"{BIN}/mk-hypr-shot area"),
+    ("Apps", "⊞", "hyprlauncher"),
+    ("Terminal", "›_", "kitty"),
+    ("Files", "▤", "nautilus --new-window"),
+    ("Settings", "⚙", "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center"),
+    ("Do Not Disturb", "◐", "swaync-client -d -sw"),
+    ("Clipboard", "≡", f"{BIN}/mk-hypr-clip"),
+]
+
+SIZE = 360            # px, the whole wheel
+RING_R = 128          # px, radius the action chips sit on
+CHIP_R = 30           # px, chip radius
+HUB_R = 64            # px, centre disc with the label
+TURN_MS = 140         # ring rotation, EASE_OUT_CUBIC
+OPEN_MS = 150         # scale + fade in
+NAV_THROTTLE = 0.075  # s between accepted steps while a key is held
+STEP = 2 * math.pi / len(ACTIONS)
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "mk-hypr-wheel.pid")
+
+
+def ease_out_cubic(t):
+    return 1 - (1 - t) ** 3
+
+
+def accent_rgb():
+    """GNOME's accent colour, as written by setup-hyprland.sh into mk-colors.css."""
+    path = os.path.expanduser("~/.config/waybar/mk-colors.css")
+    try:
+        with open(path) as f:
+            for line in f:
+                if "@define-color accent " in line:
+                    hexv = line.split("#", 1)[1][:6]
+                    return tuple(int(hexv[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except (OSError, IndexError, ValueError):
+        pass
+    return (0x35 / 255, 0x84 / 255, 0xE4 / 255)
+
+
+def toggle_single_instance():
+    """A second launch closes the open wheel instead of stacking another one."""
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"mk-hypr-wheel" in f.read():
+                os.kill(pid, signal.SIGTERM)
+                return True
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    return False
+
+
+class Wheel(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="MK Quick Actions")
+        self.add_css_class("mk-wheel")
+        self.set_decorated(False)
+        self.accent = accent_rgb()
+        self.selected = 0
+        self.angle = 0.0            # current ring rotation (radians)
+        self.anim_from = 0.0
+        self.anim_to = 0.0
+        self.anim_start = 0.0
+        self.anim_id = 0
+        self.open_t = 0.0
+        self.open_start = time.monotonic()
+        self.last_nav = 0.0
+        self.closing = False
+
+        if LAYER_SHELL:
+            Gtk4LayerShell.init_for_window(self)
+            Gtk4LayerShell.set_namespace(self, "mk-wheel")
+            Gtk4LayerShell.set_layer(self, Gtk4LayerShell.Layer.OVERLAY)
+            Gtk4LayerShell.set_keyboard_mode(self, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+            for edge in (Gtk4LayerShell.Edge.TOP, Gtk4LayerShell.Edge.BOTTOM,
+                         Gtk4LayerShell.Edge.LEFT, Gtk4LayerShell.Edge.RIGHT):
+                Gtk4LayerShell.set_anchor(self, edge, True)
+            Gtk4LayerShell.set_exclusive_zone(self, -1)
+        else:
+            self.set_default_size(SIZE, SIZE)
+
+        self.area = Gtk.DrawingArea()
+        self.area.set_draw_func(self.draw)
+        self.area.set_hexpand(True)
+        self.area.set_vexpand(True)
+        self.set_child(self.area)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL
+                                               | Gtk.EventControllerScrollFlags.DISCRETE)
+        scroll.connect("scroll", self.on_scroll)
+        self.area.add_controller(scroll)
+
+        click = Gtk.GestureClick()
+        click.connect("released", self.on_click)
+        self.area.add_controller(click)
+
+        # Losing focus (clicking another window in plain-window mode) closes the wheel too.
+        self.connect("notify::is-active", self.on_active_changed)
+
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window.mk-wheel { background: transparent; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.area.add_tick_callback(self.on_open_tick)
+
+    # ---------- motion ----------
+    def on_open_tick(self, _widget, _clock):
+        t = min(1.0, (time.monotonic() - self.open_start) * 1000 / OPEN_MS)
+        self.open_t = ease_out_cubic(t)
+        self.area.queue_draw()
+        return t < 1.0
+
+    def turn_to(self, index):
+        index %= len(ACTIONS)
+        # shortest way round, retargeted from wherever the ring is right now (no queue, so a
+        # held key or a fast scroll can never pile up animations)
+        delta = (index - self.selected + len(ACTIONS) // 2) % len(ACTIONS) - len(ACTIONS) // 2
+        self.selected = index
+        self.anim_from = self.angle
+        self.anim_to = self.anim_to - delta * STEP
+        self.anim_start = time.monotonic()
+        if not self.anim_id:
+            self.anim_id = self.area.add_tick_callback(self.on_turn_tick)
+
+    def on_turn_tick(self, _widget, _clock):
+        t = min(1.0, (time.monotonic() - self.anim_start) * 1000 / TURN_MS)
+        self.angle = self.anim_from + (self.anim_to - self.anim_from) * ease_out_cubic(t)
+        self.area.queue_draw()
+        if t >= 1.0:
+            self.angle = self.anim_to
+            self.anim_id = 0
+            return False
+        return True
+
+    def step(self, direction):
+        now = time.monotonic()
+        if now - self.last_nav < NAV_THROTTLE:
+            return
+        self.last_nav = now
+        self.turn_to(self.selected + direction)
+
+    # ---------- input ----------
+    def on_key(self, _ctrl, keyval, _code, state):
+        name = Gdk.keyval_name(keyval) or ""
+        if name == "Escape" or (name in ("o", "O") and state & Gdk.ModifierType.SUPER_MASK):
+            self.close_wheel()
+        elif name in ("Right", "Down", "Tab", "l", "j"):
+            self.step(+1)
+        elif name in ("Left", "Up", "ISO_Left_Tab", "h", "k"):
+            self.step(-1)
+        elif name in ("Return", "KP_Enter", "space"):
+            self.run(self.selected)
+        elif name.isdigit() and 1 <= int(name) <= len(ACTIONS):
+            self.turn_to(int(name) - 1)
+        else:
+            return False
+        return True
+
+    def on_scroll(self, _ctrl, _dx, dy):
+        if dy:
+            self.step(+1 if dy > 0 else -1)
+        return True
+
+    def centre(self):
+        w, h = self.area.get_width(), self.area.get_height()
+        return w / 2, h / 2
+
+    def chip_pos(self, i):
+        cx, cy = self.centre()
+        a = -math.pi / 2 + i * STEP + self.angle
+        return cx + RING_R * math.cos(a), cy + RING_R * math.sin(a)
+
+    def on_click(self, _gesture, _n, x, y):
+        for i in range(len(ACTIONS)):
+            px, py = self.chip_pos(i)
+            if (x - px) ** 2 + (y - py) ** 2 <= (CHIP_R + 6) ** 2:
+                if i == self.selected:
+                    self.run(i)
+                else:
+                    self.turn_to(i)
+                return
+        cx, cy = self.centre()
+        dist = math.hypot(x - cx, y - cy)
+        if dist <= HUB_R:
+            self.run(self.selected)
+        elif dist > RING_R + CHIP_R + 16:
+            self.close_wheel()
+
+    def on_active_changed(self, *_):
+        if not LAYER_SHELL and not self.is_active() and self.open_t >= 1.0:
+            self.close_wheel()
+
+    # ---------- actions ----------
+    def run(self, index):
+        cmd = ACTIONS[index][2]
+        self.close_wheel()
+        # let the overlay go away first, so a screenshot never captures the wheel itself
+        GLib.timeout_add(120, lambda: (subprocess.Popen(["sh", "-c", cmd], start_new_session=True,
+                                                         stdout=subprocess.DEVNULL,
+                                                         stderr=subprocess.DEVNULL), False)[1])
+
+    def close_wheel(self):
+        if self.closing:
+            return
+        self.closing = True
+        self.set_visible(False)
+        try:
+            os.unlink(PIDFILE)
+        except OSError:
+            pass
+        if not getattr(self, "_quit_scheduled", False):
+            self._quit_scheduled = True
+            GLib.timeout_add(220, lambda: (self.get_application().quit(), False)[1])
+
+    # ---------- drawing ----------
+    def draw(self, _area, cr, width, height):
+        cx, cy = width / 2, height / 2
+        k = 0.92 + 0.08 * self.open_t
+        alpha = self.open_t
+        ar, ag, ab = self.accent
+
+        # dim the screen a little behind the wheel (layer-shell mode covers the whole output)
+        if LAYER_SHELL:
+            cr.set_source_rgba(0, 0, 0, 0.22 * alpha)
+            cr.paint()
+
+        cr.save()
+        cr.translate(cx, cy)
+        cr.scale(k, k)
+
+        # glass disc: obsidian 80 %, 1 px white/10 % edge
+        outer = RING_R + CHIP_R + 14
+        cr.new_path()
+        cr.arc(0, 0, outer, 0, 2 * math.pi)
+        cr.set_source_rgba(14 / 255, 15 / 255, 20 / 255, 0.80 * alpha)
+        cr.fill_preserve()
+        cr.set_source_rgba(1, 1, 1, 0.10 * alpha)
+        cr.set_line_width(1)
+        cr.stroke()
+
+        # the pointer notch at the top
+        cr.move_to(-7, -outer + 2)
+        cr.line_to(7, -outer + 2)
+        cr.line_to(0, -outer + 10)
+        cr.close_path()
+        cr.set_source_rgba(ar, ag, ab, alpha)
+        cr.fill()
+
+        # chips
+        for i, (_label, glyph, _cmd) in enumerate(ACTIONS):
+            a = -math.pi / 2 + i * STEP + self.angle
+            px, py = RING_R * math.cos(a), RING_R * math.sin(a)
+            # how close this chip is to the top (1 = at the top)
+            near = max(0.0, math.cos(a + math.pi / 2))
+            r = CHIP_R * (0.86 + 0.14 * near)
+            cr.new_path()
+            cr.arc(px, py, r, 0, 2 * math.pi)
+            if i == self.selected:
+                cr.set_source_rgba(ar, ag, ab, 0.92 * alpha)
+            else:
+                cr.set_source_rgba(1, 1, 1, (0.06 + 0.06 * near) * alpha)
+            cr.fill_preserve()
+            cr.set_source_rgba(1, 1, 1, 0.10 * alpha)
+            cr.set_line_width(1)
+            cr.stroke()
+            self.text(cr, glyph, px, py, 17, 0.95 * alpha, bold=True)
+            self.text(cr, str(i + 1), px + r * 0.62, py - r * 0.62, 9, 0.45 * alpha)
+
+        # hub with the chosen action's name
+        cr.new_path()
+        cr.arc(0, 0, HUB_R, 0, 2 * math.pi)
+        cr.set_source_rgba(1, 1, 1, 0.05 * alpha)
+        cr.fill_preserve()
+        cr.set_source_rgba(1, 1, 1, 0.10 * alpha)
+        cr.stroke()
+        self.text(cr, ACTIONS[self.selected][0], 0, -6, 14, 0.95 * alpha, bold=True)
+        self.text(cr, "Enter to run · Esc", 0, 14, 10, 0.5 * alpha)
+        cr.restore()
+
+    @staticmethod
+    def text(cr, s, x, y, size, alpha, bold=False):
+        # Pango, not cairo's toy text API: Pango falls back to another font for symbols the UI
+        # font lacks, so a glyph never turns into an empty box.
+        layout = PangoCairo.create_layout(cr)
+        desc = Pango.FontDescription.from_string(
+            f"Adwaita Sans, Cantarell, Noto Sans Symbols 2, sans-serif {'Bold ' if bold else ''}{size}px")
+        layout.set_font_description(desc)
+        layout.set_text(s, -1)
+        _ink, logical = layout.get_pixel_extents()
+        cr.new_path()
+        cr.move_to(x - logical.width / 2, y - logical.height / 2)
+        cr.set_source_rgba(1, 1, 1, alpha)
+        PangoCairo.show_layout(cr, layout)
+        cr.new_path()
+
+def main():
+    if toggle_single_instance():
+        return 0
+    app = Gtk.Application(application_id=None)
+    app.connect("activate", lambda a: Wheel(a).present())
+    # GLib's own handler: a Python signal handler would wait for the main loop to wake up
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: (app.quit(), False)[1])
+    try:
+        return app.run([sys.argv[0]])
+    finally:
+        try:
+            with open(PIDFILE) as f:
+                if f.read().strip() == str(os.getpid()):
+                    os.unlink(PIDFILE)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

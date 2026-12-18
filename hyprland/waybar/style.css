@@ -1,0 +1,218 @@
+/* MK Workstation: Waybar, three floating glass islands (GTK3 CSS).
+ * Installed by scripts/setup-hyprland.sh --configure; overwritten on each run.
+ * Tokens match the GNOME shell engine: obsidian glass rgba(14,15,20,0.80), 1px white/10% border,
+ * 14px island radius, 10px inner radius, 130-200 ms motion, tabular numbers everywhere.
+ * @accent comes from mk-colors.css (GNOME's accent colour), written by the same step. */
+
+@import "mk-colors.css";
+
+@define-color glass rgba(14, 15, 20, 0.80);
+@define-color edge rgba(255, 255, 255, 0.10);
+@define-color text rgba(255, 255, 255, 0.92);
+@define-color dim rgba(255, 255, 255, 0.55);
+@define-color chip rgba(255, 255, 255, 0.06);
+@define-color chiphover rgba(255, 255, 255, 0.12);
+
+* {
+    font-family: "Adwaita Sans", "Cantarell", "Inter", sans-serif;
+    font-size: 13px;
+    font-feature-settings: "tnum";
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+window#waybar {
+    background: transparent;
+    color: @text;
+}
+
+tooltip {
+    background: @glass;
+    border: 1px solid @edge;
+    border-radius: 10px;
+}
+
+tooltip label {
+    color: @text;
+    padding: 2px 4px;
+}
+
+/* The islands */
+#island-left,
+#island-center,
+#island-right {
+    background: @glass;
+    border: 1px solid @edge;
+    border-radius: 14px;
+    padding: 0 6px;
+}
+
+/* Every module inside an island is a quiet chip that lights up on hover */
+#custom-mk,
+#custom-files,
+#workspaces,
+#window,
+#clock,
+#custom-media,
+#custom-chevron,
+#tray,
+#custom-pulse,
+#network,
+#wireplumber,
+#bluetooth,
+#battery {
+    color: @text;
+    padding: 0 9px;
+    margin: 4px 1px;
+    border-radius: 10px;
+    transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+#custom-mk:hover,
+#custom-files:hover,
+#clock:hover,
+#custom-media:hover,
+#custom-chevron:hover,
+#custom-pulse:hover,
+#network:hover,
+#wireplumber:hover,
+#bluetooth:hover,
+#battery:hover {
+    background: @chiphover;
+}
+
+#custom-mk {
+    color: @accent;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+#custom-files {
+    color: @dim;
+}
+
+#custom-divider {
+    min-width: 1px;
+    margin: 9px 4px;
+    background: @edge;
+}
+
+/* Adaptive workspace pills: small dots, the active one stretched and lit with the accent */
+#workspaces {
+    padding: 0 4px;
+}
+
+#workspaces button {
+    min-width: 8px;
+    min-height: 8px;
+    padding: 0;
+    margin: 0 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    transition: min-width 180ms ease-out, background-color 180ms ease-out;
+}
+
+#workspaces button:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+#workspaces button.empty {
+    background: rgba(255, 255, 255, 0.10);
+}
+
+#workspaces button.active {
+    min-width: 26px;
+    background: @accent;
+    box-shadow: 0 0 8px alpha(@accent, 0.55);
+}
+
+#workspaces button.urgent {
+    background: #e5a50a;
+}
+
+/* Active app capsule */
+#window {
+    background: @chip;
+    padding: 0 10px 0 6px;
+    margin-left: 6px;
+    font-weight: 600;
+}
+
+window#waybar.empty #window {
+    background: transparent;
+    color: @dim;
+    font-weight: 400;
+}
+
+/* Centre */
+#clock {
+    font-weight: 700;
+}
+
+#custom-media {
+    background: @chip;
+    color: @text;
+    margin-left: 6px;
+}
+
+#custom-media.paused {
+    color: @dim;
+}
+
+/* Right */
+#custom-chevron {
+    color: @dim;
+    font-size: 15px;
+}
+
+#tray {
+    padding: 0 6px;
+}
+
+#tray > .needs-attention {
+    background: alpha(@accent, 0.35);
+    border-radius: 8px;
+}
+
+#custom-pulse {
+    min-width: 92px;
+    background: @chip;
+    font-weight: 600;
+}
+
+#custom-pulse.warm {
+    color: #e5a50a;
+}
+
+#custom-pulse.hot {
+    color: #ff6b6b;
+}
+
+#network.disconnected,
+#network.disabled,
+#wireplumber.muted {
+    color: @dim;
+}
+
+/* Battery capsule: green when charging, amber at 25 %, red at 12 % */
+#battery {
+    min-width: 46px;
+    font-weight: 700;
+}
+
+#battery.charging,
+#battery.plugged {
+    color: #2ec27e;
+}
+
+#battery.warning:not(.charging) {
+    color: #e5a50a;
+}
+
+#battery.critical:not(.charging) {
+    color: #ffffff;
+    background: rgba(224, 27, 36, 0.85);
+}

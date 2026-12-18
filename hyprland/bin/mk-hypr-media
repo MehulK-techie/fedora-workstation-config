@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# mk-hypr-media: Waybar's media pill. Shows only real listening: music, podcasts, long videos.
+# Clips under 25 s (reels, ads, autoplaying previews) and muted players are ignored, so the
+# pill doesn't flicker while you scroll. Prints one line of Waybar JSON; empty text hides it.
+set -uo pipefail
+
+command -v playerctl > /dev/null || { echo '{"text": ""}'; exit 0; }
+
+best=""
+while IFS= read -r player; do
+    [[ -n "$player" ]] || continue
+    status=$(playerctl -p "$player" status 2> /dev/null) || continue
+    [[ "$status" == Playing || "$status" == Paused ]] || continue
+    length=$(playerctl -p "$player" metadata mpris:length 2> /dev/null || echo 0)
+    length=${length%%.*}
+    # mpris:length is in microseconds; 0 / unknown means a stream (radio, live): keep it
+    if [[ "$length" =~ ^[0-9]+$ ]] && (( length > 0 && length < 25000000 )); then
+        continue
+    fi
+    volume=$(playerctl -p "$player" volume 2> /dev/null || echo 1)
+    # a muted player (volume 0) is background noise
+    awk -v v="$volume" 'BEGIN { exit !(v + 0 == 0) }' && continue
+    if [[ "$status" == Playing ]]; then
+        best="$player"
+        break
+    fi
+    [[ -z "$best" ]] && best="$player"
+done < <(playerctl -l 2> /dev/null)
+
+if [[ -z "$best" ]]; then
+    echo '{"text": ""}'
+    exit 0
+fi
+
+status=$(playerctl -p "$best" status 2> /dev/null)
+title=$(playerctl -p "$best" metadata title 2> /dev/null)
+artist=$(playerctl -p "$best" metadata artist 2> /dev/null)
+icon="▶"
+class="playing"
+[[ "$status" == Paused ]] && icon="❚❚" && class="paused"
+label="$title"
+[[ -n "$artist" ]] && label="$title · $artist"
+
+python3 -c 'import json, sys; print(json.dumps({"text": sys.argv[1], "tooltip": sys.argv[2], "class": sys.argv[3]}))' \
+    "$icon  ${label:0:38}" "$label ($best)" "$class"

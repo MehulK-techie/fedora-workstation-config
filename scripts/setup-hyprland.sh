@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# scripts/setup-hyprland.sh: an optional MK Hyprland session beside GNOME. Pick "Hyprland" or
+# "GNOME" from the gear on the GDM login screen; GNOME stays the default and is never changed.
+#
+#   sudo ./scripts/setup-hyprland.sh               install: the ashbuk/Hyprland-Fedora COPR and
+#                                                  the packages (root)
+#   ./scripts/setup-hyprland.sh --configure        as you, no sudo: MK's dotfiles from hyprland/
+#                                                  into ~/.config, the helpers into ~/.local/bin
+#   ./scripts/setup-hyprland.sh --check            validate hyprland/ offline (changes nothing)
+#   ./scripts/setup-hyprland.sh --dry-run [...]    print what install or --configure would do
+#   sudo ./scripts/setup-hyprland.sh --remove      remove the Hyprland packages and the COPR
+#
+# Why this COPR: Fedora 44/45 don't ship Hyprland. ashbuk/Hyprland-Fedora builds the current
+# release (0.57.x) with its hypr* libraries vendored under /usr/libexec/hyprland/vendor, so a
+# Fedora update can never leave hyprutils/hyprlang at a mismatched ABI. hyprlock, hypridle,
+# hyprlauncher, hyprshutdown and hyprpaper are subpackages of the same build.
+#
+# What it never does:
+#   - write /etc/environment, ~/.profile, ~/.bash_profile or anything else GNOME reads: every
+#     Hyprland-only variable lives in ~/.config/hypr/hyprland.lua
+#   - change the default session, GDM, the bootloader, PAM or the kernel command line
+#   - start gnome-keyring-daemon (Fedora 45's Secret Service is oo7; two providers fight)
+#   - overwrite a file you wrote: a config that isn't MK's is saved once as FILE.bak first, and
+#     ~/.config/hypr/user.lua and kitty's user.conf are yours and never touched
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../core/lib.sh
+. "$SCRIPT_DIR/core/lib.sh"
+
+SRC="$SCRIPT_DIR/hyprland"
+COPR="ashbuk/Hyprland-Fedora"
+COPR_REPO="/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:ashbuk:Hyprland-Fedora.repo"
+MARKER="MK Workstation"   # first line of every generated file
+
+# The compositor and its own tools (all from the COPR, one build, versions locked together)
+HYPR_PACKAGES=(hyprland hyprlock hypridle hyprlauncher hyprshutdown hyprpaper hyprland-guiutils
+    xdg-desktop-portal-hyprland)
+# The rest of the session, all from Fedora itself
+SESSION_PACKAGES=(xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
+    grim slurp wl-clipboard cliphist tesseract tesseract-langpack-eng
+    pavucontrol playerctl brightnessctl network-manager-applet blueman mate-polkit
+    gtk4-layer-shell python3-gobject gtk4 libnotify libcanberra-gtk3 sound-theme-freedesktop
+    google-noto-sans-symbols-2-fonts xdg-user-dirs)
+# What --remove takes away again (shared tools such as kitty or grim stay)
+REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" waybar SwayNotificationCenter cliphist fuzzel)
+
+MODE=install
+for arg in "$@"; do
+    case "$arg" in
+        --configure) MODE=configure ;;
+        --check) MODE=check ;;
+        --remove) MODE=remove ;;
+        --dry-run) DRY_RUN=1 ;;
+        -h | --help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
+    esac
+done
+
+finish() {
+    if (( ${#MK_WARNINGS[@]} )); then
+        echo "  Warnings:"
+        printf '    ! %s\n' "${MK_WARNINGS[@]}"
+    fi
+    exit 0
+}
+
+# ---------------------------------------------------------------- install / remove (root)
+install_packages() {
+    if [[ -r /etc/os-release ]]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        if [[ "${ID:-}" != fedora ]]; then
+            echo "This is for Fedora (found ${ID:-unknown})." >&2
+            exit 1
+        fi
+        (( ${VERSION_ID:-0} >= 44 )) || mk_warn "Fedora ${VERSION_ID:-?}: the COPR is built for 44 and newer"
+    fi
+
+    # Another Hyprland COPR (solopasha, lionheartp, ...) would ship hyprutils/hyprlang as
+    # separate packages, which is exactly the ABI mismatch this COPR avoids. Say so; don't
+    # disable someone else's repo behind your back.
+    local other
+    for other in /etc/yum.repos.d/_copr:copr.fedorainfracloud.org:*.repo; do
+        [[ -e "$other" && "$other" != "$COPR_REPO" ]] || continue
+        if grep -qi 'hypr' "$other" && grep -q '^enabled=1' "$other"; then
+            mk_warn "Another Hyprland COPR is enabled ($(basename "$other")). If dnf reports conflicts: sudo dnf copr disable <owner/project>"
+        fi
+    done
+
+    echo "==> COPR $COPR (Hyprland 0.57+, vendored hypr* libraries)"
+    if [[ -e "$COPR_REPO" ]] && grep -q '^enabled=1' "$COPR_REPO"; then
+        mk_info "already enabled"
+    else
+        run dnf -y copr enable "$COPR"
+    fi
+
+    echo "==> Hyprland and its tools"
+    ensure_pkgs "${HYPR_PACKAGES[@]}" || true
+    echo "==> Bar, notifications, terminal, clipboard, screenshots, OCR, applets"
+    ensure_pkgs "${SESSION_PACKAGES[@]}" || true
+
+    if (( !DRY_RUN )); then
+        local pkg
+        for pkg in hyprland hyprlock hypridle waybar SwayNotificationCenter; do
+            rpm -q "$pkg" &> /dev/null || mk_warn "$pkg did not install: the session will be incomplete"
+        done
+    fi
+    echo "✔ Packages done. Next, as yourself (no sudo): $0 --configure"
+}
+
+remove_packages() {
+    echo "==> Removing the Hyprland session (GNOME is not touched; ~/.config is left as it is)"
+    local installed=() pkg
+    for pkg in "${REMOVE_PACKAGES[@]}"; do
+        rpm -q "$pkg" &> /dev/null && installed+=("$pkg")
+    done
+    (( ${#installed[@]} )) && run dnf remove -y "${installed[@]}"
+    [[ -e "$COPR_REPO" ]] && run dnf -y copr disable "$COPR"
+    echo "✔ Removed. Choose GNOME on the login screen (it is the default anyway)."
+}
+
+# ---------------------------------------------------------------- configure (as the user)
+# GNOME accent names -> the hex GNOME 47+ uses for them
+accent_hex() {
+    local name
+    name=$(gsettings get org.gnome.desktop.interface accent-color 2> /dev/null | tr -d "'") || true
+    case "$name" in
+        teal) echo 2190a4 ;;
+        green) echo 3a944a ;;
+        yellow) echo c88800 ;;
+        orange) echo ed5b00 ;;
+        red) echo e62d42 ;;
+        pink) echo d56199 ;;
+        purple) echo 9141ac ;;
+        slate) echo 6f8396 ;;
+        *) echo 3584e4 ;;
+    esac
+}
+
+# The wallpaper GNOME shows in dark mode, as a plain picture file hyprpaper can read
+wallpaper_path() {
+    local uri path
+    for key in picture-uri-dark picture-uri; do
+        uri=$(gsettings get org.gnome.desktop.background "$key" 2> /dev/null | tr -d "'") || continue
+        path=$(python3 -c 'import sys, urllib.parse; u = sys.argv[1]; print(urllib.parse.unquote(u[7:]) if u.startswith("file://") else u)' "$uri")
+        if [[ -f "$path" && "$path" =~ \.(png|jpe?g|webp|jxl)$ ]]; then
+            echo "$path"
+            return
+        fi
+    done
+    for path in "$HOME"/Pictures/Wallpapers/* /usr/share/backgrounds/fedora-workstation/* /usr/share/backgrounds/*; do
+        if [[ -f "$path" && "$path" =~ \.(png|jpe?g|webp|jxl)$ ]]; then
+            echo "$path"
+            return
+        fi
+    done
+}
+
+backlight_device() {
+    local dev first=""
+    for dev in /sys/class/backlight/*; do
+        [[ -e "$dev" ]] || continue
+        [[ -z "$first" ]] && first=$(basename "$dev")
+        # a vendor/GPU device beats the generic ACPI one
+        [[ "$(basename "$dev")" != acpi_video* ]] && { basename "$dev"; return; }
+    done
+    echo "${first:-intel_backlight}"
+}
+
+# install_file DEST CONTENT: write MK's version of DEST. MK remembers every file it wrote in
+# ~/.config/mk-hyprland/managed; a file there that MK didn't write (yours, from before) is kept
+# once as DEST.bak before MK's version replaces it.
+MANAGED="${XDG_CONFIG_HOME:-$HOME/.config}/mk-hyprland/managed"
+install_file() {
+    local dest=$1 content=$2
+    if [[ -f "$dest" ]] && ! grep -qxF -- "$dest" "$MANAGED" 2> /dev/null; then
+        backup_once "$dest"
+        [[ -e "$dest.bak" ]] && mk_info "kept your ${dest/#$HOME/\~} as ${dest/#$HOME/\~}.bak"
+    fi
+    if put "$dest" "$content"; then
+        mk_log "${dest/#$HOME/\~}"
+    fi
+    if (( !DRY_RUN )) && ! grep -qxF -- "$dest" "$MANAGED" 2> /dev/null; then
+        mkdir -p "$(dirname "$MANAGED")"
+        printf '%s\n' "$dest" >> "$MANAGED"
+    fi
+}
+
+configure_user() {
+    if [[ $EUID -eq 0 ]] && (( !DRY_RUN )); then
+        echo "--configure writes your own config: run it without sudo" >&2
+        exit 1
+    fi
+    local cfg="${XDG_CONFIG_HOME:-$HOME/.config}" accent wall backlight bin="$HOME/.local/bin"
+    accent=$(accent_hex)
+    wall=$(wallpaper_path)
+    backlight=$(backlight_device)
+    echo "==> Dotfiles (accent #$accent, wallpaper ${wall:-none found}, backlight $backlight)"
+
+    # Colours, one source for every surface
+    install_file "$cfg/hypr/mk-colors.lua" "-- $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour
+return {
+    accent = \"rgb($accent)\",
+    accent_soft = \"rgba(${accent}66)\",
+    inactive = \"rgba(ffffff1a)\",
+}"
+    install_file "$cfg/hypr/mk-colors.conf" "# $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour
+\$accent = rgb($accent)"
+    local css="/* $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour */
+@define-color accent #$accent;"
+    install_file "$cfg/waybar/mk-colors.css" "$css"
+    install_file "$cfg/swaync/mk-colors.css" "$css"
+    install_file "$cfg/mk-hyprland/kitty/mk-colors.conf" "# $MARKER: accent from GNOME
+active_border_color #$accent
+url_color #$accent"
+
+    # The configs themselves
+    install_file "$cfg/hypr/hyprland.lua" "$(cat "$SRC/hypr/hyprland.lua")"
+    install_file "$cfg/hypr/hyprlock.conf" "$(cat "$SRC/hypr/hyprlock.conf")"
+    install_file "$cfg/hypr/hypridle.conf" "$(cat "$SRC/hypr/hypridle.conf")"
+    if [[ -n "$wall" ]]; then
+        install_file "$cfg/hypr/hyprpaper.conf" "$(sed "s|@WALLPAPER@|$wall|" "$SRC/hypr/hyprpaper.conf.in")"
+    else
+        mk_warn "No wallpaper picture found: hyprpaper will show a plain background"
+    fi
+    install_file "$cfg/waybar/config.jsonc" "$(cat "$SRC/waybar/config.jsonc")"
+    install_file "$cfg/waybar/style.css" "$(cat "$SRC/waybar/style.css")"
+    install_file "$cfg/swaync/config.json" "$(sed -e "s|@BIN@|$bin|g" -e "s|@BACKLIGHT@|$backlight|g" "$SRC/swaync/config.json.in")"
+    install_file "$cfg/swaync/style.css" "$(cat "$SRC/swaync/style.css")"
+    install_file "$cfg/fuzzel/fuzzel.ini" "$(sed "s|@ACCENT@|$accent|g" "$SRC/fuzzel/fuzzel.ini.in")"
+    install_file "$cfg/mk-hyprland/kitty/kitty.conf" "$(cat "$SRC/kitty/kitty.conf")"
+
+    # Yours: created empty once, never overwritten
+    if [[ ! -e "$cfg/hypr/user.lua" ]]; then
+        put "$cfg/hypr/user.lua" "-- Your own Hyprland settings. Loaded after MK's hyprland.lua; MK never overwrites this file.
+-- Examples:
+-- hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@165\", position = \"0x0\", scale = 1.6 })
+-- hl.bind(\"SUPER + B\", hl.dsp.exec_cmd(\"zen-browser\"))" && mk_log "$cfg/hypr/user.lua (yours)"
+    fi
+    if [[ ! -e "$cfg/mk-hyprland/kitty/user.conf" ]]; then
+        put "$cfg/mk-hyprland/kitty/user.conf" "# Your kitty settings for the Hyprland session (never overwritten)" || true
+    fi
+
+    # Helpers
+    local f
+    for f in "$SRC"/bin/mk-hypr-*; do
+        if put "$bin/$(basename "$f")" "$(cat "$f")"; then
+            run chmod +x "$bin/$(basename "$f")"
+            mk_log "$bin/$(basename "$f")"
+        fi
+    done
+
+    run mkdir -p "$HOME/Pictures/Screenshots"
+
+    # Fedora 45's Secret Service. Enabled for your user so it is there in every session.
+    if systemctl --user cat oo7-daemon.service &> /dev/null; then
+        if ! systemctl --user is-enabled oo7-daemon.service &> /dev/null; then
+            run systemctl --user enable oo7-daemon.service || mk_warn "Could not enable oo7-daemon.service"
+        fi
+    else
+        mk_info "oo7-daemon.service not found: secrets use whatever this Fedora provides"
+    fi
+
+    # Running in Hyprland right now? Reload what can reload.
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( !DRY_RUN )); then
+        hyprctl reload > /dev/null 2>&1 || true
+        pkill -SIGUSR2 -x waybar 2> /dev/null || true
+        swaync-client -R -rs > /dev/null 2>&1 || true
+    fi
+    echo "✔ Configured. Log out, click the gear on the login screen and pick Hyprland."
+    echo "  (Pick \"Hyprland\", not \"Hyprland (uwsm-managed)\".) GNOME is still there and still the default."
+}
+
+# ---------------------------------------------------------------- check (offline, CI-safe)
+check_repo() {
+    "$SRC/tests/validate.sh"
+}
+
+case "$MODE" in
+    install | remove)
+        if (( !DRY_RUN )) && [[ $EUID -ne 0 ]]; then
+            echo "This step installs packages: sudo $0 $*" >&2
+            exit 1
+        fi
+        if [[ "$MODE" == remove ]]; then remove_packages; else install_packages; fi
+        ;;
+    configure) configure_user ;;
+    check) check_repo ;;
+esac
+finish

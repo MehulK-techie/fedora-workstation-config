@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# mk-hypr-pulse: Waybar's "MK Pulse" pill: CPU load and the hottest CPU sensor, fixed width
+# (tabular numbers, padded), so the bar never shifts. The tooltip has memory and per-sensor
+# detail; a click opens the system monitor.
+#
+#   mk-hypr-pulse          one line of Waybar JSON
+#   mk-hypr-pulse --open   open the system monitor
+set -uo pipefail
+
+if [[ "${1:-}" == --open ]]; then
+    if command -v gnome-system-monitor > /dev/null; then
+        exec env XDG_CURRENT_DESKTOP=GNOME gnome-system-monitor
+    elif command -v btop > /dev/null; then
+        exec kitty --class mk-pulse -e btop
+    else
+        exec kitty --class mk-pulse -e top
+    fi
+fi
+
+STATE="${XDG_RUNTIME_DIR:-/tmp}/mk-hypr-pulse.state"
+read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
+total=$((user + nice + system + idle + iowait + irq + softirq + steal))
+busy=$((total - idle - iowait))
+cpu=0
+if [[ -r "$STATE" ]]; then
+    read -r ptotal pbusy < "$STATE"
+    dt=$((total - ptotal))
+    (( dt > 0 )) && cpu=$(( (100 * (busy - pbusy)) / dt ))
+fi
+printf '%s %s\n' "$total" "$busy" > "$STATE"
+
+# The CPU package temperature: k10temp (AMD) or coretemp (Intel); else the hottest zone.
+temp=""
+for hw in /sys/class/hwmon/hwmon*; do
+    name=$(cat "$hw/name" 2> /dev/null)
+    if [[ "$name" == k10temp || "$name" == coretemp || "$name" == zenpower ]]; then
+        t=$(cat "$hw/temp1_input" 2> /dev/null) && temp=$((t / 1000)) && break
+    fi
+done
+if [[ -z "$temp" ]]; then
+    max=0
+    for z in /sys/class/thermal/thermal_zone*/temp; do
+        t=$(cat "$z" 2> /dev/null) || continue
+        (( t > max )) && max=$t
+    done
+    (( max > 0 )) && temp=$((max / 1000))
+fi
+
+class="cool"
+[[ -n "$temp" ]] && (( temp >= 80 )) && class="warm"
+[[ -n "$temp" ]] && (( temp >= 92 )) && class="hot"
+
+mem=$(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END {printf "%.1f / %.1f GB", (t-a)/1048576, t/1048576}' /proc/meminfo)
+load=$(cut -d' ' -f1-3 /proc/loadavg)
+text=$(printf 'CPU %3d%%  %3s°' "$cpu" "${temp:--}")
+python3 -c 'import json, sys; print(json.dumps({"text": sys.argv[1], "tooltip": sys.argv[2], "class": sys.argv[3]}))' \
+    "$text" "Memory  $mem
+Load  $load
+CPU  ${temp:--} °C" "$class"

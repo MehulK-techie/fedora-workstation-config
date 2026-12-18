@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# mk-hypr-session: small session chores for the MK Hyprland session (never used by GNOME).
+#
+#   mk-hypr-session start         run once by hyprland.lua at login: hand the session's
+#                                 environment to systemd and D-Bus, restart the portals so they
+#                                 see it, start the Secret Service (oo7) and a polkit agent
+#   mk-hypr-session power-cycle   power-saver -> balanced -> performance -> power-saver
+set -uo pipefail
+
+notify() { command -v notify-send > /dev/null && notify-send -a "MK" -e -t 1600 -h string:x-canonical-private-synchronous:mk-session "$@"; }
+
+start_session() {
+    # 1. Environment for D-Bus-activated and systemd user services (portals, oo7, apps that
+    #    the launcher starts through D-Bus). Hyprland exports a few itself; these are the rest.
+    dbus-update-activation-environment --systemd \
+        WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP \
+        HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM ELECTRON_OZONE_PLATFORM_HINT \
+        XCURSOR_THEME XCURSOR_SIZE KITTY_CONFIG_DIRECTORY 2> /dev/null || true
+
+    # 2. Portals. A portal left over from an earlier session still has the old environment
+    #    (no WAYLAND_DISPLAY), which is what breaks screen sharing, file pickers and the dark
+    #    theme in Flatpaks and Electron apps. Restart the Hyprland backend first, then the
+    #    front end, so the front end finds the backend ready. hyprland-portals.conf (from the
+    #    package) picks hyprland for screenshots/screencast and gtk for the rest.
+    systemctl --user restart xdg-desktop-portal-hyprland.service 2> /dev/null || true
+    systemctl --user restart xdg-desktop-portal-gtk.service 2> /dev/null || true
+    systemctl --user restart xdg-desktop-portal.service 2> /dev/null || true
+
+    # 3. Secrets: Fedora 45 replaced gnome-keyring with oo7. Start it if it is there (VS Code,
+    #    browsers and GitHub sign-ins keep their tokens in it). gnome-keyring-daemon is
+    #    deliberately never started here: two Secret Service providers fight over the bus name.
+    if systemctl --user cat oo7-daemon.service > /dev/null 2>&1; then
+        systemctl --user start oo7-daemon.service 2> /dev/null || true
+    fi
+
+    # 4. A polkit agent, so "Authenticate" prompts (Software, disks, power) appear at all.
+    if ! pgrep -u "$UID" -f 'polkit.*(authentication-agent|agent-1)|hyprpolkitagent' > /dev/null; then
+        local agent
+        for agent in /usr/libexec/hyprpolkitagent \
+            /usr/libexec/polkit-mate-authentication-agent-1 \
+            /usr/libexec/polkit-gnome-authentication-agent-1 \
+            /usr/libexec/xfce-polkit; do
+            if [[ -x "$agent" ]]; then
+                setsid -f "$agent" > /dev/null 2>&1
+                break
+            fi
+        done
+    fi
+}
+
+power_cycle() {
+    if ! command -v powerprofilesctl > /dev/null; then
+        notify "Power mode" "power-profiles-daemon isn't installed"
+        return 1
+    fi
+    local now next
+    now=$(powerprofilesctl get 2> /dev/null)
+    case "$now" in
+        power-saver) next=balanced ;;
+        balanced) next=performance ;;
+        *) next=power-saver ;;
+    esac
+    if powerprofilesctl set "$next" 2> /dev/null; then
+        notify "Power mode" "$next"
+    else
+        # performance isn't offered on every machine: skip to power-saver
+        powerprofilesctl set power-saver 2> /dev/null && notify "Power mode" "power-saver"
+    fi
+}
+
+case "${1:-}" in
+    start) start_session ;;
+    power-cycle) power_cycle ;;
+    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

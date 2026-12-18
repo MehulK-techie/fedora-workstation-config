@@ -76,11 +76,14 @@ export class WallpaperEngine {
         }
         // the same grid, one click away: a button in the top bar beside the eyedropper
         try {
+            if (!(settings.settings_schema.has_key('top-bar-tools') && settings.get_boolean('top-bar-tools')))
+                throw new Error('off (top-bar-tools)');
             this._button = new WallpaperButton(() => this._openCarousel());
             Main.panel.statusArea['mk-wallpaper-grid']?.destroy();   // (one left by a run that didn't stop)
             Main.panel.addToStatusArea('mk-wallpaper-grid', this._button, 0, 'right');
         } catch (e) {
-            console.warn(`mk-shell-engine: wallpaper button: ${e.message}`);
+            if (this._button)
+                console.warn(`mk-shell-engine: wallpaper button: ${e.message}`);
         }
         settings.connectObject('changed::wallpaper-shuffle-minutes', () => this._schedule(), this);
         this._schedule();

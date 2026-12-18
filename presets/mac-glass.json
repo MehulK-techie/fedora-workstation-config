@@ -4,7 +4,7 @@
   "engine": {
     "shell-preset": "mac-glass",
     "top-bar-style": "islands",
-    "panel-backdrop-mode": "always-blurred",
+    "panel-backdrop-mode": "none",
     "panel-blur-enabled": true,
     "panel-blur-sigma": 38,
     "panel-tint-opacity": 8,

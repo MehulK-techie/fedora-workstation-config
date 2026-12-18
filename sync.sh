@@ -851,6 +851,16 @@ if (( FRESH )) && first_time "lock-unlock-zoom"; then
     echo "lock-unlock-zoom" >> "$APPLIED"
 fi
 
+# The floating 3-island top bar, once on every existing install: older presets left a full-width
+# frosted/solid strip behind the capsules, which read as one flat bar. (A later choice of yours in MK
+# Control Center sticks: this runs once, see ~/.config/mk-workstation/extensions-applied.)
+if first_time "top-bar-floating-islands-v1"; then
+    ext_set "$MK_ENGINE" org.gnome.shell.extensions.mk-shell-engine top-bar-style "'islands'" > /dev/null
+    ext_set "$MK_ENGINE" org.gnome.shell.extensions.mk-shell-engine panel-backdrop-mode "'none'" > /dev/null
+    echo "top-bar-floating-islands-v1" >> "$APPLIED"
+    echo "    [+] Top bar: floating islands (no full-width strip behind them)"
+fi
+
 # Fresh install: exactly the curated extensions on, every other one off (GNOME's own included);
 # an update leaves your switches exactly as they are.
 if (( FRESH )); then
@@ -1113,6 +1123,26 @@ if (( FRESH )); then
     PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts --record "$SHORTCUTS_LEDGER"
 else
     PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts --only-new "$SHORTCUTS_LEDGER"
+fi
+
+# Two switchers, two keys, one owner each: Alt+Tab is the WINDOW switcher (mk-indicator's grid) and
+# Super+Tab the APP switcher (MK Shell Engine's gliding highlight). GNOME's defaults put Alt+Tab on
+# the app switcher too, which is how both keys ended up showing the same old strip; set on every
+# sync unless your own ~/.config/mk-workstation/shortcuts.conf says otherwise.
+if ! grep -qs "switch-windows\|switch-applications" "$HOME/.config/mk-workstation/shortcuts.conf"; then
+    gsettings set org.gnome.desktop.wm.keybindings switch-windows "['<Alt>Tab']"
+    gsettings set org.gnome.desktop.wm.keybindings switch-windows-backward "['<Shift><Alt>Tab']"
+    gsettings set org.gnome.desktop.wm.keybindings switch-applications "['<Super>Tab']"
+    gsettings set org.gnome.desktop.wm.keybindings switch-applications-backward "['<Shift><Super>Tab']"
+fi
+
+# Print is the INSTANT whole-screen shot (no tool, no box; saved to ~/Pictures/Screenshots and copied),
+# Super+Shift+S opens the area tool fresh (modules/snip.js). GNOME's default puts Print on the tool,
+# so these three are set on every sync unless your own shortcuts.conf names them.
+if ! grep -qs "screenshot" "$HOME/.config/mk-workstation/shortcuts.conf"; then
+    gsettings set org.gnome.shell.keybindings screenshot "['Print', '<Super>Print', '<Super><Shift>3']"
+    gsettings set org.gnome.shell.keybindings screenshot-window "['<Alt>Print']"
+    gsettings set org.gnome.shell.keybindings show-screenshot-ui "['<Super><Shift>s', '<Super><Shift>4', '<Shift>Print']"
 fi
 
 # Super+W (the wallpaper grid) and Super+Space (the command palette) are MK Shell Engine's: a GNOME

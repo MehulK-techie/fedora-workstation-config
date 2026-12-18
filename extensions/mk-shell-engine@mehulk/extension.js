@@ -85,6 +85,7 @@ export default class MKShellEngine extends Extension {
         this._presetId = this._settings.connect('changed::shell-preset', () => this._syncPreset());
         this._syncPreset();
         this._disabledId = this._settings.connect('changed::disabled-modules', () => this._restartParts());
+        this._toolsId = this._settings.connect('changed::top-bar-tools', () => this._restartParts());
         this._sessionId = Main.sessionMode.connect('updated', () => this._syncSession());
         this._syncSession();
     }
@@ -185,7 +186,7 @@ export default class MKShellEngine extends Extension {
             () => ({started: this._started ?? [], failed: this._failed ?? []})));
         this._start('focusRing', 'focus ring', () => new FocusRing(this._settings));
         this._start('showDesktop', 'show desktop', () => new ShowDesktop());
-        this._start('colorPicker', 'color picker', () => (this._picker = new ColorPicker()));
+        this._start('colorPicker', 'color picker', () => (this._picker = new ColorPicker(this._settings)));
         this._start('glassControls', 'glass controls', () => new GlassControls(this._settings));
         this._start('commandPalette', 'command palette', () => new CommandPalette(this._settings,
             {shuffle: () => this._wallpaper?.random(), pickColor: () => this._picker?.pick()}));
@@ -298,9 +299,9 @@ export default class MKShellEngine extends Extension {
         if (this._sessionId)
             Main.sessionMode.disconnect(this._sessionId);
         this._sessionId = 0;
-        for (const id of [this._presetId, this._disabledId].filter(Boolean))
+        for (const id of [this._presetId, this._disabledId, this._toolsId].filter(Boolean))
             this._settings.disconnect(id);
-        this._presetId = this._disabledId = 0;
+        this._presetId = this._disabledId = this._toolsId = 0;
         if (this._restartIdle)
             GLib.source_remove(this._restartIdle);
         this._restartIdle = 0;

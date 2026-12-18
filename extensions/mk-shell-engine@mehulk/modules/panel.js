@@ -824,6 +824,7 @@ class QuietIndicators {
 }
 
 // panel-backdrop-mode: the full-width strip behind the three capsules.
+//   none            no strip: the three capsules float over the wallpaper (the default)
 //   adaptive-solid  frosted over the live wallpaper on a clean desktop; solid black (200 ms) while an
 //                   app window is open on this workspace, the capsules staying crisp on top
 //   always-blurred  frosted everywhere, desktop and apps alike
@@ -839,7 +840,6 @@ class Backdrop {
         ];
         for (const signal of ['map', 'minimize', 'unminimize', 'destroy', 'size-change'])
             this._ids.push([global.window_manager, global.window_manager.connect(signal, () => this._queue())]);
-        Main.panel.add_style_class_name('mk-backdrop-frost');
         this._sync();
     }
 
@@ -863,7 +863,10 @@ class Backdrop {
     }
 
     _sync() {
-        const solid = this._settings.get_string('panel-backdrop-mode') === 'adaptive-solid' && this._covered();
+        const mode = this._settings.get_string('panel-backdrop-mode');
+        // 'none': no strip at all, the capsules float over the wallpaper
+        (mode === 'none' ? Main.panel.remove_style_class_name : Main.panel.add_style_class_name).call(Main.panel, 'mk-backdrop-frost');
+        const solid = mode === 'adaptive-solid' && this._covered();
         (solid ? Main.panel.add_style_class_name : Main.panel.remove_style_class_name).call(Main.panel, 'mk-backdrop-solid');
     }
 

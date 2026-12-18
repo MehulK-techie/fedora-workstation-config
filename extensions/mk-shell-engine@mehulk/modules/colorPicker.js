@@ -59,11 +59,15 @@ const Eyedropper = GObject.registerClass(class MkEyedropper extends PanelMenu.Bu
 });
 
 export class ColorPicker {
-    constructor() {
-        this._button = new Eyedropper(() => this.pick());
+    // The top-bar button is opt-in (top-bar-tools); the picker itself is always there, from the
+    // command palette ("Pick Screen Color").
+    constructor(settings) {
         // (a button left behind by a run that failed to stop would block this one: it goes first)
         Main.panel.statusArea['mk-eyedropper']?.destroy();
-        Main.panel.addToStatusArea('mk-eyedropper', this._button, 0, 'right');
+        if (settings?.settings_schema.has_key('top-bar-tools') && settings.get_boolean('top-bar-tools')) {
+            this._button = new Eyedropper(() => this.pick());
+            Main.panel.addToStatusArea('mk-eyedropper', this._button, 0, 'right');
+        }
     }
 
     pick() {
@@ -105,7 +109,7 @@ export class ColorPicker {
     _read(x, y) {
         const shot = new Shell.Screenshot();
         shot.pick_color(x, y, (_s, res) => {
-            if (!this._button)
+            if (this._stopped)
                 return;                   // (stopped while the pixel was being read)
             try {
                 const [ok, colour] = shot.pick_color_finish(res);
@@ -147,6 +151,7 @@ export class ColorPicker {
             this._button?.destroy();
         } catch {}
         this._button = null;
+        this._stopped = true;
         this._end();
     }
 

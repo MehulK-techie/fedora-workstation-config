@@ -47,7 +47,9 @@ export class PresetMenu extends Module {
             this._button.menu.addMenuItem(item);
             this._items.set(id, item);
         }
-        Main.panel.addToStatusArea('mk-preset', this._button, 1, 'right');
+        // (the pill is opt-in, top-bar-tools; presets are always in MK Control Center)
+        if (settings.settings_schema.has_key('top-bar-tools') && settings.get_boolean('top-bar-tools'))
+            Main.panel.addToStatusArea('mk-preset', this._button, 1, 'right');
         this.connect(settings, 'changed::shell-preset', () => this._sync());
         this._sync();
     }

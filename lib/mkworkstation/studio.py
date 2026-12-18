@@ -721,7 +721,7 @@ def topbar_studio(window):
     if engine:
         bar = Adw.PreferencesGroup(title="Top Bar")
         bar.add(choice_buttons(engine, "panel-backdrop-mode", "Backdrop",
-                               [("adaptive-solid", "Adaptive (Solid on Window)"), ("always-blurred", "Always Frosted Blur")]))
+                               [("none", "None (floating islands)"), ("adaptive-solid", "Adaptive (Solid on Window)"), ("always-blurred", "Always Frosted Blur")]))
         # the shell's glass, live: its frost and its tint (glassControls.js in the engine applies them)
         bar.add(switch_row(engine, "panel-blur-enabled", "Frosted Glass", "The blur behind the capsules, the dock and popovers"))
         bar.add(scale_row(engine, "panel-blur-sigma", "Frosted Blur Strength", 0, 64, 1,

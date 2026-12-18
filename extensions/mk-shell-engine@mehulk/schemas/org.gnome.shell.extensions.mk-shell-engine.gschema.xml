@@ -168,10 +168,10 @@
       <description>The app you're working in sits a little higher and larger (1.15x, 9 px up) on a tile in the glow colour; the others stay at rest.</description>
     </key>
     <key name="panel-backdrop-mode" type="s">
-      <choices><choice value="adaptive-solid"/><choice value="always-blurred"/></choices>
-      <default>'adaptive-solid'</default>
+      <choices><choice value="none"/><choice value="adaptive-solid"/><choice value="always-blurred"/></choices>
+      <default>'none'</default>
       <summary>Top bar backdrop</summary>
-      <description>The full-width strip behind the top bar's capsules: adaptive-solid (frosted on a clean desktop, solid black while an app window is open), always-blurred (frosted everywhere).</description>
+      <description>The full-width strip behind the top bar's capsules: none (the capsules float over the wallpaper), adaptive-solid (frosted on a clean desktop, solid black while an app window is open), always-blurred (frosted everywhere).</description>
     </key>
     <key name="dock-animation-style" type="s">
       <choices><choice value="fade-scale"/><choice value="elastic-slide"/><choice value="magnetic-wave"/><choice value="instant-glass"/></choices>
@@ -222,6 +222,11 @@
       <default>'islands'</default>
       <summary>Top bar style</summary>
       <description>islands: three floating glass capsules (Floating Islands). edge: one seamless glass bar (Streamlined Bar). minimal: a slim, borderless bar (Ultra-Minimal).</description>
+    </key>
+    <key name="top-bar-tools" type="b">
+      <default>false</default>
+      <summary>Extra top-bar buttons</summary>
+      <description>Show the eyedropper, wallpaper-grid and preset buttons in the top bar. Off: the right island is the stats pill, Wi-Fi, volume and battery; the same actions are in the command palette (Super+Space), Super+W and MK Control Center.</description>
     </key>
     <key name="show-active-app" type="b">
       <default>true</default>

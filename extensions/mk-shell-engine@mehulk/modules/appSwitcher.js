@@ -29,11 +29,11 @@ import { accentRGB } from './colour.js';
 import { throttle } from './wheelMath.js';
 
 const ICON = 56, CARD_W = 136, GAP = 8, MARGIN = 16, MAX_COLS = 8;
-// the highlight: a 90 ms glide (ease-out cubic) for a single step, Tab or the
+// the highlight: a 140 ms glide (ease-out cubic) for a single step, Tab or the
 // arrows; steps closer together than
 // HELD (Tab held down, or tapped fast) snap straight to the card, so a quick
 // run through four apps never queues up animations or trails behind the keys
-const GLIDE = 90, HELD = 110, PAD = 4;
+const GLIDE = 140, HELD = 110, PAD = 4;
 const SWITCHER_GLASS = {sigma: 28, brightness: 0.65};
 
 const proto = AppSwitcherPopup.prototype;

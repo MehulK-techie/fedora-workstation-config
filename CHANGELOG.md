@@ -10,6 +10,8 @@
 - **Area snip** opens on the current monitor's own corner instead of the stage's 0, 0 (the `y = 0` jump).
 - **sync.sh keeps Dash to Dock, Blur my Shell, Magic Lamp and Burn My Windows off on every run;** Blur my Shell leaves the curated set and its saved settings are gone (the engine's own blur does the glass).
 
+- **Live-desktop follow-ups:** the eyedropper, wallpaper-grid and preset buttons leave the top bar (`top-bar-tools`, default off; the actions stay in the command palette, Super+W and MK Control Center). Alt+Tab (window grid) and Super+Tab (app switcher, 140 ms glide) are set apart on every sync. The full-width strip behind the capsules is gone by default (`panel-backdrop-mode` `none`; once per install the floating islands are restored). Print, Alt+Print and Super+Shift+S are set on every sync.
+
 ### Fixed
 - **CI:** ShellCheck is clean again (SC2043 single-item loops in `setup.sh` and `sync.sh`; SC2015 `A && B || C` in `sync.sh`, `bin/mk`, `scripts/setup-system-optimizations.sh`).
 - **Face unlock can't lock you out:** `setup-face-auth.sh` swaps a PAM file only once the new stack checks out (the old one plus exactly the face line); Howdy's line is `-auth sufficient pam_howdy.so`, so uninstalling Howdy leaves no faulty module behind.

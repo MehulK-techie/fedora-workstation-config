@@ -22,7 +22,8 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import { PANEL_GLASS, addWallpaperGlass, blurAllowed, desktopCopy } from './blur.js';
+import { PANEL_GLASS, addWallpaperGlass, desktopCopy } from './blur.js';
+import { accentRGB } from './colour.js';
 import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
 import { isRealMedia, STEADY_MS } from './mediaFilter.js';
@@ -47,7 +48,25 @@ export function roundPicture(path, size) {
 }
 
 const ISLAND_RADIUS = 12;
-const CAPSULE_STYLE = 'background-color: rgba(14, 15, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; margin: 3px 8px; padding: 0 10px;';            // (the islands' CSS corners; the glass is cut to match)
+const GLASS_BASE = [14, 15, 20];
+// the islands' glass, from the Command Center's tint (colour + strength): set directly on the boxes
+// because an inline style outranks every stylesheet, so the tint has to be in it to show at all
+function capsuleStyle(settings) {
+    let tint = null;
+    try {
+        const value = settings.get_string('panel-tint-color');
+        const k = settings.get_int('panel-tint-opacity') / 100;
+        if (k > 0) {
+            const rgb = /^#[0-9a-f]{6}$/i.test(value)
+                ? [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16)) : (accentRGB() ?? [120, 170, 255]);
+            tint = GLASS_BASE.map((v, i) => Math.round(v * (1 - k) + rgb[i] * k * 0.55));
+        }
+    } catch (e) {
+        console.warn(`mk-shell-engine: capsule tint: ${e.message}`);
+    }
+    const [r, g, b] = tint ?? GLASS_BASE;
+    return `background-color: rgba(${r}, ${g}, ${b}, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; margin: 3px 8px; padding: 0 10px;`;
+}            // (the islands' CSS corners; the glass is cut to match)
 
 // The focused app: icon (its own colours), name, and a menu of what you can do
 // with its window. Switching crossfades (120 ms); with nothing focused it reads
@@ -268,7 +287,7 @@ class LeftIslands {
             Main.layoutManager.uiGroup.insert_child_below(b, Main.layoutManager.panelBox);
             return b;
         });
-        this._unglass = blurAllowed(settings)
+        this._unglass = (settings.get_boolean('panel-blur-enabled') && !isActive(BLUR_MY_SHELL))
             ? this._backdrops.map(b => addWallpaperGlass(b, b, PANEL_GLASS, BLOCK_RADIUS)) : [];
         const box = Main.layoutManager.panelBox;
         this._ids = [
@@ -496,6 +515,12 @@ class Clock {
         this._label = new St.Label({style_class: 'mk-clock', y_align: Clutter.ActorAlign.CENTER});
         this._display.get_parent().insert_child_above(this._label, this._display);
         this._display.hide();
+        // the island's idle status dot: dim when all is quiet, amber while Do Not Disturb is on
+        this._dot = new St.Widget({style_class: 'mk-clock-dot', y_align: Clutter.ActorAlign.CENTER, reactive: false});
+        this._display.get_parent().insert_child_above(this._dot, this._label);
+        this._notif = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        this._notifId = this._notif.connect('changed::show-banners', () => this._dotSync());
+        this._dotSync();
         // (no now-playing here: the round album-art pill on the right is the one media control)
         this._morph();
         this._iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
@@ -503,6 +528,13 @@ class Clock {
         this._ids = [this._wall.connect('notify::clock', () => this._sync()),
             this._iface.connect('changed::clock-format', () => this._sync())];
         this._sync();
+    }
+
+    _dotSync() {
+        if (!this._dot)
+            return;
+        const dnd = !this._notif.get_boolean('show-banners');
+        (dnd ? this._dot.add_style_class_name : this._dot.remove_style_class_name).call(this._dot, 'mk-clock-dot-dnd');
     }
 
     _sync() {
@@ -695,6 +727,11 @@ class Clock {
     }
 
     destroy() {
+        if (this._notifId)
+            this._notif.disconnect(this._notifId);
+        this._notifId = 0;
+        this._dot?.destroy();
+        this._dot = null;
         this._wall.disconnect(this._ids[0]);
         this._iface.disconnect(this._ids[1]);
         this._wall.run_dispose?.();
@@ -971,6 +1008,7 @@ export class Panel {
             return Clutter.EVENT_PROPAGATE;
         });
         this._ids = ['changed::top-bar-style', 'changed::show-active-app', 'changed::blur',
+            'changed::panel-blur-enabled', 'changed::panel-tint-color', 'changed::panel-tint-opacity',
             'changed::finder-show-button'].map(
             signal => settings.connect(signal, () => this._rebuild()));
         this._unwatch = watch(() => this._rebuild());        // Blur my Shell on or off
@@ -986,12 +1024,12 @@ export class Panel {
         // the capsules' glass is also set directly on the boxes: it shows whatever else the stylesheet does
         if (style === 'islands') {
             for (const box of [panel._centerBox, panel._rightBox])
-                box?.set_style(CAPSULE_STYLE);
+                box?.set_style(capsuleStyle(this._settings));
         }
         if (!isActive(BLUR_MY_SHELL))
             panel.add_style_class_name('mk-clear');     // (Blur my Shell's panel blur shows through otherwise)
         this._backdrop = new Backdrop(this._settings);
-        if (blurAllowed(this._settings)) {
+        if (this._settings.get_boolean('panel-blur-enabled') && !isActive(BLUR_MY_SHELL)) {   // (the Command Center's Frosted Glass switch)
             const glass = style !== 'islands' ? [panel] : [panel._centerBox, panel._rightBox];  // (the left: LeftIslands)
             this._unblur = glass.map(actor => addWallpaperGlass(actor, Main.layoutManager.panelBox, PANEL_GLASS,
                 style !== 'islands' ? 0 : ISLAND_RADIUS));

@@ -404,7 +404,7 @@ export class ClipboardHistory {
         } catch (e) {
             console.warn(`mk-indicator: clipboard grab: ${e.message}`);
         }
-        // Clutter.GrabState is not exposed on every GNOME build (51.2 has none): KEYBOARD is bit 2.
+        // the seat-state enum is not exposed on GNOME 51.2: keyboard is bit 2 of the number.
         if (!grab || ((grab.get_seat_state?.() ?? 3) & 2) === 0) {
             if (grab)
                 Main.popModal(grab);

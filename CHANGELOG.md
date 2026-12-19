@@ -2,6 +2,14 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Stabilization pass (round 4)
+- **Screenshots:** one notification at most, transient, closed after 3 s; the island flash is the confirmation. Delete confirms via the island, not a stacked notification.
+- **Island:** a status dot beside the time (dim; amber with Do Not Disturb). OSD updates (brightness, volume) are coalesced to one repaint per 40 ms with a trailing final value; `no-osd-hook` still switches the hook off.
+- **Overview:** `overviewStrip.js` keeps the workspace thumbnail strip visible with one or two desktops (an override on the one thumbnails-box instance, restored on destroy); drag-and-drop is GNOME's own.
+- **Tint and frost live:** the capsules' inline style outranked the tint stylesheet, so tint never showed. The bar now builds its glass from `panel-tint-*` itself and rebuilds on `panel-tint-*` / `panel-blur-enabled`; Frosted Glass turns the native blur on or off whatever the preset's `blur` says.
+- **Gestures:** `./sync.sh --gestures windows`; Gesturify is kept off (it fights Touchpad Gesture Customization).
+- `grep -rn GrabState extensions/` is empty.
+
 ### Live-desktop fixes (round 3)
 - **Super+V:** `Clutter.GrabState` does not exist on GNOME 51.2 (`GrabState is undefined` in `_showUnsafe`): the grab check uses the numeric seat-state bits, in the Clipboard Deck and in `modal.js`.
 - **Shutdown errors:** the microphone toggle, preset button and dock tooltip are destroyed idempotently and never queried off the stage.

@@ -63,6 +63,7 @@ import { ControlCenter } from './modules/controlCenter.js';
 import { UNIFIED, isActive, watch } from './modules/conflicts.js';
 import { PresetMenu } from './modules/presetMenu.js';
 import { RadialWheel } from './modules/radialWheel.js';
+import { OverviewStrip } from './modules/overviewStrip.js';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
@@ -196,6 +197,7 @@ export default class MKShellEngine extends Extension {
         this._start('screenshotActions', 'screenshot actions', () => new ScreenshotActions());
         this._start('presetMenu', 'preset menu', () => new PresetMenu(this._settings));
         this._start('radialWheel', 'quick-action wheel', () => new RadialWheel(this._settings));
+        this._start('overviewStrip', 'overview strip', () => new OverviewStrip());
         // one line in the journal that says it all (journalctl --user -b | grep mk-shell-engine)
         if (this._failed.length)
             console.warn(`mk-shell-engine: ${this._started.length} modules started; failed: ${this._failed.join(', ')}`);

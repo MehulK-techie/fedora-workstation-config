@@ -38,12 +38,15 @@ check_deps() {
 #   --dry-run    print what this sync would apply (config.json, preset, launchers) and change nothing
 #   --profile P  auto | legion | generic: which hardware profile's desktop parts (default: config.json)
 #   --apply-preset NAME  switch the shell look to a preset (mac-glass | hypr-minimal | fedora-clean) now, even on an update
+#   --gestures windows   touchpad: 3-finger left/right switch windows, 3-finger up Overview, 4-finger left/right desktops,
+#                        4-finger pinch Show Desktop (the Windows 11 layout; also the fresh-install default)
 #   --reset-panel        put the top bar's settings back to the preset's values (nothing else of yours changes)
 #   --skip-apps  leave MK's app launchers out of the app grid this run (tools still install)
 RESET_DEFAULTS=0
 DRY_RUN=0
 SKIP_APPS=0
 FORCE_PRESET=
+GESTURES=
 RESET_PANEL=0
 PROFILE=auto
 while (( $# )); do
@@ -54,11 +57,13 @@ while (( $# )); do
         --apply-preset) FORCE_PRESET=${2:-}; shift ;;
         --apply-preset=*) FORCE_PRESET=${1#--apply-preset=} ;;
         --reset-panel) RESET_PANEL=1 ;;
+        --gestures) GESTURES=${2:-}; shift ;;
+        --gestures=*) GESTURES=${1#--gestures=} ;;
         --profile) PROFILE=${2:-}; shift ;;
         --profile=*) PROFILE=${1#--profile=} ;;
         --check-deps) CHECK_DEPS=1 ;;
         -h|--help) sed -n '2,6p;/^#   --/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "[-] Unknown option: $1 (--reset-defaults, --dry-run, --apply-preset, --reset-panel, --profile, --skip-apps, --check-deps)" >&2; exit 2 ;;
+        *) echo "[-] Unknown option: $1 (--reset-defaults, --dry-run, --apply-preset, --reset-panel, --gestures, --profile, --skip-apps, --check-deps)" >&2; exit 2 ;;
     esac
     shift
 done
@@ -249,7 +254,7 @@ CURATED_EXTENSIONS=(mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-locks
 # Extensions that do what the engine already does (dock, blur, minimize/close effects). Running two
 # of them on the same actors is the classic source of stuck docks and blank frames, so every sync
 # takes them off (the engine stands aside for them anyway: modules/conflicts.js).
-CONFLICTING_EXTENSIONS=(dash-to-dock@micxgx.gmail.com blur-my-shell@aunetx
+CONFLICTING_EXTENSIONS=(dash-to-dock@micxgx.gmail.com blur-my-shell@aunetx gesturify@gianlucasquarcia.github.io
     compiz-alike-magic-lamp-effect@hermes83.github.com burn-my-windows@schneegans.github.com)
 
 # 1. Deploy local CLI tools and remember where the repo lives (used by `mk`)
@@ -1184,6 +1189,23 @@ fi
 # held by two actions can swallow the press: the tray keeps Super+M only (unless shortcuts.conf names it).
 if ! grep -qs "toggle-message-tray" "$HOME/.config/mk-workstation/shortcuts.conf"; then
     gsettings set org.gnome.shell.keybindings toggle-message-tray "['<Super>m']"
+fi
+
+# --gestures windows: the Windows 11 touchpad layout, written key by key to Touchpad Gesture
+# Customization (the only gesture extension MK runs; Gesturify is kept off because two of them fight
+# over the same touches). 3-finger up opens the Overview and down closes it; Show Desktop is the
+# 4-finger pinch (this extension has no 3-finger-down Show Desktop).
+if [[ "$GESTURES" == windows ]]; then
+    TGC=touchpad-gesture-customization@coooolapps.com TGC_SCHEMA=org.gnome.shell.extensions.touchpad-gesture-customization
+    ext_set "$TGC" "$TGC_SCHEMA" horizontal-swipe-3-fingers-gesture "'WINDOW_SWITCHING'"
+    ext_set "$TGC" "$TGC_SCHEMA" vertical-swipe-3-fingers-gesture "'OVERVIEW_NAVIGATION'"
+    ext_set "$TGC" "$TGC_SCHEMA" horizontal-swipe-4-fingers-gesture "'WORKSPACE_SWITCHING'"
+    ext_set "$TGC" "$TGC_SCHEMA" vertical-swipe-4-fingers-gesture "'WINDOW_MANIPULATION'"
+    ext_set "$TGC" "$TGC_SCHEMA" pinch-4-finger-gesture "'SHOW_DESKTOP'"
+    ext_set "$TGC" "$TGC_SCHEMA" alttab-all-workspaces true
+    echo "    [+] Touchpad gestures: Windows 11 layout"
+elif [[ -n "$GESTURES" ]]; then
+    echo "[-] --gestures: windows" >&2
 fi
 
 # Print is the INSTANT whole-screen shot (no tool, no box; saved to ~/Pictures/Screenshots and copied),

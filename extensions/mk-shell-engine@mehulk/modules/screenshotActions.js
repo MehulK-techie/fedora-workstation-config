@@ -51,6 +51,8 @@ function launch(argv) {
 export class ScreenshotActions {
     constructor() {
         this._watched = new Map();
+        this._last = null;
+        this._dismissId = 0;
         this._trayId = Main.messageTray.connect('source-added', (_t, source) => this._watch(source));
         for (const source of Main.messageTray.getSources())
             this._watch(source);
@@ -73,6 +75,7 @@ export class ScreenshotActions {
         if (!file)
             return;                           // (not saved to disk: GNOME's notification as it is)
         Main.panel._mkIsland?.show({icon: 'camera-photo-symbolic', text: 'Screenshot saved and copied'});
+        this._tidy(notification);
         const path = file.get_path();
         const annotator = ANNOTATORS.find(([bin]) => GLib.find_program_in_path(bin));
         notification.clearActions();
@@ -85,10 +88,39 @@ export class ScreenshotActions {
         notification.addAction('Delete', () => {
             try {
                 file.trash(null);                                           // (to the Trash: recoverable)
-                Main.notify('Screenshot deleted', `${file.get_basename()} is in the Trash`);
+                Main.panel._mkIsland?.show({icon: 'user-trash-symbolic', text: 'Screenshot moved to the Trash'});
             } catch (e) {
                 Main.notify('Couldn\'t delete the screenshot', e.message);
             }
+        });
+    }
+
+    // One screenshot notification at most: the earlier one goes, this one is transient (no entry is
+    // kept in the tray) and closes itself after 3 s. The island flash above is the confirmation.
+    _tidy(notification) {
+        try {
+            if (this._last && this._last !== notification)
+                this._last.destroy();
+        } catch (e) {
+            console.warn(`mk-shell-engine: screenshot: ${e.message}`);
+        }
+        this._last = notification;
+        notification.isTransient = true;
+        notification.connect('destroy', () => {
+            if (this._last === notification)
+                this._last = null;
+        });
+        if (this._dismissId)
+            GLib.source_remove(this._dismissId);
+        this._dismissId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => {
+            this._dismissId = 0;
+            try {
+                this._last?.destroy();
+            } catch (e) {
+                console.warn(`mk-shell-engine: screenshot: ${e.message}`);
+            }
+            this._last = null;
+            return GLib.SOURCE_REMOVE;
         });
     }
 
@@ -123,6 +155,9 @@ export class ScreenshotActions {
     }
 
     destroy() {
+        if (this._dismissId)
+            GLib.source_remove(this._dismissId);
+        this._dismissId = 0;
         Main.messageTray.disconnect(this._trayId);
         for (const [source, ids] of this._watched)
             ids.forEach(id => source.disconnect(id));

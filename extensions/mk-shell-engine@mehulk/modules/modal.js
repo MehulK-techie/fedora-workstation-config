@@ -34,7 +34,7 @@ export function openModal(actor, onAbort) {
         console.warn(`mk-shell-engine: modal: ${e.message}`);
         return null;
     }
-    if (grab?.get_seat_state && (grab.get_seat_state() & 2) === 0 /* GrabState.KEYBOARD; the enum is missing on 51.2 */) {
+    if (grab?.get_seat_state && (grab.get_seat_state() & 2) === 0 /* keyboard bit; the enum is missing on 51.2 */) {
         Main.popModal(grab);                         // (not granted: let go at once)
         return null;
     }

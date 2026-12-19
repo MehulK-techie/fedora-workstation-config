@@ -508,3 +508,7 @@
 .workspace-thumbnail, .workspace-thumbnails .workspace-thumbnail { background-color: rgba(14, 15, 20, 0.80); border-radius: 10px; }
 .workspace-thumbnail.active, .workspace-thumbnails .workspace-thumbnail:active { border: 2px solid rgba(124, 131, 196, 0.8); }
 .ws-switcher-indicator, .workspace-thumbnails .ws-switcher-indicator { background-color: rgba(124, 131, 196, 0.8); }
+
+/* the island's idle status dot, beside the time */
+.mk-clock-dot { width: 6px; height: 6px; border-radius: 3px; margin-left: 8px; background-color: rgba(124, 131, 196, 0.55); }
+.mk-clock-dot-dnd { background-color: #f5a623; }

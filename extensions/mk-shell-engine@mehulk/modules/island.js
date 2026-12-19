@@ -67,7 +67,21 @@ export class Island {
             try {
                 const max = Number.isFinite(maxLevel) && maxLevel > 0 ? maxLevel : 1;
                 const fraction = Number.isFinite(level) ? Math.max(0, level / max) : -1;
-                this.show({gicon, text: label ?? '', level: fraction, over: max > 1 && level > 1});
+                // Coalesced: a held brightness key or a dragged slider calls this dozens of times a
+                // second (and once per monitor). At most one repaint per 40 ms; the last value always lands.
+                this._osdArgs = {gicon, text: label ?? '', level: fraction, over: max > 1 && level > 1};
+                if (this._osdTimer)
+                    return;
+                this._osdTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+                    this._osdTimer = 0;
+                    try {
+                        if (this.actor && this._osdArgs)
+                            this.show(this._osdArgs);
+                    } catch (e) {
+                        console.warn(`mk-shell-engine: island: ${e.stack ?? e.message}`);
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
             } catch (e) {
                 console.warn(`mk-shell-engine: island: ${e.message}`);
             }
@@ -226,6 +240,10 @@ export class Island {
     }
 
     destroy() {
+        if (this._osdTimer)
+            GLib.source_remove(this._osdTimer);
+        this._osdTimer = 0;
+        this._osdArgs = null;
         for (const id of [this._holdId, this._fillId].filter(Boolean))
             GLib.source_remove(id);
         this._holdId = this._fillId = 0;

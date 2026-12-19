@@ -7,7 +7,7 @@
 #   lua       hyprland.lua against Hyprland 0.57's real Lua API (check-config.lua)
 #   hyprlang  hyprlock.conf, hypridle.conf, hyprpaper.conf keys (check-hyprlang.py)
 #   json      Waybar and swaync configs parse; swaync placeholders all filled by --configure
-#   css       Waybar CSS in GTK 3, swaync CSS in GTK 4 (check-css.py)
+#   css       Waybar and dock CSS in GTK 3, swaync CSS in GTK 4 (check-css.py)
 #   fuzzel    fuzzel.ini parses (if fuzzel is installed)
 #   python    the quick-action wheel compiles
 set -uo pipefail
@@ -43,6 +43,14 @@ else
 fi
 
 echo "==> lua"
+LUAC=$(command -v luac5.4 || command -v luac5.5 || command -v luac || true)
+if [[ -n "$LUAC" ]]; then
+    for f in "$SRC"/hypr/*.lua; do
+        if "$LUAC" -p "$f"; then echo "  ✓ luac -p $(basename "$f")"; else fail "luac -p $f"; fi
+    done
+else
+    skip "no luac (dnf install lua)"
+fi
 LUA=$(command -v lua5.4 || command -v lua5.5 || command -v lua || true)
 if [[ -n "$LUA" ]]; then
     (cd "$SRC" && "$LUA" tests/check-config.lua hypr/hyprland.lua) || fail "hyprland.lua"
@@ -79,6 +87,7 @@ echo "==> css"
 if [[ -n "$PYGI" ]]; then
     "$PYGI" "$HERE/check-css.py" gtk3 "$SRC/waybar/style.css" || fail "waybar css"
     "$PYGI" "$HERE/check-css.py" gtk4 "$SRC/swaync/style.css" || fail "swaync css"
+    "$PYGI" "$HERE/check-css.py" gtk3 "$SRC/dock/mk-dock.css" || fail "dock css"
 else
     skip "no Python with PyGObject"
 fi

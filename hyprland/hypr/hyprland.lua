@@ -30,11 +30,19 @@ local launcher = "hyprlauncher"
 ---- MONITORS ----
 ------------------
 
--- The highest refresh rate the panel offers (the Legion panel runs at 165 Hz), at the panel's
--- own scale. Pin a monitor in user.lua if you want something else.
+-- The laptop panel (Legion 5 15AHP11: 2560x1600) at 1.25: a 2048x1280 desktop, the size GNOME
+-- shows at 125 %. "auto" picked 1.6 or 2 there, which made everything huge. Highest refresh rate
+-- the panel offers (165 Hz). Any other screen: its preferred mode, Hyprland's own scale.
+-- A monitor line in ~/.config/hypr/user.lua wins over both (user.lua is loaded last).
+hl.monitor({
+    output = "eDP-1",
+    mode = "highrr",
+    position = "0x0",
+    scale = 1.25,
+})
 hl.monitor({
     output = "",
-    mode = "highrr",
+    mode = "preferred",
     position = "auto",
     scale = "auto",
 })
@@ -66,7 +74,10 @@ hl.on("hyprland.start", function()
     -- Portals first: VS Code and browser sign-ins (Secret Service), dark GTK theme (Settings
     -- portal) and screen sharing all go through them.
     hl.exec_cmd(bin .. "mk-hypr-session start")
-    hl.exec_cmd("waybar")
+    -- MK's bar and dock from MK's own config directory, so another Waybar/dock setup in
+    -- ~/.config (ML4W and friends) can neither replace nor double them.
+    hl.exec_cmd(bin .. "mk-hypr-bar")
+    hl.exec_cmd(bin .. "mk-hypr-dock")
     hl.exec_cmd("swaync")
     hl.exec_cmd("hyprpaper")
     hl.exec_cmd("hypridle")
@@ -145,6 +156,11 @@ hl.animation({ leaf = "layersIn", enabled = true, speed = 1.6, bezier = "mkOut",
 hl.animation({ leaf = "layersOut", enabled = true, speed = 1.3, bezier = "mkIn", style = "fade" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 1.9, bezier = "mkOut", style = "slide" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 1.8, bezier = "mkSettle", style = "slidevert" })
+
+-- Workspaces 1-5 always exist (the bar shows five dots; Ctrl+Super+Left/Right cycles them).
+for i = 1, 5 do
+    hl.workspace_rule({ workspace = tostring(i), persistent = true })
+end
 
 -- No gaps, border or rounding when a window is maximized (Super+Up) or fullscreen.
 hl.workspace_rule({ workspace = "f[1]", gaps_out = 0, gaps_in = 0 })
@@ -284,6 +300,10 @@ for i = 1, 10 do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ workspace = i }))
     hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
 end
+-- Ctrl+Super+Left/Right steps through workspaces (1-5 always exist, so it cycles them cleanly).
+-- Ctrl+Alt+Left/Right stays Zen Browser's.
+hl.bind(mod .. " + CTRL + Right", hl.dsp.focus({ workspace = "e+1" }), { description = "Next workspace" })
+hl.bind(mod .. " + CTRL + Left", hl.dsp.focus({ workspace = "e-1" }), { description = "Previous workspace" })
 hl.bind(mod .. " + Page_Down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mod .. " + Page_Up", hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
@@ -367,7 +387,7 @@ hl.window_rule({
 })
 
 -- Glass: blur behind the bar, notifications, the launcher and the menus.
-for _, ns in ipairs({ "waybar", "swaync-control-center", "swaync-notification-window", "launcher", "hyprlauncher", "mk-wheel" }) do
+for _, ns in ipairs({ "waybar", "nwg-dock", "swaync-control-center", "swaync-notification-window", "launcher", "hyprlauncher", "mk-wheel" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.2 })
 end
 

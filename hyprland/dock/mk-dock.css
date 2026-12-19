@@ -1,0 +1,44 @@
+/* MK Workstation: nwg-dock-hyprland in the Hyprland session (GTK3 CSS).
+ * Installed to ~/.config/nwg-dock-hyprland/mk-dock.css by setup-hyprland.sh --configure;
+ * another setup's style.css there is left alone. Same obsidian glass as the bar. */
+
+@import "../mk-hyprland/waybar/mk-colors.css";
+
+window {
+    background: transparent;
+}
+
+#box {
+    background: rgba(14, 15, 20, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 4px 6px;
+}
+
+button,
+image {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+button {
+    padding: 4px;
+    margin: 0 2px;
+    border-radius: 10px;
+    transition: background-color 160ms ease-out;
+}
+
+button:hover {
+    background: rgba(255, 255, 255, 0.10);
+}
+
+button:focus {
+    box-shadow: none;
+}
+
+/* the running-app dot under an icon */
+#active {
+    border-bottom: 2px solid @accent;
+}

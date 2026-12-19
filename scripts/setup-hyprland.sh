@@ -38,9 +38,15 @@ HYPR_PACKAGES=(hyprland hyprlock hypridle hyprlauncher hyprshutdown hyprpaper hy
 # The rest of the session, all from Fedora itself
 SESSION_PACKAGES=(xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
     grim slurp wl-clipboard cliphist tesseract tesseract-langpack-eng
-    pavucontrol playerctl brightnessctl network-manager-applet blueman mate-polkit
+    pavucontrol playerctl brightnessctl network-manager-applet blueman mate-polkit git
     gtk4-layer-shell python3-gobject gtk4 libnotify libcanberra-gtk3 sound-theme-freedesktop
     google-noto-sans-symbols-2-fonts xdg-user-dirs)
+# The dock: nwg-dock-hyprland 0.4.10+ speaks Hyprland 0.57's Lua dispatch (older ones' clicks do
+# nothing). Fedora 44/45 don't package it, so it is built from its release tag when missing.
+DOCK_TAG="v0.4.11"
+DOCK_MIN="0.4.10"
+DOCK_BUILD_DEPS=(golang gcc git gtk3-devel gtk-layer-shell-devel gobject-introspection-devel
+    cairo-gobject-devel gdk-pixbuf2-devel)
 # What --remove takes away again (shared tools such as kitty or grim stay)
 REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" waybar SwayNotificationCenter cliphist fuzzel)
 
@@ -99,6 +105,8 @@ install_packages() {
     echo "==> Bar, notifications, terminal, clipboard, screenshots, OCR, applets"
     ensure_pkgs "${SESSION_PACKAGES[@]}" || true
 
+    install_dock
+
     if (( !DRY_RUN )); then
         local pkg
         for pkg in hyprland hyprlock hypridle waybar SwayNotificationCenter; do
@@ -108,6 +116,44 @@ install_packages() {
     echo "✔ Packages done. Next, as yourself (no sudo): $0 --configure"
 }
 
+dock_version_ok() {
+    local v
+    command -v nwg-dock-hyprland &> /dev/null || return 1
+    v=$(nwg-dock-hyprland -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+    [[ -n "$v" && "$(printf '%s\n%s\n' "$v" "$DOCK_MIN" | sort -V | head -n 1)" == "$DOCK_MIN" ]]
+}
+
+install_dock() {
+    echo "==> Dock (nwg-dock-hyprland, auto-hidden)"
+    if dock_version_ok; then
+        mk_info "nwg-dock-hyprland $(nwg-dock-hyprland -v 2>&1 | grep -oE '[0-9.]+$') is new enough"
+        return 0
+    fi
+    # Fedora's own package first, if this release has one that is new enough
+    ensure_pkgs nwg-dock-hyprland || true
+    dock_version_ok && return 0
+    if (( DRY_RUN )); then
+        printf '    [dry-run] build nwg-dock-hyprland %s from source into /usr/local\n' "$DOCK_TAG"
+        return 0
+    fi
+    mk_info "building nwg-dock-hyprland $DOCK_TAG from source (a few minutes, once)"
+    ensure_pkgs "${DOCK_BUILD_DEPS[@]}" || true
+    local tmp
+    tmp=$(mktemp -d)
+    if git clone -q --depth 1 --branch "$DOCK_TAG" https://github.com/nwg-piotr/nwg-dock-hyprland.git "$tmp/src" \
+        && (cd "$tmp/src" && GOTOOLCHAIN=auto GOFLAGS=-mod=mod GOPATH="$tmp/go" go build -o nwg-dock-hyprland .); then
+        install -Dm755 "$tmp/src/nwg-dock-hyprland" /usr/local/bin/nwg-dock-hyprland
+        install -d /usr/local/share/nwg-dock-hyprland
+        cp -r "$tmp/src/images" /usr/local/share/nwg-dock-hyprland/
+        install -m644 "$tmp/src/config/style.css" /usr/local/share/nwg-dock-hyprland/style.css
+        mk_log "/usr/local/bin/nwg-dock-hyprland ($DOCK_TAG)"
+    else
+        mk_warn "Could not build nwg-dock-hyprland: the session runs without a dock (Super+Space still launches apps)"
+    fi
+    chmod -R u+w "$tmp" 2> /dev/null   # Go's module cache is read-only
+    rm -rf "$tmp"
+}
+
 remove_packages() {
     echo "==> Removing the Hyprland session (GNOME is not touched; ~/.config is left as it is)"
     local installed=() pkg
@@ -115,6 +161,10 @@ remove_packages() {
         rpm -q "$pkg" &> /dev/null && installed+=("$pkg")
     done
     (( ${#installed[@]} )) && run dnf remove -y "${installed[@]}"
+    if [[ -x /usr/local/bin/nwg-dock-hyprland ]]; then
+        run rm -f /usr/local/bin/nwg-dock-hyprland
+        run rm -rf /usr/local/share/nwg-dock-hyprland
+    fi
     [[ -e "$COPR_REPO" ]] && run dnf -y copr disable "$COPR"
     echo "✔ Removed. Choose GNOME on the login screen (it is the default anyway)."
 }
@@ -186,6 +236,25 @@ install_file() {
     fi
 }
 
+# Earlier versions wrote MK's Waybar files into ~/.config/waybar. Give that directory back:
+# put your own file back from FILE.bak where MK saved one, otherwise remove MK's copy.
+release_old_waybar_dir() {
+    local cfg=$1 f
+    [[ -f "$MANAGED" ]] || return 0
+    for f in "$cfg/waybar/config.jsonc" "$cfg/waybar/style.css" "$cfg/waybar/mk-colors.css"; do
+        grep -qxF -- "$f" "$MANAGED" || continue
+        if [[ -f "$f.bak" ]]; then
+            run mv -f "$f.bak" "$f" && mk_log "restored your ${f/#$HOME/\~} from .bak"
+        else
+            run rm -f "$f" && mk_log "removed MK's old ${f/#$HOME/\~}"
+        fi
+        if (( !DRY_RUN )); then
+            grep -vxF -- "$f" "$MANAGED" > "$MANAGED.tmp" || true
+            mv -f "$MANAGED.tmp" "$MANAGED"
+        fi
+    done
+}
+
 configure_user() {
     if [[ $EUID -eq 0 ]] && (( !DRY_RUN )); then
         echo "--configure writes your own config: run it without sudo" >&2
@@ -208,7 +277,7 @@ return {
 \$accent = rgb($accent)"
     local css="/* $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour */
 @define-color accent #$accent;"
-    install_file "$cfg/waybar/mk-colors.css" "$css"
+    install_file "$cfg/mk-hyprland/waybar/mk-colors.css" "$css"
     install_file "$cfg/swaync/mk-colors.css" "$css"
     install_file "$cfg/mk-hyprland/kitty/mk-colors.conf" "# $MARKER: accent from GNOME
 active_border_color #$accent
@@ -223,8 +292,12 @@ url_color #$accent"
     else
         mk_warn "No wallpaper picture found: hyprpaper will show a plain background"
     fi
-    install_file "$cfg/waybar/config.jsonc" "$(cat "$SRC/waybar/config.jsonc")"
-    install_file "$cfg/waybar/style.css" "$(cat "$SRC/waybar/style.css")"
+    # Waybar lives in MK's own directory (mk-hypr-bar starts it with -c/-s), so ~/.config/waybar
+    # stays whatever your other setups put there.
+    install_file "$cfg/mk-hyprland/waybar/config.jsonc" "$(cat "$SRC/waybar/config.jsonc")"
+    install_file "$cfg/mk-hyprland/waybar/style.css" "$(cat "$SRC/waybar/style.css")"
+    release_old_waybar_dir "$cfg"
+    install_file "$cfg/nwg-dock-hyprland/mk-dock.css" "$(cat "$SRC/dock/mk-dock.css")"
     install_file "$cfg/swaync/config.json" "$(sed -e "s|@BIN@|$bin|g" -e "s|@BACKLIGHT@|$backlight|g" "$SRC/swaync/config.json.in")"
     install_file "$cfg/swaync/style.css" "$(cat "$SRC/swaync/style.css")"
     install_file "$cfg/fuzzel/fuzzel.ini" "$(sed "s|@ACCENT@|$accent|g" "$SRC/fuzzel/fuzzel.ini.in")"
@@ -264,7 +337,8 @@ url_color #$accent"
     # Running in Hyprland right now? Reload what can reload.
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( !DRY_RUN )); then
         hyprctl reload > /dev/null 2>&1 || true
-        pkill -SIGUSR2 -x waybar 2> /dev/null || true
+        "$bin/mk-hypr-bar" || true
+        "$bin/mk-hypr-dock" || true
         swaync-client -R -rs > /dev/null 2>&1 || true
     fi
     echo "✔ Configured. Log out, click the gear on the login screen and pick Hyprland."

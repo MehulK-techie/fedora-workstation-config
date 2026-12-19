@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# mk-hypr-bar: start MK's Waybar for the Hyprland session from MK's own config directory
+# (~/.config/mk-hyprland/waybar), after stopping any other Waybar, so a bar from another
+# dotfiles setup (ML4W etc.) can't take its place or run beside it. Run again to restart it.
+set -uo pipefail
+DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mk-hyprland/waybar"
+pkill -u "$UID" -x waybar 2> /dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pgrep -u "$UID" -x waybar > /dev/null || break
+    sleep 0.1
+done
+exec setsid -f waybar -c "$DIR/config.jsonc" -s "$DIR/style.css" > /dev/null 2>&1

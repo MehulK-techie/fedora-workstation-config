@@ -9,6 +9,7 @@
   mk-voice remove     remove it again (back to espeak-ng)
   mk-voice check      really synthesise a sentence with Piper (exit 1 if it can't); prints why
   mk-voice test       render the greeting with Piper and play that exact WAV; prints engine, model, path
+  mk-voice clear-cache  delete every cached greeting WAV (they re-render with the current voice)
   mk-voice status     which voice and greeting are in use
 """
 import os
@@ -47,6 +48,8 @@ if __name__ == "__main__":
         elif command == "install":
             welcome.install_natural_voice()
             print("✔ Natural voice installed (Piper really synthesised a test sentence). Hear it: mk-voice test")
+        elif command == "clear-cache":
+            print(f"✔ {welcome.clear_cache()} cached greetings deleted")
         elif command == "check":
             ok, detail = welcome.verify_piper()
             print(("✔ " if ok else "[-] ") + detail)

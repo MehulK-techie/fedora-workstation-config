@@ -1208,6 +1208,23 @@ elif [[ -n "$GESTURES" ]]; then
     echo "[-] --gestures: windows" >&2
 fi
 
+# Super+D shows the desktop (the engine's showDesktop.js handles it per workspace). Set on every sync, and
+# any other GNOME action holding Super+D loses it, so the key can't be swallowed by a duplicate.
+if ! grep -qs "show-desktop" "$HOME/.config/mk-workstation/shortcuts.conf"; then
+    gsettings set org.gnome.desktop.wm.keybindings show-desktop "['<Super>d']"
+    for schema in org.gnome.desktop.wm.keybindings org.gnome.shell.keybindings org.gnome.mutter.keybindings \
+        org.gnome.mutter.wayland.keybindings org.gnome.settings-daemon.plugins.media-keys; do
+        for key in $(gsettings list-keys "$schema" 2> /dev/null); do
+            [[ "$schema $key" == "org.gnome.desktop.wm.keybindings show-desktop" ]] && continue
+            value=$(gsettings get "$schema" "$key" 2> /dev/null) || continue
+            [[ "$value" == *"'<Super>d'"* ]] || continue
+            [[ "$value" == \[* ]] || continue
+            new=$(python3 -c 'import ast,sys; print([k for k in ast.literal_eval(sys.argv[1]) if k != "<Super>d"])' "$value" 2> /dev/null) || continue
+            gsettings set "$schema" "$key" "$new" && echo "    [+] <Super>d freed from $schema $key"
+        done
+    done
+fi
+
 # Print is the INSTANT whole-screen shot (no tool, no box; saved to ~/Pictures/Screenshots and copied),
 # Super+Shift+S opens the area tool fresh (modules/snip.js). GNOME's default puts Print on the tool,
 # so these three are set on every sync unless your own shortcuts.conf names them.

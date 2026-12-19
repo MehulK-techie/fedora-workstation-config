@@ -2,6 +2,15 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Round 5
+- **Greeting cache bug:** a greeting Piper failed on was spoken by espeak-ng but cached under *Piper's* key, so every later login replayed the robotic clip. Cache keys now hold the renderer, model and a code version (`v3-jsonfix1`); an espeak fallback is stored under its own key; install clears the cache; `mk-voice clear-cache`. Each greeting logs `renderer=… model=… wav=…` (journal) and `~/.cache/mk-workstation/voice/last-render.json`. Playback waits for a PipeWire sink and retries once.
+- **Task pill** (`1 Left`): natural width, no ellipsis, no clipping margin.
+- **Island:** the clock and dot fade out (80 ms) while it is out; the expanded pill is opaque 0.94.
+- **Login:** the Overview is closed once at session start (`startupDesktop.js`); dock names never show over the Overview.
+- **Snap layouts:** tiles and the preview are computed inside the work area and below the top bar; an app that won't shrink is moved wholly on-screen.
+- **Super+D** is set on every sync and freed from any other action; `mk doctor` checks it. Super+Z card gets a thin accent border.
+- Not done: Super+Up/Down height-split toggling in stacked layouts (Up/Down stay GNOME's maximize/restore).
+
 ### Stabilization pass (round 4)
 - **Screenshots:** one notification at most, transient, closed after 3 s; the island flash is the confirmation. Delete confirms via the island, not a stacked notification.
 - **Island:** a status dot beside the time (dim; amber with Do Not Disturb). OSD updates (brightness, volume) are coalesced to one repaint per 40 ms with a trailing final value; `no-osd-hook` still switches the hook off.

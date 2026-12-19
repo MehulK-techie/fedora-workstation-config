@@ -107,10 +107,12 @@ export class TaskBadge {
         // a checklist icon and "3 Left"; a calendar glyph and "2" for today's (no emoji)
         const row = new St.BoxLayout({style: 'spacing: 5px;', y_align: Clutter.ActorAlign.CENTER});
         row.add_child(new St.Icon({icon_name: 'checkbox-checked-symbolic', icon_size: 13}));
-        this._left = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        this._left = new St.Label({y_align: Clutter.ActorAlign.CENTER, y_expand: false});
+        this._left.clutter_text.ellipsize = 0;           // Pango NONE: "1 Left" is never cut
         row.add_child(this._left);
         this._todayIcon = new St.Icon({icon_name: 'x-office-calendar-symbolic', icon_size: 13, style: 'margin-left: 4px;'});
         this._today = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        this._today.clutter_text.ellipsize = 0;
         row.add_child(this._todayIcon);
         row.add_child(this._today);
         this._button.add_child(row);

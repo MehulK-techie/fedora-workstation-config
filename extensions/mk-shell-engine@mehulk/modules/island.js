@@ -127,6 +127,7 @@ export class Island {
         const opening = !this._open;
         this._open = true;
         if (opening) {
+            this._dimClock(true);
             // from the clock's own size, exactly where it is
             this.actor.remove_all_transitions();
             this._content.remove_all_transitions();
@@ -167,10 +168,24 @@ export class Island {
         });
     }
 
+    // the idle clock (and its status dot) steps aside while the island is out, so no text shows through
+    _dimClock(away) {
+        try {
+            const clock = Main.panel.statusArea.dateMenu?.container;
+            if (!clock || !clock.get_stage())
+                return;
+            clock.remove_transition('opacity');
+            clock.ease({opacity: away ? 0 : 255, duration: away ? 80 : 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        } catch (e) {
+            console.warn(`mk-shell-engine: island: clock: ${e.message}`);
+        }
+    }
+
     _close() {
         if (!this._open)
             return;
         this._open = false;
+        this._dimClock(false);
         const a = this._anchor();
         this._content.ease({opacity: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         this.actor.ease({x: a.x - a.w / 2, width: a.w, opacity: 0, duration: CLOSE_MS,
@@ -240,6 +255,13 @@ export class Island {
     }
 
     destroy() {
+        try {
+            const clock = Main.panel.statusArea.dateMenu?.container;
+            if (clock) {
+                clock.remove_transition('opacity');
+                clock.opacity = 255;
+            }
+        } catch (_e) { /* the bar is already gone */ }
         if (this._osdTimer)
             GLib.source_remove(this._osdTimer);
         this._osdTimer = 0;

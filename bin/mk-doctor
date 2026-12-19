@@ -249,12 +249,13 @@ for n in 1 2 3 4 5; do
     gsettings get "$wm" "switch-to-workspace-$n" 2>/dev/null | grep -q "<Super>$n'" || hypr_missing+=("Super+$n")
     gsettings get "$wm" "move-to-workspace-$n" 2>/dev/null | grep -q "<Super><Shift>$n'" || hypr_missing+=("Super+Shift+$n")
 done
+gsettings get "$wm" show-desktop 2>/dev/null | grep -q "<Super>d" || hypr_missing+=("Super+D")
 gsettings get "$wm" close 2>/dev/null | grep -q "<Super>q" || hypr_missing+=("Super+Q")
 gsettings get org.gnome.mutter.keybindings toggle-tiled-left 2>/dev/null | grep -q "<Super>Left" || hypr_missing+=("Super+Left")
 gsettings get org.gnome.mutter.keybindings toggle-tiled-right 2>/dev/null | grep -q "<Super>Right" || hypr_missing+=("Super+Right")
 term_ok=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "mk-terminalh" | head -n 1)
 [[ -n "$term_ok" ]] || hypr_missing+=("Super+Return")
-if (( ${#hypr_missing[@]} == 0 )); then ok "Hyprland keys: Super+1-5, Super+Shift+1-5, Super+Q, Super+Left/Right, Super+Return";
+if (( ${#hypr_missing[@]} == 0 )); then ok "Hyprland keys: Super+D, Super+1-5, Super+Shift+1-5, Super+Q, Super+Left/Right, Super+Return";
 else warn "Hyprland keys not set: ${hypr_missing[*]}" "Run: mk sync   (then log out and in)"; fi
 shortcuts=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "/mk-" | wc -l)
 if (( shortcuts >= 5 )); then

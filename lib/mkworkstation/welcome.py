@@ -210,15 +210,44 @@ def pool_lines(c=None):
     return list(dict.fromkeys(greeting(c, line) for line in lines))
 
 
+CACHE_VERSION = "v3-jsonfix1"       # bump to invalidate every cached greeting
+
+
+def cache_path(eng, text):
+    """A greeting's WAV: keyed by the renderer, the voice model and this code's version, so a clip made
+    by espeak-ng, by another model or before the voice-JSON cleanup is never mistaken for Piper's."""
+    model = MODEL.name if eng == "piper" else "-"
+    key = hashlib.sha1(f"{CACHE_VERSION}|{eng}|{model}|{text}".encode()).hexdigest()
+    return VOICE_CACHE / f"{key}.wav"
+
+
+def note_render(eng, wav, text):
+    """Which renderer, model and file made the greeting (state file + stderr, so the journal has it)."""
+    line = f"mk-voice: renderer={eng} model={MODEL.name if eng == 'piper' else '-'} wav={wav}"
+    print(line, file=sys.stderr)
+    try:
+        (VOICE_CACHE / "last-render.json").write_text(json.dumps(
+            {"engine": eng, "model": MODEL.name if eng == "piper" else None, "wav": str(wav), "text": text}))
+    except OSError:
+        pass
+
+
+def clear_cache():
+    """Delete every cached greeting (they re-render on the next greeting or `mk-voice prepare`)."""
+    n = 0
+    for f in VOICE_CACHE.glob("*.wav"):
+        f.unlink(missing_ok=True)
+        n += 1
+    return n
+
+
 def render(text=None, force=False, strict=False):
     """Render a greeting to WAV once; later calls reuse it."""
     text = text or greeting()
     eng = engine()
     if not eng:
         return None
-    # v2: the natural voice is no longer pitched down or given reverb.
-    key = hashlib.sha1(f"v2|{eng}|{text}".encode()).hexdigest()
-    wav = VOICE_CACHE / f"{key}.wav"
+    wav = cache_path(eng, text)
     if not force and wav.exists():
         return wav
     VOICE_CACHE.mkdir(parents=True, exist_ok=True)
@@ -237,6 +266,9 @@ def render(text=None, force=False, strict=False):
                       f"{str(error).replace(chr(10), chr(10) + '    ')}\n    Repair it: mk welcome voice install",
                       file=sys.stderr)
                 eng = "espeak"
+                # (the fallback is cached under espeak's own key: it must never sit under Piper's,
+                # or every later greeting would replay the robotic clip without trying Piper again)
+                wav = cache_path(eng, text)
         if eng != "piper":
             subprocess.run(["espeak-ng", "-v", "en-gb-x-rp", "-s", "148", "-p", "38", "-g", "3",
                             "-w", str(raw), text], capture_output=True, timeout=30, check=True)
@@ -250,6 +282,7 @@ def render(text=None, force=False, strict=False):
                            capture_output=True, timeout=30, check=True)
         else:
             shutil.copy(raw, wav)
+    note_render(eng, wav, text)
     return wav
 
 
@@ -268,7 +301,10 @@ def wait_for_audio(seconds=12):
     for _ in range(int(seconds * 4)):
         try:
             if subprocess.run(["pactl", "info"], capture_output=True, timeout=2).returncode == 0:
-                return True
+                # the server is up; the speakers (a sink) can appear a moment later
+                sinks = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=2)
+                if sinks.stdout.strip():
+                    return True
         except (OSError, subprocess.SubprocessError):
             return True  # no pactl: just try to play
         time.sleep(0.25)
@@ -281,8 +317,13 @@ def play(path):
         if shutil.which(player):
             # Waited for, not started and forgotten: under systemd-run the unit
             # lives until the greeting has been spoken.
-            return subprocess.run([player, str(path)], stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL).returncode == 0
+            for attempt in range(2):                 # once more if PipeWire wasn't quite ready
+                if subprocess.run([player, str(path)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode == 0:
+                    return True
+                import time
+                time.sleep(1.5)
+            return False
     return False
 
 
@@ -332,6 +373,7 @@ def install_natural_voice(progress=print):
     if not ok:
         raise RuntimeError(f"Piper was installed but cannot speak:\n{detail}")
     progress(f"Piper works: {detail}")
+    clear_cache()                       # (clips from before Piper worked)
     progress("Rendering the greeting...")
     render(force=True, strict=True)
     return True

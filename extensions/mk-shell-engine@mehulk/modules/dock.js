@@ -625,7 +625,7 @@ export class Dock {
     }
 
     _tooltip(item) {
-        if (item && !this._showing())
+        if (item && (Main.overview.visible || !this._showing()))
             item = null;
         if (!item) {
             this._tip?.destroy();

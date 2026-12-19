@@ -512,3 +512,12 @@
 /* the island's idle status dot, beside the time */
 .mk-clock-dot { width: 6px; height: 6px; border-radius: 3px; margin-left: 8px; background-color: rgba(124, 131, 196, 0.55); }
 .mk-clock-dot-dnd { background-color: #f5a623; }
+
+/* the expanded island: opaque obsidian, nothing shows through from the clock under it */
+.mk-island-pill, .mk-preset-hypr-minimal .mk-island-pill { background-color: rgba(14, 15, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; }
+
+/* Super+Z card: a thin accent border, flat rounded cards, the chosen one lit */
+.mk-snap-panel { border: 1px solid rgba(124, 131, 196, 0.55); background-color: rgba(14, 15, 20, 0.92); }
+.mk-snap-card { background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-snap-card:hover, .mk-snap-card:checked { background-color: rgba(124, 131, 196, 0.20); border-color: rgba(124, 131, 196, 0.6); }

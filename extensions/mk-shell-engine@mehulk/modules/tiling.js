@@ -77,6 +77,24 @@ const appId = win => (Shell.WindowTracker.get_default().get_window_app(win)?.get
 
 export { partRect };
 
+// WIN's monitor work area, kept strictly below the top bar and inside the screen: Mutter's own work area
+// follows the bar's strut, but a floating bar (or a strut not yet registered) must never let a tile or the
+// preview slide under it.
+export function workAreaOf(win) {
+    const monitor = win.get_monitor();
+    const raw = Main.layoutManager.getWorkAreaForMonitor?.(monitor) ?? win.get_work_area_current_monitor();
+    const area = {x: raw.x, y: raw.y, width: raw.width, height: raw.height};
+    const bar = Main.layoutManager.panelBox;
+    if (bar && Main.layoutManager.primaryIndex === monitor) {
+        const below = bar.y + bar.height;
+        if (below > area.y && below < area.y + area.height / 2) {
+            area.height -= below - area.y;
+            area.y = below;
+        }
+    }
+    return area;
+}
+
 // The ordinary windows on the current desktop, most recently used first.
 function windowsHere() {
     const ws = global.workspace_manager.get_active_workspace();
@@ -124,8 +142,32 @@ export function place(win, rect, glide = GLIDE) {
                         unmaximize(win);
                     win.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
                 }
+                keepOnScreen(win, rect);
                 return GLib.SOURCE_REMOVE;
             });
+        }
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+// An app with a minimum size (Electron, browsers) may refuse to shrink to RECT. If it came out larger, it
+// is moved so that it lies wholly inside the work area (below the bar, on the screen): it may overlap a
+// neighbour a little, but it is never lost off-screen or under the bar. Checked after the app answered.
+function keepOnScreen(win, rect) {
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+        try {
+            if (!win.get_compositor_private() || held(win))
+                return GLib.SOURCE_REMOVE;
+            const f = win.get_frame_rect();
+            if (f.width <= rect.width + 2 && f.height <= rect.height + 2)
+                return GLib.SOURCE_REMOVE;
+            const area = workAreaOf(win);
+            const x = Math.max(area.x, Math.min(f.x, area.x + area.width - f.width));
+            const y = Math.max(area.y, Math.min(f.y, area.y + area.height - f.height));
+            if (x !== f.x || y !== f.y)
+                win.move_frame(true, x, y);
+        } catch (e) {
+            console.warn(`mk-shell-engine: tiling clamp: ${e.message}`);
         }
         return GLib.SOURCE_REMOVE;
     });
@@ -148,7 +190,7 @@ function moveTo(win, rect, glide = GLIDE) {
 export function tile(layout, windows) {
     if (!windows.length)
         return;
-    const area = windows[0].get_work_area_current_monitor();
+    const area = workAreaOf(windows[0]);
     layout[1].forEach((part, i) => {
         if (windows[i])
             place(windows[i], partRect(area, part));
@@ -175,7 +217,7 @@ export class SnapLayouts {
             return;
         }
         this._focus = focus;
-        this._area = focus.get_work_area_current_monitor();
+        this._area = workAreaOf(focus);
         const here = windowsHere().filter(w => w.get_monitor() === focus.get_monitor());
         this._layouts = layoutsFor(new Set([focus, ...here]).size);
         const monitor = Main.layoutManager.monitors[focus.get_monitor()] ?? Main.layoutManager.primaryMonitor;
@@ -541,7 +583,7 @@ export class HalfSwap {
         win ??= global.display.focus_window;
         if (!win || win.window_type !== Meta.WindowType.NORMAL || !win.allows_resize?.())
             return;
-        const area = win.get_work_area_current_monitor();
+        const area = workAreaOf(win);
         const here = halfOf(win);
         const target = partRect(area, side === 'left' ? LEFT_HALF : RIGHT_HALF);
         if (here && here !== side) {

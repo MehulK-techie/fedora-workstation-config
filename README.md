@@ -310,7 +310,7 @@ Press **Super+/** for the Shortcuts window: it always matches your keyboard, sho
 | | `Super+Shift+S` · `Super+Shift+4` · `Shift+Print` | **Select an area**: taken the moment you let go |
 | | `Alt+Print` | Current window |
 | | `Super+Shift+C` · `Super+Alt+T` | Copy text from the screen (OCR) |
-| | `Super+Return` | Scratchpad (the Companion) |
+| | `Super+`` ` | Scratchpad (the Companion); `Super+Return` opens a terminal |
 | | `Super+F10` | Exam mode: no notifications, media paused, quiet power (`mk exam`) |
 | **macOS** | `Super+Q` · `Super+H` | Close · hide (minimize) |
 | | `Space` in Files | Quick Look preview |

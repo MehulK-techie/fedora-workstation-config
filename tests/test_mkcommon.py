@@ -140,7 +140,7 @@ class Apply(unittest.TestCase):
         values = apply.engine_values(cfg)
         self.assertEqual(values["disabled-modules"], ["dock", "liveWallpaper"])   # (the live wallpaper is off by default)
         self.assertEqual(values["dock-icon-size"], 60)
-        self.assertEqual(values["top-bar-style"], "edge")
+        self.assertEqual(values["top-bar-style"], "islands")
         self.assertEqual(apply.gvariant([]), "@as []")
         self.assertEqual(apply.gvariant("it's"), "'it\\'s'")
 

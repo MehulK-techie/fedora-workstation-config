@@ -37,21 +37,28 @@ check_deps() {
 # on a fresh install; without it, a re-sync only updates MK's own code and leaves your choices be.
 #   --dry-run    print what this sync would apply (config.json, preset, launchers) and change nothing
 #   --profile P  auto | legion | generic: which hardware profile's desktop parts (default: config.json)
+#   --apply-preset NAME  switch the shell look to a preset (mac-glass | hypr-minimal | fedora-clean) now, even on an update
+#   --reset-panel        put the top bar's settings back to the preset's values (nothing else of yours changes)
 #   --skip-apps  leave MK's app launchers out of the app grid this run (tools still install)
 RESET_DEFAULTS=0
 DRY_RUN=0
 SKIP_APPS=0
+FORCE_PRESET=
+RESET_PANEL=0
 PROFILE=auto
 while (( $# )); do
     case "$1" in
         --reset-defaults) RESET_DEFAULTS=1 ;;
         --dry-run) DRY_RUN=1 ;;
         --skip-apps) SKIP_APPS=1 ;;
+        --apply-preset) FORCE_PRESET=${2:-}; shift ;;
+        --apply-preset=*) FORCE_PRESET=${1#--apply-preset=} ;;
+        --reset-panel) RESET_PANEL=1 ;;
         --profile) PROFILE=${2:-}; shift ;;
         --profile=*) PROFILE=${1#--profile=} ;;
         --check-deps) CHECK_DEPS=1 ;;
         -h|--help) sed -n '2,6p;/^#   --/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "[-] Unknown option: $1 (--reset-defaults, --dry-run, --profile, --skip-apps, --check-deps)" >&2; exit 2 ;;
+        *) echo "[-] Unknown option: $1 (--reset-defaults, --dry-run, --apply-preset, --reset-panel, --profile, --skip-apps, --check-deps)" >&2; exit 2 ;;
     esac
     shift
 done
@@ -145,6 +152,13 @@ ext_set() {
     else
         echo "    [*] Skipped $schema $key ($uuid not installed or too old)"
     fi
+}
+ext_reset() {
+    local uuid=$1 schema=$2 key=$3
+    local dir="$USER_EXT_DIR/$uuid/schemas"
+    local args=()
+    [[ -f "$dir/gschemas.compiled" ]] && args=(--schemadir "$dir")
+    gsettings "${args[@]}" reset "$schema" "$key" 2> /dev/null || true
 }
 
 gnome_version() {
@@ -750,9 +764,24 @@ glib-compile-schemas "$USER_EXT_DIR/$MK_ENGINE/schemas" || true
 # or when config.json names a preset other than the one applied last (so a re-sync never undoes
 # the tweaks you made in MK Control Center since)
 PRESET_STAMP="$HOME/.config/mk-workstation/.preset-applied"
+if [[ -n "$FORCE_PRESET" ]]; then
+    case "$FORCE_PRESET" in
+        mac-glass|hypr-minimal|fedora-clean) mk_apply preset "$FORCE_PRESET" > /dev/null 2>&1 || true ;;
+        *) echo "[-] --apply-preset: mac-glass, hypr-minimal or fedora-clean" >&2; exit 2 ;;
+    esac
+    rm -f "$PRESET_STAMP"
+fi
+if (( RESET_PANEL )); then
+    # Only the top bar's own keys go back to their defaults; the preset below then sets its values.
+    for key in top-bar-style panel-backdrop-mode panel-blur-enabled panel-blur-sigma panel-tint-opacity top-bar-tools; do
+        ext_reset "$MK_ENGINE" org.gnome.shell.extensions.mk-shell-engine "$key"
+    done
+    rm -f "$PRESET_STAMP"
+    echo "    [+] Top bar settings reset"
+fi
 WANT_PRESET=$(mk_config_get preset mac-glass)
 APPLY_PRESET=0
-if (( FRESH )) || [[ "$(cat "$PRESET_STAMP" 2> /dev/null)" != "$WANT_PRESET" && -f "$HOME/.config/mk-workstation/config.json" ]]; then
+if (( FRESH )) || [[ -n "$FORCE_PRESET" ]] || (( RESET_PANEL )) || [[ "$(cat "$PRESET_STAMP" 2> /dev/null)" != "$WANT_PRESET" && -f "$HOME/.config/mk-workstation/config.json" ]]; then
     APPLY_PRESET=1
 fi
 while IFS=$'\t' read -r key value; do
@@ -1142,13 +1171,28 @@ if ! grep -qs "switch-windows\|switch-applications" "$HOME/.config/mk-workstatio
     gsettings set org.gnome.desktop.wm.keybindings switch-applications-backward "['<Shift><Super>Tab']"
 fi
 
+# Alt+Tab lists windows of EVERY workspace. Touchpad Gesture Customization rewrites this key at each
+# login from its own option, so it is set on every sync (and its option too), not only on a fresh install.
+if ! grep -qs "current-workspace-only" "$HOME/.config/mk-workstation/shortcuts.conf"; then
+    gsettings set org.gnome.shell.app-switcher current-workspace-only false
+    gsettings set org.gnome.shell.window-switcher current-workspace-only false
+    ext_set touchpad-gesture-customization@coooolapps.com \
+        org.gnome.shell.extensions.touchpad-gesture-customization alttab-all-workspaces true
+fi
+
+# Super+V is the Clipboard Deck's. GNOME's own default also puts it on the notification tray, and a key
+# held by two actions can swallow the press: the tray keeps Super+M only (unless shortcuts.conf names it).
+if ! grep -qs "toggle-message-tray" "$HOME/.config/mk-workstation/shortcuts.conf"; then
+    gsettings set org.gnome.shell.keybindings toggle-message-tray "['<Super>m']"
+fi
+
 # Print is the INSTANT whole-screen shot (no tool, no box; saved to ~/Pictures/Screenshots and copied),
 # Super+Shift+S opens the area tool fresh (modules/snip.js). GNOME's default puts Print on the tool,
 # so these three are set on every sync unless your own shortcuts.conf names them.
 if ! grep -qs "screenshot" "$HOME/.config/mk-workstation/shortcuts.conf"; then
-    gsettings set org.gnome.shell.keybindings screenshot "['Print', '<Super>Print', '<Super><Shift>3']"
+    gsettings set org.gnome.shell.keybindings screenshot "['Print', '<Super>Print']"
     gsettings set org.gnome.shell.keybindings screenshot-window "['<Alt>Print']"
-    gsettings set org.gnome.shell.keybindings show-screenshot-ui "['<Super><Shift>s', '<Super><Shift>4', '<Shift>Print']"
+    gsettings set org.gnome.shell.keybindings show-screenshot-ui "['<Super><Shift>s', '<Shift>Print']"
 fi
 
 # Super+W (the wallpaper grid) and Super+Space (the command palette) are MK Shell Engine's: a GNOME
@@ -1232,4 +1276,15 @@ synced=$(git -C "$SCRIPT_DIR" log -1 --format='%h %s' 2> /dev/null | cut -c1-90 
 echo "✔ Workstation configurations synchronized${synced:+ (commit $synced)}."
 if (( NEW_EXTENSIONS )); then
     echo "  New extensions were installed: log out and back in to load them."
+fi
+# GNOME on Wayland cannot reload extension code in a running session: the shell keeps the code it
+# loaded at login. If the installed files are newer than the running shell, the bar still looks old.
+shell_pid=$(pgrep -u "$(id -u)" -x gnome-shell 2> /dev/null | head -n 1 || true)
+if [[ -n "$shell_pid" && -d "/proc/$shell_pid" ]]; then
+    shell_start=$(stat -c %Y "/proc/$shell_pid" 2> /dev/null || echo 0)
+    newest=$(find "$USER_EXT_DIR"/mk-shell-engine@mehulk "$USER_EXT_DIR"/mk-indicator@mehulk -type f \( -name '*.js' -o -name '*.css' \) -printf '%T@\n' 2> /dev/null | sort -n | tail -n 1 | cut -d. -f1)
+    if [[ -n "$newest" ]] && (( newest > shell_start )); then
+        echo "  >> LOG OUT AND BACK IN: the running shell still has the old extension code, so the top bar,"
+        echo "     island and switchers only change after a new login (Wayland cannot reload them)."
+    fi
 fi

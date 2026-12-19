@@ -26,6 +26,18 @@ const PresetButton = GObject.registerClass(class MkPresetButton extends PanelMen
         this.add_style_class_name('mk-preset-pill');
         this.add_child(new St.Icon({icon_name: 'applications-graphics-symbolic', style_class: 'system-status-icon'}));
     }
+
+    destroy() {
+        // may be called by the module and again by the status area during shutdown
+        if (this._gone)
+            return;
+        this._gone = true;
+        try {
+            super.destroy();
+        } catch (e) {
+            console.warn(`mk-shell-engine: preset button: ${e.message}`);
+        }
+    }
 });
 
 export class PresetMenu extends Module {

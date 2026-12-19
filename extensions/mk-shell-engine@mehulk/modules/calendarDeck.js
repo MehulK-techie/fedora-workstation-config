@@ -194,7 +194,7 @@ export class CalendarDeck {
     // (modules/calc.js: its own small parser, never eval)
     _mathBar() {
         const row = new St.BoxLayout({style_class: 'mk-cal-math'});
-        const entry = new St.Entry({hint_text: '=  1280 * 1.18', can_focus: true, x_expand: true,
+        const entry = new St.Entry({hint_text: 'Calculate…', can_focus: true, x_expand: true,
             style_class: 'mk-cal-math-entry'});
         const answer = new St.Button({style_class: 'mk-cal-math-answer', visible: false, can_focus: true,
             accessible_name: 'Copy the answer'});

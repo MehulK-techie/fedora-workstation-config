@@ -47,7 +47,7 @@ export function roundPicture(path, size) {
 }
 
 const ISLAND_RADIUS = 12;
-const CAPSULE_STYLE = 'background-color: rgba(14, 15, 20, 0.85); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; margin: 3px 8px; padding: 0 10px;';            // (the islands' CSS corners; the glass is cut to match)
+const CAPSULE_STYLE = 'background-color: rgba(14, 15, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px; margin: 3px 8px; padding: 0 10px;';            // (the islands' CSS corners; the glass is cut to match)
 
 // The focused app: icon (its own colours), name, and a menu of what you can do
 // with its window. Switching crossfades (120 ms); with nothing focused it reads

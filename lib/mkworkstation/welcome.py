@@ -12,6 +12,7 @@ A little sox processing (lower pitch, warmth, short reverb) gives it the calm
 "AI assistant" feel.
 """
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -103,6 +104,63 @@ def piper_ready():
     return piper_cmd() is not None and MODEL.exists()
 
 
+def piper_env():
+    """The standalone Piper finds its libraries and espeak data next to itself: say so explicitly,
+    so a missing RUNPATH or a different working directory can't break it."""
+    env = dict(os.environ)
+    if piper_cmd() == PIPER_BIN:
+        home = str(PIPER_BIN.parent)
+        env["LD_LIBRARY_PATH"] = home + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+        env.setdefault("ESPEAK_DATA_PATH", str(PIPER_BIN.parent / "espeak-ng-data"))
+    return env
+
+
+def model_problem():
+    """Why the voice model can't be used (None if it can): a real British ONNX file with its JSON."""
+    meta = Path(str(MODEL) + ".json")
+    if not MODEL.exists() or not meta.exists():
+        return "the voice model (.onnx and .onnx.json) is missing"
+    if MODEL.stat().st_size < 20_000_000:
+        return f"{MODEL.name} is only {MODEL.stat().st_size} bytes: an incomplete download"
+    try:
+        language = json.loads(meta.read_text()).get("language", {}).get("code", "")
+    except (OSError, ValueError) as error:
+        return f"{meta.name} isn't readable JSON ({error})"
+    if not language.startswith("en_GB"):
+        return f"{meta.name} says language {language or '?'}, not en_GB (British)"
+    return None
+
+
+def synth_piper(text, out, length_scale="1.08"):
+    """Run Piper once. Raises RuntimeError carrying Piper's real stderr when it fails."""
+    command = piper_cmd()
+    if command is None:
+        raise RuntimeError("Piper isn't installed (mk welcome voice install)")
+    problem = model_problem()
+    if problem:
+        raise RuntimeError(problem)
+    try:
+        done = subprocess.run([str(command), "-m", str(MODEL), "-f", str(out), "--length_scale", length_scale,
+                               "--sentence_silence", "0.25"], input=text, text=True, capture_output=True,
+                              timeout=90, env=piper_env())
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"couldn't run {command}: {error}") from error
+    if done.returncode != 0 or not Path(out).exists() or Path(out).stat().st_size < 1000:
+        tail = "\n".join((done.stderr or "").strip().splitlines()[-8:]) or "(no error output)"
+        raise RuntimeError(f"Piper exited {done.returncode}:\n{tail}")
+
+
+def verify_piper():
+    """(True, detail) only if Piper really synthesises a short sentence with the British model."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "check.wav"
+            synth_piper("Good morning.", out)
+            return True, f"Piper · {MODEL.name} · {out.stat().st_size // 1024} KB test clip"
+    except RuntimeError as error:
+        return False, str(error)
+
+
 def engine():
     if piper_ready():
         return "piper"
@@ -124,7 +182,7 @@ def pool_lines(c=None):
     return list(dict.fromkeys(greeting(c, line) for line in lines))
 
 
-def render(text=None, force=False):
+def render(text=None, force=False, strict=False):
     """Render a greeting to WAV once; later calls reuse it."""
     text = text or greeting()
     eng = engine()
@@ -143,13 +201,12 @@ def render(text=None, force=False):
             # sentences: calm, not hurried. If it fails anyway, the greeting is
             # spoken by espeak-ng this time rather than not at all.
             try:
-                subprocess.run([str(piper_cmd()), "-m", str(MODEL), "-f", str(raw), "--length_scale", "1.08",
-                                "--sentence_silence", "0.25"], input=text,
-                               text=True, capture_output=True, timeout=60, check=True)
-            except (subprocess.SubprocessError, OSError):
-                if not shutil.which("espeak-ng"):
+                synth_piper(text, raw)
+            except RuntimeError as error:
+                if strict or not shutil.which("espeak-ng"):
                     raise
-                print("[-] The natural voice failed; using espeak-ng. Repair it: mk welcome voice install",
+                print(f"[-] The natural voice failed, so espeak-ng spoke instead. Piper said:\n    "
+                      f"{str(error).replace(chr(10), chr(10) + '    ')}\n    Repair it: mk welcome voice install",
                       file=sys.stderr)
                 eng = "espeak"
         if eng != "piper":
@@ -231,10 +288,21 @@ def install_natural_voice(progress=print):
         if not dest.exists():
             progress(f"Downloading {dest.name}...")
             tmp = dest.with_suffix(dest.suffix + ".part")
-            urllib.request.urlretrieve(url, tmp)
+            try:
+                urllib.request.urlretrieve(url, tmp)
+            except OSError as error:
+                raise RuntimeError(f"couldn't download {url}: {error}") from error
             os.replace(tmp, dest)
+    problem = model_problem()
+    if problem:
+        raise RuntimeError(f"The British voice isn't usable: {problem}")
+    progress("Testing Piper with a real sentence...")
+    ok, detail = verify_piper()
+    if not ok:
+        raise RuntimeError(f"Piper was installed but cannot speak:\n{detail}")
+    progress(f"Piper works: {detail}")
     progress("Rendering the greeting...")
-    render(force=True)
+    render(force=True, strict=True)
     return True
 
 
@@ -247,13 +315,18 @@ def install_piper_binary(progress=print):
     dest.mkdir(parents=True)
     progress("Downloading Piper, the standalone program (about 26 MB)...")
     archive = VOICE_DIR / "piper-bin.tar.gz.part"
-    urllib.request.urlretrieve(PIPER_BIN_URL, archive)
+    try:
+        urllib.request.urlretrieve(PIPER_BIN_URL, archive)
+    except OSError as error:
+        raise RuntimeError(f"couldn't download {PIPER_BIN_URL}: {error}") from error
     with tarfile.open(archive) as tar:
         tar.extractall(dest, filter="data")
     archive.unlink()
-    PIPER_BIN.chmod(0o755)
     if not PIPER_BIN.exists():
         raise RuntimeError("Piper's release didn't contain piper/piper")
+    for name in ("piper", "espeak-ng"):
+        if (PIPER_BIN.parent / name).exists():
+            (PIPER_BIN.parent / name).chmod(0o755)
 
 
 def remove_natural_voice():

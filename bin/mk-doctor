@@ -152,6 +152,16 @@ if command -v fprintd-list &>/dev/null; then
 fi
 
 section "MK Shell Engine and Dynamic Island"
+shell_pid=$(pgrep -u "$(id -u)" -x gnome-shell | head -n 1)
+if [[ -n "$shell_pid" ]]; then
+    shell_start=$(stat -c %Y "/proc/$shell_pid" 2>/dev/null || echo 0)
+    newest=$(find "$HOME/.local/share/gnome-shell/extensions/mk-shell-engine@mehulk" "$HOME/.local/share/gnome-shell/extensions/mk-indicator@mehulk" -type f \( -name '*.js' -o -name '*.css' \) -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 | cut -d. -f1)
+    if [[ -n "$newest" ]] && (( newest > shell_start )); then
+        warn "The running shell still has OLD extension code (the top bar, island and switchers look unchanged)" "Log out and back in: Wayland cannot reload extension code"
+    else
+        ok "The running shell loaded the installed extension code"
+    fi
+fi
 for uuid in mk-shell-engine@mehulk mk-indicator@mehulk; do
     state=$(gnome-extensions info "$uuid" 2>/dev/null | awk '/State:/ { print $2 }')
     case "$state" in
@@ -232,6 +242,20 @@ if compgen -G "/sys/class/power_supply/BAT*" > /dev/null; then
         warn "mk-power isn't running (the login power profile isn't applied)" "Run: mk sync"
     fi
 fi
+# The Hyprland-style keys, read from GNOME itself (not from the config files)
+hypr_missing=()
+wm=org.gnome.desktop.wm.keybindings
+for n in 1 2 3 4 5; do
+    gsettings get "$wm" "switch-to-workspace-$n" 2>/dev/null | grep -q "<Super>$n'" || hypr_missing+=("Super+$n")
+    gsettings get "$wm" "move-to-workspace-$n" 2>/dev/null | grep -q "<Super><Shift>$n'" || hypr_missing+=("Super+Shift+$n")
+done
+gsettings get "$wm" close 2>/dev/null | grep -q "<Super>q" || hypr_missing+=("Super+Q")
+gsettings get org.gnome.mutter.keybindings toggle-tiled-left 2>/dev/null | grep -q "<Super>Left" || hypr_missing+=("Super+Left")
+gsettings get org.gnome.mutter.keybindings toggle-tiled-right 2>/dev/null | grep -q "<Super>Right" || hypr_missing+=("Super+Right")
+term_ok=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "mk-terminalh" | head -n 1)
+[[ -n "$term_ok" ]] || hypr_missing+=("Super+Return")
+if (( ${#hypr_missing[@]} == 0 )); then ok "Hyprland keys: Super+1-5, Super+Shift+1-5, Super+Q, Super+Left/Right, Super+Return";
+else warn "Hyprland keys not set: ${hypr_missing[*]}" "Run: mk sync   (then log out and in)"; fi
 shortcuts=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -o "/mk-" | wc -l)
 if (( shortcuts >= 5 )); then
     ok "MK shortcuts registered ($shortcuts)"
@@ -240,13 +264,12 @@ else
 fi
 
 section "Voice"
-if python3 - << 'PY' 2> /dev/null
-import os, sys
-sys.path.insert(0, os.path.expanduser("~/.local/share/mk-workstation/lib"))
-from mkworkstation import welcome
-sys.exit(0 if welcome.engine() == "piper" else 1)
-PY
-then ok "Greeting voice: Piper, British (natural)"; else warn "Greeting voice: espeak-ng (robotic)" "Run: mk-voice install  (standalone Piper, about 26 MB + the en_GB voice, no sudo)"; fi
+# A real test: Piper must synthesise a sentence with the British model (not just exist on disk).
+if voice_out=$("$HOME/.local/bin/mk-voice" check 2>&1); then
+    ok "Greeting voice: ${voice_out#✔ }"
+else
+    warn "Greeting voice: Piper can't speak, so espeak-ng (robotic) is used" "${voice_out//$'\n'/ | }  --  fix: mk-voice install"
+fi
 
 section "Apps and packages"
 if [[ -d "$repo/assets/applications" ]]; then

@@ -7,6 +7,8 @@
   mk-voice file TEXT  render TEXT if needed and print its WAV (no playback)
   mk-voice install    install the natural British voice (Piper, ~260 MB, no sudo)
   mk-voice remove     remove it again (back to espeak-ng)
+  mk-voice check      really synthesise a sentence with Piper (exit 1 if it can't); prints why
+  mk-voice test       render the greeting with Piper and play that exact WAV; prints engine, model, path
   mk-voice status     which voice and greeting are in use
 """
 import os
@@ -44,7 +46,15 @@ if __name__ == "__main__":
             print(welcome.render(force=True) or "No voice engine (install espeak-ng)")
         elif command == "install":
             welcome.install_natural_voice()
-            print("✔ Natural voice installed. Hear it: mk welcome test")
+            print("✔ Natural voice installed (Piper really synthesised a test sentence). Hear it: mk-voice test")
+        elif command == "check":
+            ok, detail = welcome.verify_piper()
+            print(("✔ " if ok else "[-] ") + detail)
+            sys.exit(0 if ok else 1)
+        elif command == "test":
+            wav = welcome.render(force=True, strict=True)
+            print(f"Engine: {welcome.engine()} · model: {welcome.MODEL.name} · file: {wav}")
+            welcome.play(wav)
         elif command == "remove":
             welcome.remove_natural_voice()
             print("✔ Removed; using espeak-ng")
@@ -58,4 +68,5 @@ if __name__ == "__main__":
             sys.exit(2)
     except Exception as error:  # noqa: BLE001 - report any failure plainly
         print(f"[-] {error}", file=sys.stderr)
+        sys.exit(1)
         sys.exit(1)

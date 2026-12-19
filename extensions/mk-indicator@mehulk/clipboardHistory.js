@@ -404,7 +404,8 @@ export class ClipboardHistory {
         } catch (e) {
             console.warn(`mk-indicator: clipboard grab: ${e.message}`);
         }
-        if (!grab || ((grab.get_seat_state?.() ?? Clutter.GrabState.ALL) & Clutter.GrabState.KEYBOARD) === 0) {
+        // Clutter.GrabState is not exposed on every GNOME build (51.2 has none): KEYBOARD is bit 2.
+        if (!grab || ((grab.get_seat_state?.() ?? 3) & 2) === 0) {
             if (grab)
                 Main.popModal(grab);
             this._root.visible = false;

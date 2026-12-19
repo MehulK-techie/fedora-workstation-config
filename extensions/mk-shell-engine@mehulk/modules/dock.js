@@ -632,14 +632,18 @@ export class Dock {
             this._tip = null;
             return;
         }
+        if (!this._actor || !this._actor.get_stage()) {     // not on the stage (shutdown, hidden): no theme node to query
+            this._tooltip(null);
+            return;
+        }
         if (!this._tip) {
             this._tip = new St.Label({style_class: 'mk-dock-tooltip', opacity: 0});
             Main.uiGroup.add_child(this._tip);
             this._tip.ease({opacity: 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         }
         this._tip.text = item.name;
-        const r = rect(item.button);
-        if (!r) {
+        const r = item.button.get_stage() ? rect(item.button) : null;
+        if (!r || !this._tip.get_stage()) {
             this._tooltip(null);
             return;
         }

@@ -2,6 +2,15 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Live-desktop fixes (round 3)
+- **Super+V:** `Clutter.GrabState` does not exist on GNOME 51.2 (`GrabState is undefined` in `_showUnsafe`): the grab check uses the numeric seat-state bits, in the Clipboard Deck and in `modal.js`.
+- **Shutdown errors:** the microphone toggle, preset button and dock tooltip are destroyed idempotently and never queried off the stage.
+- **Updates now show:** `sync.sh` prints a LOG OUT AND BACK IN notice when the installed extension code is newer than the running shell (Wayland cannot reload it); `mk doctor` checks the same. New `--apply-preset NAME` and `--reset-panel`. Alt+Tab all-workspaces, the notification-tray key and missing command shortcuts are re-asserted on every sync (before, an update never repaired them).
+- **Keys:** Super+Left/Right tile (the schema was `org.gnome.mutter.keybindings`, so they were skipped); Super+1-5 go to a desktop, Super+Shift+1-5 move the window there, Super+Return opens a terminal (Super+Grave keeps the scratchpad). Dock apps 1-5 moved to Super+Ctrl+1-5; Super+Shift+3/4 no longer take screenshots.
+- **Look:** capsules 0.88, one slate-indigo accent for Quick Settings, bar buttons, calendar chips and the Overview search and workspace strip; no Wallpaper Bg Play toggle while the live wallpaper is off.
+- **Voice:** Piper's real stderr is shown, the voice must be a British en_GB model, `mk-voice install` fails loudly, `mk-voice check|test`, and `mk doctor` runs a real synthesis.
+- **Brightness:** `~/.config/mk-workstation/no-osd-hook` failsafe; see docs/BRIGHTNESS.md.
+
 ### GNOME 51 overhaul (shell engine)
 - **Alt+Tab look:** obsidian glass card with 14/10 px radii, larger thumbnails (280 px), a soft accent ring (1 px, 55 %) that glides to the selection in 140 ms instead of jumping. Super+Tab already uses the same tokens.
 - **`mk ram`:** memory snapshot, a reversible trim (masks per-user indexer/Evolution/gvfs-monitor services; `mk ram restore` undoes it) and `mk ram llm` prep notes. No root, no power or kernel changes.

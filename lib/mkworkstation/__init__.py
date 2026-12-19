@@ -310,9 +310,13 @@ def apply_all(verbose=False, only_new=None):
         except OSError:
             pass
     applied = []
+    registered = set(Gio.Settings.new(MEDIA_KEYS).get_strv("custom-keybindings"))
     for shortcut in shortcuts:
         if only_new and shortcut.ident in done:
-            continue
+            # self-heal: a command shortcut whose slot vanished from GNOME's list (a restore, a reset)
+            # is put back, though the ledger says it was applied once
+            if shortcut.kind != "custom" or f"{CUSTOM_BASE}mk-{shortcut.custom_id}/" in registered:
+                continue
         if not apply(shortcut):
             skipped.append(shortcut.label)
         else:

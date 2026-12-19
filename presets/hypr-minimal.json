@@ -1,10 +1,10 @@
 {
   "name": "HyprMinimal",
-  "description": "An ultra-slim sharp bar along the edge, minimal telemetry, crisp workspace dots, a flat compact dock.",
+  "description": "Hyprland feel: three slim floating glass capsules, workspace pills, crisp focus ring, a flat compact dock.",
   "engine": {
     "shell-preset": "hypr-minimal",
-    "top-bar-style": "edge",
-    "panel-backdrop-mode": "adaptive-solid",
+    "top-bar-style": "islands",
+    "panel-backdrop-mode": "none",
     "panel-blur-enabled": false,
     "panel-blur-sigma": 0,
     "panel-tint-opacity": 0,

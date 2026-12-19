@@ -58,7 +58,9 @@ const MicToggle = GObject.registerClass({GTypeName: 'MkMicToggle'}, class MicTog
     }
 
     _follow() {
-        if (this._muteId)
+        if (this._destroyed)
+            return;
+        if (this._muteId && this._stream)
             this._stream.disconnect(this._muteId);
         this._muteId = 0;
         this._stream = this._control.get_default_source();
@@ -69,6 +71,8 @@ const MicToggle = GObject.registerClass({GTypeName: 'MkMicToggle'}, class MicTog
     }
 
     _sync() {
+        if (this._destroyed)
+            return;
         const on = !!this._stream && !this._stream.is_muted;
         this.checked = on;
         this.subtitle = !this._stream ? 'None' : on ? 'On' : 'Muted';
@@ -76,10 +80,23 @@ const MicToggle = GObject.registerClass({GTypeName: 'MkMicToggle'}, class MicTog
     }
 
     destroy() {
-        if (this._muteId)
-            this._stream.disconnect(this._muteId);
-        this._control.disconnect(this._controlId);
-        this._control.disconnect(this._stateId);
+        // Idempotent and shutdown-safe: the shell may destroy this twice or after the mixer is gone.
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+        try {
+            if (this._muteId && this._stream)
+                this._stream.disconnect(this._muteId);
+        } catch (_e) { /* stream already disposed */ }
+        this._muteId = 0;
+        this._stream = null;
+        try {
+            if (this._controlId)
+                this._control.disconnect(this._controlId);
+            if (this._stateId)
+                this._control.disconnect(this._stateId);
+        } catch (_e) { /* mixer already disposed */ }
+        this._controlId = this._stateId = 0;
         super.destroy();
     }
 });
@@ -129,7 +146,7 @@ export class ControlCenter {
             this._mic = new SystemIndicator();
             this._mic.quickSettingsItems.push(new MicToggle());
             const suite = suiteSettings();
-            if (suite?.settings_schema.has_key('wallpaper-background-play'))
+            if (suite?.settings_schema.has_key('wallpaper-background-play') && suite.get_string('desktop-wallpaper-path'))   // (live wallpaper off: no toggle)
                 this._mic.quickSettingsItems.push(new BgPlayToggle(suite));
             this._qs.addExternalIndicator(this._mic);
         } catch (e) {

@@ -468,3 +468,43 @@
 .mk-clock-controls { spacing: 2px; margin-left: 4px; }
 .mk-clock-control { padding: 3px; border-radius: 999px; color: rgba(255, 255, 255, 0.8); transition-duration: 130ms; }
 .mk-clock-control:hover, .mk-clock-control:focus { background-color: rgba(255, 255, 255, 0.14); color: #ffffff; }
+
+/* ===== Obsidian pass: no stock GNOME blue, no pale panels =====================================
+   One muted slate-indigo accent for the shell chrome (Quick Settings, bar buttons, calendar, the
+   Overview). It is fixed on purpose: St has no variables, and the system accent is GNOME blue. */
+#panel.mk-islands #panelLeft, #panel.mk-islands #panelCenter, #panel.mk-islands #panelRight {
+  background-color: rgba(14, 15, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; }
+#panel.mk-islands #panelLeft { background-color: transparent; border: none; }
+#panel.mk-islands .panel-button, #panel.mk-islands .panel-button:focus { background-color: transparent; color: #f2f6ff; }
+#panel.mk-islands .panel-button:hover { background-color: rgba(255, 255, 255, 0.10); }
+#panel.mk-islands .panel-button:active, #panel.mk-islands .panel-button:checked, #panel.mk-islands .panel-button:focus:hover {
+  background-color: rgba(124, 131, 196, 0.28); color: #ffffff; }
+#panel.mk-islands .panel-button .system-status-icon, #panel.mk-islands .panel-button StIcon { color: #f2f6ff; icon-shadow: none; }
+#panel.mk-islands .panel-button StLabel { color: #f2f6ff; }
+.quick-settings.mk-bento { background-color: rgba(14, 15, 20, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; }
+.mk-bento .quick-toggle:checked, .mk-bento .quick-toggle:checked:hover, .mk-bento .quick-toggle:checked:focus,
+.mk-bento .quick-toggle-has-menu:checked .quick-toggle, .mk-bento .quick-toggle-has-menu .quick-toggle:checked {
+  color: #ffffff; background-color: rgba(124, 131, 196, 0.22); border: 1px solid rgba(124, 131, 196, 0.45);
+  box-shadow: inset 0 0 12px 0 rgba(124, 131, 196, 0.16); }
+.mk-bento .quick-toggle:checked .quick-toggle-icon { color: #c9cdf2; }
+.mk-bento .quick-slider .slider { color: rgba(124, 131, 196, 0.95); -barlevel-active-background-color: rgba(124, 131, 196, 0.95); }
+.mk-bento .quick-toggle-has-menu:checked .quick-toggle-menu-button, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
+  background-color: rgba(124, 131, 196, 0.22); border: 1px solid rgba(124, 131, 196, 0.45); }
+/* date menu: today's disc, the quick-time chips and the math bar in the same slate-indigo */
+.mk-cal .calendar .calendar-today, .mk-cal .calendar .calendar-today:selected,
+.mk-cal .calendar .calendar-day-base.calendar-today { background-color: rgba(124, 131, 196, 0.85); color: #ffffff; }
+.mk-cal .calendar .calendar-day-base:selected { background-color: rgba(124, 131, 196, 0.30); color: #ffffff; }
+.mk-cal-chip, .mk-cal-chip.button { background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.10);
+  color: rgba(242, 246, 255, 0.9); box-shadow: none; }
+.mk-cal-chip:hover, .mk-cal-chip:focus { background-color: rgba(124, 131, 196, 0.30); border-color: rgba(124, 131, 196, 0.5); color: #ffffff; }
+.mk-cal-math-answer:hover, .mk-cal-math-answer:focus { background-color: rgba(124, 131, 196, 0.30); }
+.mk-cal-math { margin-top: 12px; margin-bottom: 4px; }
+.mk-cal-chips { margin-top: 6px; margin-bottom: 8px; spacing: 6px; }
+.mk-clip-shelf-title { margin-top: 10px; margin-bottom: 4px; }
+/* Overview: a dark tinted frame (no blur needed) and a dark search bar */
+#overviewGroup .search-entry, .overview-controls .search-entry, StEntry.search-entry {
+  background-color: rgba(14, 15, 20, 0.78); color: #f2f6ff; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: none; }
+#overviewGroup .search-entry:focus, StEntry.search-entry:focus { border-color: rgba(124, 131, 196, 0.55); }
+.workspace-thumbnail, .workspace-thumbnails .workspace-thumbnail { background-color: rgba(14, 15, 20, 0.80); border-radius: 10px; }
+.workspace-thumbnail.active, .workspace-thumbnails .workspace-thumbnail:active { border: 2px solid rgba(124, 131, 196, 0.8); }
+.ws-switcher-indicator, .workspace-thumbnails .ws-switcher-indicator { background-color: rgba(124, 131, 196, 0.8); }

@@ -53,10 +53,15 @@ export class Island {
         }
 
         // GNOME's OSD: every call goes here instead (restored on destroy)
+        // Failsafe: `touch ~/.config/mk-workstation/no-osd-hook` and the next login leaves GNOME's own
+        // volume / brightness pop-up alone (to tell whether a crash comes from this hook).
         const osd = Main.osdWindowManager;
         this._osd = osd;
         this._savedShow = osd.show;
-        osd.show = (_monitor, gicon, label, level, maxLevel) => {
+        const hookOff = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'mk-workstation', 'no-osd-hook'])).query_exists(null);
+        if (hookOff)
+            console.warn('mk-shell-engine: island: OSD hook disabled by ~/.config/mk-workstation/no-osd-hook');
+        else osd.show = (_monitor, gicon, label, level, maxLevel) => {
             // GNOME calls this on every brightness / volume step (and once per monitor): never throws
             // into the caller, and a level that isn't a finite number is shown as no bar
             try {

@@ -690,7 +690,7 @@ export class MediaTile {
         this._art.style = `background-image: url("${uri}"); background-size: cover; border-radius: 18px;
             box-shadow: 0 10px 36px 4px rgba(${glow},0.45);`;
         this._disc.style = `background-image: url("${uri}"); background-size: cover; border-radius: 12px;
-            border: 2px solid rgba(255,255,255,0.25);`;
+            border: 1px solid rgba(255,255,255,0.22); box-shadow: inset 0 0 0 1px rgba(14,15,20,0.55);`;
         // The art often arrives after the pill showed: fill it in then.
         this._artStyle = `background-image: url("${uri}"); background-size: cover;`;
         if (this._pillArt)

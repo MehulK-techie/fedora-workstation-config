@@ -131,6 +131,32 @@ def model_problem():
     return None
 
 
+def fix_model_json():
+    """The standalone Piper (libpiper_phonemize 1.2.0) aborts with "Phonemes must be one codepoint"
+    on a voice JSON whose phoneme_id_map has multi-codepoint keys (en_GB-alan-medium has five
+    diphthongs, "aɪ" "aʊ" "ɔɪ" "eɪ" "oʊ", ids 161-165). That Piper never emits them as one phoneme
+    (it splits a diphthong into its codepoints, each with its own entry), so dropping those keys changes
+    no output. The original is kept once as .orig. Returns the number of keys dropped."""
+    meta = Path(str(MODEL) + ".json")
+    try:
+        data = json.loads(meta.read_text())
+        ids = data.get("phoneme_id_map", {})
+    except (OSError, ValueError):
+        return 0
+    bad = [key for key in ids if len(key) != 1]
+    if not bad:
+        return 0
+    backup = Path(str(meta) + ".orig")
+    if not backup.exists():
+        shutil.copy(meta, backup)
+    for key in bad:
+        del ids[key]
+    tmp = meta.with_suffix(".part")
+    tmp.write_text(json.dumps(data, ensure_ascii=False))
+    os.replace(tmp, meta)
+    return len(bad)
+
+
 def synth_piper(text, out, length_scale="1.08"):
     """Run Piper once. Raises RuntimeError carrying Piper's real stderr when it fails."""
     command = piper_cmd()
@@ -139,6 +165,8 @@ def synth_piper(text, out, length_scale="1.08"):
     problem = model_problem()
     if problem:
         raise RuntimeError(problem)
+    if command == PIPER_BIN:
+        fix_model_json()                      # (idempotent: a no-op once the keys are gone)
     try:
         done = subprocess.run([str(command), "-m", str(MODEL), "-f", str(out), "--length_scale", length_scale,
                                "--sentence_silence", "0.25"], input=text, text=True, capture_output=True,
@@ -296,6 +324,9 @@ def install_natural_voice(progress=print):
     problem = model_problem()
     if problem:
         raise RuntimeError(f"The British voice isn't usable: {problem}")
+    dropped = fix_model_json() if piper_cmd() == PIPER_BIN else 0
+    if dropped:
+        progress(f"Voice JSON: dropped {dropped} multi-codepoint diphthong keys the standalone Piper rejects (original kept as .orig)")
     progress("Testing Piper with a real sentence...")
     ok, detail = verify_piper()
     if not ok:

@@ -16,6 +16,7 @@
 - **Updates now show:** `sync.sh` prints a LOG OUT AND BACK IN notice when the installed extension code is newer than the running shell (Wayland cannot reload it); `mk doctor` checks the same. New `--apply-preset NAME` and `--reset-panel`. Alt+Tab all-workspaces, the notification-tray key and missing command shortcuts are re-asserted on every sync (before, an update never repaired them).
 - **Keys:** Super+Left/Right tile (the schema was `org.gnome.mutter.keybindings`, so they were skipped); Super+1-5 go to a desktop, Super+Shift+1-5 move the window there, Super+Return opens a terminal (Super+Grave keeps the scratchpad). Dock apps 1-5 moved to Super+Ctrl+1-5; Super+Shift+3/4 no longer take screenshots.
 - **Look:** capsules 0.88, one slate-indigo accent for Quick Settings, bar buttons, calendar chips and the Overview search and workspace strip; no Wallpaper Bg Play toggle while the live wallpaper is off.
+- **Voice (fix):** the alan-medium JSON has five multi-codepoint diphthong keys that make the standalone Piper abort (exit -6, "Phonemes must be one codepoint"); install and every synthesis now drop them (original kept as `.orig`).
 - **Voice:** Piper's real stderr is shown, the voice must be a British en_GB model, `mk-voice install` fails loudly, `mk-voice check|test`, and `mk doctor` runs a real synthesis.
 - **Brightness:** `~/.config/mk-workstation/no-osd-hook` failsafe; see docs/BRIGHTNESS.md.
 

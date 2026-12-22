@@ -133,6 +133,7 @@ def check_dock():
         ok(x > 300 and y > 900, f"the dock is at {x}, {y}")
         shown = f"{DOCK}._actor.mapped && {DOCK}._actor.opacity > 200 && {DOCK}._actor.get_paint_opacity() > 200"
         ok(s.js(shown), "no dock on an empty desktop")
+        s.run("await sleep(1000);")          # (startupDesktop.js closes an Overview that opens by itself at login)
         s.run("Main.overview.show();")
         s.wait(f"!({shown})", 4)
         s.run("await sleep(600);")

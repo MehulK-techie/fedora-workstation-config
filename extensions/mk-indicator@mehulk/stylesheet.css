@@ -280,7 +280,7 @@
     background-color: rgba(255, 255, 255, 0.08); }
 
 /* Task badge (taskBadge.js) */
-#panel .panel-button.mk-task-badge { -natural-hpadding: 0; -minimum-hpadding: 0; font-size: 0.85em; font-weight: 700; padding: 0 8px; margin: 0 3px; border-radius: 99px; border-width: 0; box-shadow: none;
+#panel .panel-button.mk-task-badge { -natural-hpadding: 8px; -minimum-hpadding: 8px; font-size: 0.85em; font-weight: 700; padding: 0 8px; margin: 0 3px; border-radius: 99px; border-width: 0; box-shadow: none;
   color: #ffffff; background-color: rgba(255, 255, 255, 0.14); }
 #panel .panel-button.mk-task-badge:hover, #panel .panel-button.mk-task-badge:active, #panel .panel-button.mk-task-badge:checked { background-color: rgba(255, 255, 255, 0.24); }
 
@@ -347,5 +347,5 @@
 .mk-clip-search { border-radius: 10px; }
 
 /* task pill: natural width, never cut (no max-width, no ellipsis), text centred in the capsule */
-#panel .panel-button.mk-task-badge StLabel { min-width: 0; max-width: none; line-height: 1.1em; }
+#panel .panel-button.mk-task-badge StLabel { min-width: 0; line-height: 1.1em; }
 #panel .panel-button.mk-task-badge StBoxLayout { spacing: 5px; }

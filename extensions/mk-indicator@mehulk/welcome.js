@@ -808,6 +808,8 @@ export class Welcome {
         for (const [source, id] of this._sourceIds ?? [])
             source.disconnect(id);
         this._sourceIds = null;
+        // (GNOME leaves a toggle's menu to the garbage collector, which never frees its items)
+        this._toggle?.menu.destroy();
         this._toggle?.destroy();
         this._toggle = null;
         this._indicator?.destroy();

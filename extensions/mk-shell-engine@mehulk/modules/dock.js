@@ -256,6 +256,7 @@ export class Dock {
         });
         this._ids.push([{disconnect: () => stopAccent()}, 0]);
         this._fill();
+        this._place();              // (now: its first width change comes a frame late, and until then it'd sit at 0,0)
         this._followFocus();
     }
 

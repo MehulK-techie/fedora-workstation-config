@@ -968,11 +968,21 @@ class Backdrop {
             (w.get_window_type() === Meta.WindowType.NORMAL || w.get_window_type() === Meta.WindowType.DIALOG));
     }
 
+    _maximized() {
+        if (Main.overview.visible)
+            return false;
+        const ws = global.workspace_manager.get_active_workspace(), primary = Main.layoutManager.primaryIndex;
+        return ws.list_windows().some(w => !w.minimized && w.get_monitor() === primary && w.showing_on_its_workspace() &&
+            (w.is_maximized?.() ?? w.get_maximized() === Meta.MaximizeFlags.BOTH));
+    }
+
     _sync() {
         const mode = this._settings.get_string('panel-backdrop-mode');
         // 'none': no strip at all, the capsules float over the wallpaper
         (mode === 'none' ? Main.panel.remove_style_class_name : Main.panel.add_style_class_name).call(Main.panel, 'mk-backdrop-frost');
-        const solid = mode === 'adaptive-solid' && this._covered();
+        // a maximized window: a solid strip whatever the mode, so the bar reads as one with it instead of
+        // capsules over whatever's behind; the capsules float again once nothing is maximized
+        const solid = (mode === 'adaptive-solid' && this._covered()) || this._maximized();
         (solid ? Main.panel.add_style_class_name : Main.panel.remove_style_class_name).call(Main.panel, 'mk-backdrop-solid');
     }
 

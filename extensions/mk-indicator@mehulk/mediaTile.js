@@ -188,7 +188,7 @@ export class MediaTile {
         this._spin = new Clutter.Timeline({actor: this._disc, duration: SPIN_MS, repeat_count: -1});
         this._spinBase = 0;
         this._spinState = 'stopped';
-        this._spin.connect('new-frame', (t, ms) => {
+        this._spinId = this._spin.connect('new-frame', (t, ms) => {
             this._disc.rotation_angle_z = this._spinBase + (ms / SPIN_MS) * 360;
         });
         // the song-changed pill: never over a full-screen window
@@ -443,7 +443,7 @@ export class MediaTile {
         if (was !== 'playing')
             return;
         const disc = this._disc;
-        this._spin.stop();
+        this._spin?.stop();
         disc.remove_transition('rotation-angle-z');
         if (!St.Settings.get().enable_animations)
             return;
@@ -454,7 +454,7 @@ export class MediaTile {
 
     _spinStop() {
         this._spinState = 'stopped';
-        this._spin.stop();
+        this._spin?.stop();
         const disc = this._disc;
         disc.remove_transition('rotation-angle-z');
         const angle = disc.rotation_angle_z % 360;
@@ -959,6 +959,10 @@ export class MediaTile {
         this._pill?.destroy();
         this._pill = this._pillArt = null;
         this._spin?.stop();
+        if (this._spinId)
+            this._spin.disconnect(this._spinId);
+        this._spin = null;
+        this._spinId = 0;
         this._session?.abort();
         this._button = null;
     }

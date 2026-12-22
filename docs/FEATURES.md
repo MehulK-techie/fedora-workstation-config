@@ -112,18 +112,9 @@ Installed for your GNOME version and restored with MK's settings.
 
 | Extension | By | What MK uses it for |
 | :--- | :--- | :--- |
-| [Dash to Dock](https://extensions.gnome.org/extension/307/dash-to-dock/) | michele_g | The dock: auto-hide, taskbar clicks, running-app dots in app colour |
-| [Blur my Shell](https://extensions.gnome.org/extension/3193/blur-my-shell/) | aunetx | Blurred top bar and dock |
-| [Tiling Assistant](https://extensions.gnome.org/extension/3733/tiling-assistant/) | Leleat | Windows-style snapping, quarters, Snap Assist, Super+Z layouts |
 | [Touchpad Gesture Customization](https://extensions.gnome.org/extension/7850/touchpad-gesture-customization/) | Henry | 3/4-finger gestures for windows, workspaces, overview, volume, desktop |
 | [OCR Text Extractor](https://extensions.gnome.org/extension/8240/text-extractor/) | imshaaz | Copy text from the screen (Super+Alt+T) |
 | [Caffeine](https://extensions.gnome.org/extension/517/caffeine/) | eon | Keep the screen awake |
-| [Transparent Top Bar](https://extensions.gnome.org/extension/3960/transparent-top-bar-adjustable-transparency/) | Gonzague | Clear top bar when no window touches it |
-| [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) | 3v1n0 | Tray icons for apps like Spotify and Zapzap |
-| [Places Status Indicator](https://extensions.gnome.org/extension/8/places-status-indicator/) | fmuellner | Places menu in the top bar |
-| [Impatience](https://extensions.gnome.org/extension/277/impatience/) | gfxmonk | Animations 25% faster |
-| [Compiz alike magic lamp effect](https://extensions.gnome.org/extension/3740/compiz-alike-magic-lamp-effect/) | hermes83 | macOS genie minimize |
-| [Compiz windows effect](https://extensions.gnome.org/extension/3210/compiz-windows-effect/) | hermes83 | Wobbly windows while dragging |
 | [Burn My Windows](https://extensions.gnome.org/extension/4679/burn-my-windows/) | Simon Schneegans | Soft glide when windows open and close |
 | [WACK - Sonoma Lockscreen](https://extensions.gnome.org/extension/9713/wack-sonoma-lockscreen/) | rinzler69 | macOS-style lock screen clock |
 | WACK Shell | rinzler69 | Logo menu and macOS touches (bundled, patched; see THIRD_PARTY.md) |

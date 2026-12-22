@@ -1,6 +1,6 @@
 # Extensions Guide
 
-MK Workstation enables 16 GNOME extensions plus its own small top-bar mark, and restores each one **with its saved settings**. This guide shows what each does and how to change it, whether you prefer clicking or the terminal.
+MK Workstation turns on six GNOME extensions, its own three and three others, **with their saved settings**, beside the ones you already use. It turns five off because they fight MK's own dock, blur and gestures: Dash to Dock, Blur my Shell, Gesturify, Magic Lamp and Burn My Windows. This guide shows what each does and how to change it, whether you prefer clicking or the terminal.
 
 - **Everyone:** [Change an extension in 30 seconds](#change-an-extension-in-30-seconds) · [The extensions](#the-extensions) · [Keep it smooth](#keep-it-smooth)
 - **Tech-savvy:** [How syncing works](#how-syncing-works) · [Command-line tweaking](#command-line-tweaking) · [Add or remove an extension](#add-or-remove-an-extension)
@@ -22,7 +22,6 @@ To switch an extension off, use the toggle next to it in Extension Manager. `mk 
 
 | Extension | What it does | MK settings | Where to change it |
 | :--- | :--- | :--- | :--- |
-| **Blur my Shell** | Frosted-glass blur on the top bar, dock and app grid | On (sync.sh switches it on when installed). Top bar: dynamic blur (`static-blur` false) with its background overridden dynamically (`override-background`, `override-background-dynamically`, `style-panel` 0), so the bar is see-through glass over the desktop and solid over a window; static blur on app folders, and none for Dash to Dock (MK's dock isn't Dash to Dock: that pass only left a rectangle of blurred still wallpaper); blur off in the overview and lock screen; strength 16, brightness 0.75 | Extension Manager ⚙ |
 | **Touchpad Gesture Customization** | macOS-style touchpad gestures | 4 fingers ←/→ switch workspaces (deliberate: `touchpad-speed-scale=0.85`, one desktop per swipe however fast the flick, settling in at least 300 ms; `sync.sh` patches the extension for that), 3 fingers ←/→ switch windows on every workspace, 3 fingers ↑ overview, 4 fingers ↑/↓ maximize / restore, 3-finger pinch volume, 4-finger pinch show desktop; Alt+Tab takes the swipe from the first moment (`alttab-delay=0`), and `sync.sh` patches it so every window takes the same finger travel however many are open | Extension Manager ⚙ |
 | **Text Extractor** | Select any area of the screen and copy its text (OCR inside GNOME) | **Super+Alt+T**; no top-bar icon | Extension Manager ⚙ |
 | **Caffeine** | A coffee-cup toggle in Quick Settings that keeps the screen awake (like PowerToys Awake or Amphetamine) | GNOME default | Click the toggle in Quick Settings |
@@ -42,7 +41,7 @@ Extensions run inside GNOME Shell, so a heavy or broken one can make the whole d
 
 | If you notice… | Try |
 | :--- | :--- |
-| Stutter when opening the overview or app grid | Blur my Shell › keep **static blur** on (MK default) and leave overview blur off |
+| Stutter when opening the overview or app grid | MK Command Centre › Top Bar: turn Frosted Glass off, or pick the `fedora-clean` preset |
 | Top bar CPU use | MK's system monitor reads a handful of kernel files every 2 s; set `INTERVAL=5` in `~/.config/mk-workstation/monitor.conf` if you want it even lighter |
 | Desktop feels slow after a GNOME upgrade | Run `mk doctor`; disable anything it reports as ERROR or OUTDATED |
 | Not sure which extension is the cause | Turn them all off with the main switch in Extension Manager, then enable them one at a time |
@@ -72,8 +71,8 @@ config/enabled-extensions.txt      which extensions to install and enable
 config/extension-settings/*.dconf  each extension's saved settings (one file per extension)
 ```
 
-- **`mk sync`** (or `./sync.sh`) always refreshes MK's own three extensions and compiles every extension's settings schemas. On a fresh install (the first sync on an account, or `./sync.sh --reset-defaults`) it also installs the four third-party ones from extensions.gnome.org (the build for your GNOME version), turns on exactly the seven and every other extension off, and loads the saved settings. After that, your switches and settings are never touched.
-- **`mk export`** writes the seven extensions' settings (those that are on and working) back into those files; anything else you have on stays on this machine only. Home-folder paths become `__USER_HOME__`.
+- **`mk sync`** (or `./sync.sh`) always refreshes MK's own three extensions and compiles every extension's settings schemas. On a fresh install (the first sync on an account, or `./sync.sh --reset-defaults`) it also installs the three third-party ones from extensions.gnome.org (the build for your GNOME version), adds MK's six to the extensions you have on, and loads the saved settings. After that, your switches and settings are never touched.
+- **`mk export`** writes the six extensions' settings (those that are on and working) back into those files; anything else you have on stays on this machine only. Home-folder paths become `__USER_HOME__`.
 
 ---
 

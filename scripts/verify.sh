@@ -9,7 +9,8 @@
 #                                     their own handlers: paste, drag, resize, rotate, save, delete
 #   scripts/verify.sh --shell         + tests/shell/checks.py: both MK extensions in a private, headless GNOME
 #                                     Shell (your own session isn't touched): on / off without leaks, brightness,
-#                                     battery, lock and sleep, dock, top bar, clipboard, every overlay
+#                                     battery, lock and sleep, dock, top bar, clipboard, every overlay;
+#                                     and sync.sh, twice, in a throwaway home (your extensions and keys stay)
 #   scripts/verify.sh --runtime       + the live GNOME session: both MK extensions ACTIVE, the engine's
 #                                     start-up line, and ZERO errors from MK code in this boot's journal
 #   scripts/verify.sh --all           all five
@@ -32,7 +33,7 @@ for arg in "$@"; do
         --all) GUI=1 SHELL_TESTS=1 SHOTS=1 RUNTIME=1 ;;
         --sync) SYNC=1 ;;
         --static) ;;
-        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -173,6 +174,12 @@ if (( SHELL_TESTS )); then
         pass "both extensions in a real GNOME Shell"
     else
         fail "GNOME Shell tests (above)"
+    fi
+    if out=$(tests/shell/sync.sh 2>&1); then
+        pass "sync.sh twice in a throwaway home: $(grep -c '^ok ' <<< "$out") checks"
+    else
+        grep -v '^ok \|dbus-daemon' <<< "$out" | tail -n 25 | sed 's/^/      /'
+        fail "sync.sh in a throwaway home (tests/shell/sync.sh)"
     fi
 fi
 

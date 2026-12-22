@@ -2,11 +2,11 @@
 # ==============================================================================
 # MK Workstation: Master Shortcuts, Performance & UI Synchronizer
 # ==============================================================================
-# Kept so older `mk update` installs keep working. All desktop settings now
-# live in sync.sh; this just runs it (as the desktop user if started via sudo).
+# Kept for anyone who still runs it by name. Every desktop setting lives in
+# sync.sh; this just runs it (as the desktop user if started via sudo).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" ]]; then
     REAL_UID=$(id -u "$SUDO_USER")

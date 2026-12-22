@@ -40,7 +40,6 @@ __pycache__/
 
 # Built apps (scripts/build-apk.sh)
 dist/
-__pycache__/
 *.pyc
 
 # Agent and tool scratch (kept locally, never committed)
@@ -50,29 +49,15 @@ repomix-output.xml
 skills-lock.json
 PROMPT-TEMPLATE.md
 SESSION_FAILURES.md
-.agents/
-.antigravityignore
-repomix-output.xml
-skills-lock.json
-PROMPT-TEMPLATE.md
-SESSION_FAILURES.md
-*.tmp
-*.bak
-__pycache__/
-*.pyc
 
 # Browser & Private Credentials (Never Commit)
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
-logins.json
 logins-backup.json
-key4.db
-cert9.db
 cookies*
 sessionstore*
 zen-sessions*
-.claude/settings.local.json
 
 # browser/zen/ holds only sanitized config: never a profile's databases or secrets
 browser/**/*.sqlite*

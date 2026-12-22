@@ -110,6 +110,17 @@ if ! gsettings get org.gnome.shell enabled-extensions &>/dev/null; then
     exit 1
 fi
 
+# One setting this GNOME doesn't have (a renamed key, an app you removed) is named and skipped: it
+# must not stop the sync halfway.
+gsettings() {
+    local err
+    if [[ "$1" != set ]]; then
+        command gsettings "$@"
+    elif ! err=$(command gsettings "$@" 2>&1); then
+        echo "    [*] Skipped ${2%%:*} $3: ${err%%$'\n'*}"
+    fi
+}
+
 USER_EXT_DIR="$HOME/.local/share/gnome-shell/extensions"
 MEDIA_KEYS="org.gnome.settings-daemon.plugins.media-keys"
 
@@ -223,8 +234,8 @@ find "$BACKUP_DIR" -name 'dconf-*.ini' -printf '%T@ %p\n' | sort -rn | tail -n +
 echo "    [+] Settings snapshot saved (undo with: mk restore)"
 
 # Fresh install or update? ~/.config/mk-workstation/.initialized is written by the first sync.
-#   fresh (no marker, or --reset-defaults): MK's defaults: exactly the curated extensions on,
-#     every other one off; the desktop settings, theme, extension settings and shortcuts below.
+#   fresh (no marker, or --reset-defaults): MK's defaults: the curated extensions added to those
+#     you have on; the desktop settings, theme, extension settings and shortcuts below.
 #   update (the marker is there): MK's code is refreshed (bin/, lib/, its three extensions, their
 #     schemas), new MK shortcuts are added, and nothing you set is touched: extension switches,
 #     settings, wallpaper, keys.
@@ -247,7 +258,7 @@ fi
 if (( ! FRESH )); then
     echo "    [*] Update: MK's code is refreshed; your extensions, settings and keys stay as they are"
 fi
-# The extensions MK uses, and only these (fresh install / --reset-defaults turns exactly these on)
+# The extensions MK uses (a fresh install or --reset-defaults turns these on, beside your own)
 CURATED_EXTENSIONS=(mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com
     caffeine@patapon.info text-extractor@imshaaz21.github.com
     touchpad-gesture-customization@coooolapps.com)
@@ -259,15 +270,21 @@ CONFLICTING_EXTENSIONS=(dash-to-dock@micxgx.gmail.com blur-my-shell@aunetx gestu
 
 # 1. Deploy local CLI tools and remember where the repo lives (used by `mk`)
 mkdir -p "$HOME/.local/bin" "$HOME/.config/mk-workstation"
-# Files only: a stray folder (e.g. Python's __pycache__) must not stop the sync.
-find "$SCRIPT_DIR/bin" -maxdepth 1 -type f -exec cp -f {} "$HOME/.local/bin/" \;
-find "$SCRIPT_DIR/bin" -maxdepth 1 -type f -printf '%f\n' | while read -r tool; do
+# Files only: a stray folder (e.g. Python's __pycache__) must not stop the sync. Each tool is
+# replaced as a new file, never written over: `mk sync` runs from ~/.local/bin/mk itself, and bash
+# reads a script as it goes. CHANGED_TOOLS: for the "close and open again" note at the end.
+CHANGED_TOOLS=()
+while IFS= read -r tool; do
+    cmp -s "$SCRIPT_DIR/bin/$tool" "$HOME/.local/bin/$tool" || CHANGED_TOOLS+=("$tool")
+    cp --remove-destination "$SCRIPT_DIR/bin/$tool" "$HOME/.local/bin/$tool"
     chmod +x "$HOME/.local/bin/$tool"
-done
+done < <(find "$SCRIPT_DIR/bin" -maxdepth 1 -type f ! -name '*.pyc' -printf '%f\n' | sort)
 # The tools' shared Python libraries (lib/mkworkstation, apps/common/mkcommon), the defaults
 # they read (shortcuts, brand, config.json's defaults and schema), the design system and presets
 MK_SHARE="$HOME/.local/share/mk-workstation"
 mkdir -p "$MK_SHARE"
+LIB_CHANGED=0
+diff -rq -x __pycache__ "$SCRIPT_DIR/lib/mkworkstation" "$MK_SHARE/lib/mkworkstation" &> /dev/null || LIB_CHANGED=1
 rm -rf "${MK_SHARE:?}/lib" "${MK_SHARE:?}/config" "${MK_SHARE:?}/assets" "${MK_SHARE:?}/theme" "${MK_SHARE:?}/presets"
 cp -r "$SCRIPT_DIR/lib" "$SCRIPT_DIR/config" "$SCRIPT_DIR/assets" "$SCRIPT_DIR/theme" "$SCRIPT_DIR/presets" "$MK_SHARE/"
 cp -r "$SCRIPT_DIR/apps/common/mkcommon" "$MK_SHARE/lib/"
@@ -550,7 +567,7 @@ RestartSec=10
 [Install]
 WantedBy=graphical-session.target
 UNIT
-    systemctl --user daemon-reload 2>/dev/null
+    systemctl --user daemon-reload &>/dev/null || true
     systemctl --user enable mk-power.service &>/dev/null || true
     systemctl --user restart mk-power.service &>/dev/null || true
 fi
@@ -679,7 +696,7 @@ if [[ -f "$HOME/.config/systemd/user/mk-blur-fix.service" ]]; then
 fi
 
 # Remember which packages existed before MK, so `mk save` can spot new ones.
-"$HOME/.local/bin/mk-apps" baseline
+"$HOME/.local/bin/mk-apps" baseline || echo "    [*] Couldn't list the installed packages (mk save will ask for them later)"
 
 # 2. GNOME Extensions (list in config/enabled-extensions.txt, written by `mk export`)
 echo "==> Installing and enabling GNOME extensions..."
@@ -752,19 +769,25 @@ if [[ -f "$GESTURE_WS" ]] && ! grep -q 'MK: one desktop per swipe' "$GESTURE_WS"
     echo "    [+] Desktop swipes: one desktop at a time, weighted (after logging in again)"
 fi
 
+# refresh_extension UUID: the repo's copy takes the installed one's place, whole, with its schemas
+# compiled (built aside first: a sync that's interrupted never leaves half an extension)
+refresh_extension() {
+    local uuid=$1 staging
+    [[ -d "$USER_EXT_DIR/$uuid" ]] || NEW_EXTENSIONS=1
+    staging=$(mktemp -d "$HOME/.local/share/gnome-shell/.mk-staging.XXXXXX")
+    cp -r "$SCRIPT_DIR/extensions/$uuid" "$staging/new"
+    glib-compile-schemas "$staging/new/schemas" || true
+    if [[ -d "$USER_EXT_DIR/$uuid" ]]; then mv "$USER_EXT_DIR/$uuid" "$staging/old"; fi
+    mv "$staging/new" "$USER_EXT_DIR/$uuid"
+    rm -rf "$staging"
+}
 # This project's own top-bar watermark: always refresh it so repo updates land.
 MK_INDICATOR="mk-indicator@mehulk"
-[[ -d "$USER_EXT_DIR/$MK_INDICATOR" ]] || NEW_EXTENSIONS=1
-rm -rf "${USER_EXT_DIR:?}/$MK_INDICATOR"
-cp -r "$SCRIPT_DIR/extensions/$MK_INDICATOR" "$USER_EXT_DIR/"
-glib-compile-schemas "$USER_EXT_DIR/$MK_INDICATOR/schemas" || true
+refresh_extension "$MK_INDICATOR"
 # MK Shell Engine: MK's own shell pieces (snap layouts now; its dock and blur
 # start only while Dash to Dock / Blur my Shell are off). Refreshed the same way.
 MK_ENGINE="mk-shell-engine@mehulk"
-[[ -d "$USER_EXT_DIR/$MK_ENGINE" ]] || NEW_EXTENSIONS=1
-rm -rf "${USER_EXT_DIR:?}/$MK_ENGINE"
-cp -r "$SCRIPT_DIR/extensions/$MK_ENGINE" "$USER_EXT_DIR/"
-glib-compile-schemas "$USER_EXT_DIR/$MK_ENGINE/schemas" || true
+refresh_extension "$MK_ENGINE"
 # config.json -> the engine: modules you turned off always; the preset's look on a fresh install,
 # or when config.json names a preset other than the one applied last (so a re-sync never undoes
 # the tweaks you made in MK Control Center since)
@@ -807,10 +830,7 @@ fi
 # behind its gear in Extension Manager. Refreshed from the repo like the engine;
 # switched on or off by you in Extension Manager.
 MK_LOCK="wack-sonoma-lockscreen@rinzler69-wastaken.github.com"
-[[ -d "$USER_EXT_DIR/$MK_LOCK" ]] || NEW_EXTENSIONS=1
-rm -rf "${USER_EXT_DIR:?}/$MK_LOCK"
-cp -r "$SCRIPT_DIR/extensions/$MK_LOCK" "$USER_EXT_DIR/"
-glib-compile-schemas "$USER_EXT_DIR/$MK_LOCK/schemas" || true
+refresh_extension "$MK_LOCK"
 # The desktop live wallpaper is OFF by default: a video behind the shell covered the top bar and the
 # dock and flickered on the Overview. LOCK_SCHEMA's desktop-wallpaper-path stays empty (GNOME's own
 # static wallpaper) and the old carry-over from ~/.config/mk/wallpaper.json is gone. Once per install
@@ -901,16 +921,15 @@ if first_time "top-bar-floating-islands-v1"; then
     echo "    [+] Top bar: floating islands (no full-width strip behind them)"
 fi
 
-# Fresh install: exactly the curated extensions on, every other one off (GNOME's own included);
-# an update leaves your switches exactly as they are.
+# Fresh install: MK's extensions are added to the ones you have on; an update leaves your switches
+# exactly as they are. Your list is never replaced: only CONFLICTING_EXTENSIONS are ever taken off it.
 if (( FRESH )); then
-    list=$(printf "'%s', " "${CURATED_EXTENSIONS[@]}")
-    gsettings set org.gnome.shell enabled-extensions "[${list%, }]"
+    gsettings_append org.gnome.shell enabled-extensions "${CURATED_EXTENSIONS[@]}"
     gsettings_remove org.gnome.shell disabled-extensions "${CURATED_EXTENSIONS[@]}"
     for uuid in "${CURATED_EXTENSIONS[@]}"; do
         grep -qxF "enable:$uuid" "$APPLIED" || echo "enable:$uuid" >> "$APPLIED"
     done
-    echo "    [+] Extensions on: ${CURATED_EXTENSIONS[*]%%@*} (every other one off)"
+    echo "    [+] Extensions on: ${CURATED_EXTENSIONS[*]%%@*} (added to yours)"
     # Extension managers are tools you open now and then, not dock apps.
     gsettings_remove org.gnome.shell favorite-apps com.mattjakeman.ExtensionManager.desktop org.gnome.Extensions.desktop
 fi
@@ -1315,6 +1334,17 @@ synced=$(git -C "$SCRIPT_DIR" log -1 --format='%h %s' 2> /dev/null | cut -c1-90 
 echo "✔ Workstation configurations synchronized${synced:+ (commit $synced)}."
 if (( NEW_EXTENSIONS )); then
     echo "  New extensions were installed: log out and back in to load them."
+fi
+# MK's windows that are open right now keep the code they started with.
+running=()
+for tool in "$HOME/.local/bin"/{mk-*,camera-controls,show-shortcuts}; do
+    name=${tool##*/}
+    grep -q '^#!.*python3' "$tool" 2> /dev/null || continue
+    (( LIB_CHANGED )) || [[ " ${CHANGED_TOOLS[*]} " == *" $name "* ]] || continue
+    pgrep -u "$(id -u)" -f "^[^ ]*python3?[^ ]* ([^ ]*/)?$name( |\$)" > /dev/null && running+=("$name")
+done
+if (( ${#running[@]} )); then
+    echo "  >> Close and open again, to get the new version: ${running[*]}"
 fi
 # GNOME on Wayland cannot reload extension code in a running session: the shell keeps the code it
 # loaded at login. If the installed files are newer than the running shell, the bar still looks old.

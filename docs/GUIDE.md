@@ -187,7 +187,6 @@ From the repo folder you can use short commands instead of script names:
 | `setup.sh` | System provisioning (root). Ends by running `sync.sh` as the desktop user. |
 | `sync.sh` | **The only place desktop settings are defined.** Runs as your user. |
 | `register-face.sh` | Face unlock wizard: camera detection, tuning, multi-model enrollment, PAM. |
-| `sync-shortcuts.sh` | Compatibility shim that runs `sync.sh`. |
 | `bin/` | Desktop tools copied to `~/.local/bin`, including `mk` and `mk-doctor`. |
 | `apps/` | Package and Flatpak lists read by `setup.sh`. |
 | `extensions/` | This project's own `mk-indicator@mehulk`, plus WACK Shell, which extensions.gnome.org has no GNOME 50 build of (see [THIRD_PARTY.md](../THIRD_PARTY.md)). Every other extension is downloaded. |
@@ -311,7 +310,6 @@ Installed apps and repositories stay. Remove them with `sudo dnf remove <package
 | `DNF package not installed: …` / `Flatpak failed to install: …` | That app isn't available for your system. Remove it from the list in `apps/`, or install an alternative. |
 | `Skipped … (… not installed or too old)` | That extension isn't installed, so its tweak was skipped. Install it with Extension Manager and run `./sync.sh` again. |
 | Extensions don't appear | Log out and back in. GNOME loads new extensions only at login. Run `mk sync` once if an extension you switched off earlier won't come back: sync takes it off GNOME's *disabled* list. |
-| Blur missing right after login, back after locking the screen | Blur my Shell started before the desktop was ready. `mk sync` installs a login helper that re-applies it a few seconds after login; run `mk sync` once, then log out and in. |
 | An extension shows as "outdated" or ERROR | It doesn't support your GNOME version yet. Update it in Extension Manager or switch it off; `mk doctor` lists them. |
 | OCR shortcut does nothing | Run `ocr-snip` in a Terminal to see the error. It needs `tesseract`, `zenity` and `wl-clipboard` (all in `apps/dnf-packages.txt`). |
 | `mk: command not found` | Open a new Terminal. If it persists, run `./sync.sh` from the repo folder. |

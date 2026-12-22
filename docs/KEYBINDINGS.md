@@ -105,7 +105,14 @@ them live and lets you change any of them. Your changes go to
 
 <!-- shortcuts: end -->
 
-Super+L locks the screen (GNOME's own key; MK leaves it alone).
+## Set elsewhere
+
+| Action | Keys | From |
+| :--- | :--- | :--- |
+| Lock the screen | Super+L | GNOME |
+| Quick-action wheel | Super+O | MK Shell Engine |
+| Deep Focus: notifications off, dock away, a 50-minute timer | Super+Alt+F | MK Shell Engine |
+| Close this workspace's windows (5 s to undo) | Super+Shift+Q | MK Workstation Indicator |
 
 ## Touchpad gestures
 

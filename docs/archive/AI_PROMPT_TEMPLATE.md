@@ -44,4 +44,4 @@ Use this context as background knowledge. Feel free to adapt flexibly to any req
 
 ---
 
-For installation and dual-boot preparation steps, see [GUIDE.md](GUIDE.md).
+For installation and dual-boot preparation steps, see [GUIDE.md](../GUIDE.md).

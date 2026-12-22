@@ -8,7 +8,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 # GNOME's own keys that MK leaves alone, and keys other programs need
-RESERVED = {"<super>l": "lock the screen", "<alt><control>left": "Zen's workspaces", "<alt><control>right": "Zen's workspaces"}
+RESERVED = {"<super>l": "lock the screen", "<super>o": "the wheel", "<alt><super>f": "Deep Focus",
+            "<shift><super>q": "close this workspace's windows", "<alt><control>left": "Zen's workspaces", "<alt><control>right": "Zen's workspaces"}
 
 
 def bindings():

@@ -5,26 +5,26 @@ Everything you can press or swipe, in one place. The keyboard tables are generat
 them live and lets you change any of them. Your changes go to
 `~/.config/mk-workstation/shortcuts.conf` and survive updates.
 
+<!-- shortcuts: start (scripts/make-keybindings.py) -->
+
 ## Windows
 
 | Action | Keys |
 | :--- | :--- |
 | Switch windows (all workspaces) | Alt+Tab |
 | Switch apps | Super+Tab |
-| Dock apps 1–9 | Super+1–9 |
-| Go to workspace 1–4 · move the window there | Super+Alt+1–4 · Super+Shift+Alt+1–4 |
 | Switch windows of this app | Alt+` |
 | Close window | Super+Q · Alt+F4 |
-| Snap left half | Super+Left · Super+Keypad 4 |
-| Snap right half | Super+Right · Super+Keypad 6 |
-| Maximize | Super+Up · Super+Keypad 5 |
-| Restore | Super+Down |
-| Snap layouts (then 1-5) | Super+Z |
-| Coder desktop | Super+Shift+Z |
-| Center window | Super+Ctrl+C |
+| Tile left (Hyprland keys too) | Super+Left · Super+H |
+| Tile right | Super+Right |
+| Maximize | Super+Up · Super+K |
+| Restore | Super+Down · Super+J |
+| Snap layouts (1-5 tiles) | Super+Z |
+| Coder desktop (editor, terminal, localhost) | Super+Shift+Z |
 | Always on top | Super+Ctrl+T |
 | Full screen | Super+Ctrl+F |
 | Show desktop | Super+D |
+| Move window to the other screen | Super+Ctrl+Shift+Left |
 
 ## Workspaces
 
@@ -33,25 +33,34 @@ them live and lets you change any of them. Your changes go to
 | Previous workspace | Super+PgUp · Super+Alt+Left · Super+Ctrl+Left |
 | Next workspace | Super+PgDn · Super+Alt+Right · Super+Ctrl+Right |
 | New desktop | Super+End · Super+Ctrl+D |
-| Move window left | Super+Shift+PgUp · Super+Shift+Alt+Left |
-| Move window right | Super+Shift+PgDn · Super+Shift+Alt+Right |
+| Move window to the desktop on the left (and follow it) | Super+Shift+Left · Super+Shift+PgUp · Super+Shift+Alt+Left |
+| Move window to the desktop on the right (and follow it) | Super+Shift+Right · Super+Shift+PgDn · Super+Shift+Alt+Right |
 | Move window to a new desktop | Super+Shift+End · Super+Ctrl+Shift+D |
-| Go to workspace 1 | Super+Alt+1 |
-| Go to workspace 2 | Super+Alt+2 |
-| Go to workspace 3 | Super+Alt+3 |
-| Go to workspace 4 | Super+Alt+4 |
-| Move window to workspace 1 | Super+Shift+Alt+1 |
-| Move window to workspace 2 | Super+Shift+Alt+2 |
-| Move window to workspace 3 | Super+Shift+Alt+3 |
-| Move window to workspace 4 | Super+Shift+Alt+4 |
+| Go to workspace 1 | Super+1 · Super+Alt+1 |
+| Go to workspace 2 | Super+2 · Super+Alt+2 |
+| Go to workspace 3 | Super+3 · Super+Alt+3 |
+| Go to workspace 4 | Super+4 · Super+Alt+4 |
+| Go to workspace 5 | Super+5 · Super+Alt+5 |
+| Move window to workspace 1 | Super+Shift+1 · Super+Shift+Alt+1 |
+| Move window to workspace 2 | Super+Shift+2 · Super+Shift+Alt+2 |
+| Move window to workspace 3 | Super+Shift+3 · Super+Shift+Alt+3 |
+| Move window to workspace 4 | Super+Shift+4 · Super+Shift+Alt+4 |
+| Move window to workspace 5 | Super+Shift+5 · Super+Shift+Alt+5 |
+
+## Media
+
+| Action | Keys |
+| :--- | :--- |
+| Previous track (one press, one skip) | Previous track key |
+| Next track (one press, one skip) | Next track key |
 
 ## Screenshots
 
 | Action | Keys |
 | :--- | :--- |
-| Full screen, instantly (saved and copied) | Print · Super+Print · Super+Shift+3 |
-| Current window | Alt+Print |
-| Pick an area or window | Shift+Print · Super+Shift+S · Super+Shift+4 |
+| Full screen, instantly (saved, copied) | PrtSc · Super+PrtSc |
+| Current window | Alt+PrtSc |
+| Pick an area (taken as you let go) | Super+Shift+S · Shift+PrtSc |
 | Copy text from screen (OCR) | Super+Shift+C |
 | Copy text (Text Extractor) | Super+Alt+T |
 
@@ -63,15 +72,17 @@ them live and lets you change any of them. Your changes go to
 | App grid | Super+A |
 | Quick settings | Super+Shift+A |
 | Notifications | Super+M |
-| Clipboard history | Super+V |
+| Clipboard history (opens at the text cursor) | Super+V |
 | Run a command | Alt+F2 · Super+R |
 | Files | Super+E |
 | Settings | Super+I |
-| Shut down / restart | power-off |
+| Shut down / restart | Super+Backspace · Super+Shift+X |
 | Shut down (asks first) | Ctrl+Alt+End |
 | Restart (asks first) | Ctrl+Alt+Home |
-| Sleep | Ctrl+Alt+Page Down |
+| Sleep | Ctrl+Alt+PgDn |
 | System Monitor | Ctrl+Shift+Esc |
+| Exam mode: no notifications, media paused, quiet power (toggle) | Super+F10 |
+| Switch keyboard layout (Super+Space is the command palette) | Super+Alt+Space · Keyboard key |
 
 ## Apps
 
@@ -79,13 +90,22 @@ them live and lets you change any of them. Your changes go to
 | :--- | :--- |
 | Shortcuts (this window) | Super+/ |
 | Companion: notes, tasks, timer | Super+Shift+N |
+| Scratchpad (the Companion, drop-down) | Super+` |
 | Terminal | Ctrl+Alt+T |
+| Terminal (Hyprland key) | Super+Enter |
 | Web browser | Super+B |
 | MK Notes | Super+N |
 | MK Notes: today's note | Super+Alt+N |
 | MK Notes: quick note | Super+Ctrl+N |
-| Emoji board: search, click, and it's typed where your cursor is | Super+. |
-| Photo Booth: webcam with live looks, stickers, captions; its hardware controls | Super+C |
+| Spidey AI co-worker (its own repo: ./install.sh there first) | Super+Shift+J |
+| Emoji board (types the emoji for you) | Super+. |
+| Wallpaper grid | Super+W |
+| Command palette (windows, actions, math, ? S.P.I.D.E.Y) | Super+Space |
+| Photo Booth (webcam, looks, stickers) | Super+C |
+
+<!-- shortcuts: end -->
+
+Super+L locks the screen (GNOME's own key; MK leaves it alone).
 
 ## Touchpad gestures
 

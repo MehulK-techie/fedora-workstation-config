@@ -124,10 +124,10 @@ def check_bar():
            "the app capsule has no side padding")
         solid = "Main.panel.has_style_class_name('mk-backdrop-solid')"
         ok(not s.js(solid), "a strip without a maximized window")
-        s.run("global.display.focus_window.maximize(); await sleep(700);")
-        ok(s.js(solid), "no solid strip over a maximized window")
-        s.run("global.display.focus_window.unmaximize(); await sleep(700);")
-        ok(not s.js(solid), "the strip stayed")
+        s.run("global.display.focus_window.maximize();")
+        s.wait(solid, 5)          # (never true: no solid strip over a maximized window)
+        s.run("global.display.focus_window.unmaximize();")
+        s.wait(f"!{solid}", 5)    # (never true: the strip stayed)
         quiet(s)
 
 

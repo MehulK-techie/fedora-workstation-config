@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 try:
+    import gi  # noqa: F401  (mkworkstation needs it)
     from PIL import Image
 except ImportError:
     Image = None

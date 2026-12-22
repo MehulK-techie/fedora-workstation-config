@@ -124,7 +124,7 @@ PY
     else
         skip "gjs not installed: shell engine unit tests skipped"
     fi
-    if out=$(python3 -m unittest discover -s tests 2>&1); then
+    if out=$("$PY" -m unittest discover -s tests 2>&1); then
         pass "unit tests: $(grep -oE 'Ran [0-9]+ tests' <<< "$out")"
     else
         printf '%s\n' "$out" | tail -n 30

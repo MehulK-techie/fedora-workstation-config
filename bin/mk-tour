@@ -477,7 +477,7 @@ class Showcase(Adw.ApplicationWindow):
         elif what == "next":
             self.step(1)
         elif what == "clip":
-            self.get_clipboard().set("Hello from the MK Workstation Tour 👋")
+            self.get_clipboard().set("Hello from the MK Workstation Tour")
             self.toast.add_toast(Adw.Toast(title="Copied a line for you: now press Super+V", timeout=5))
         elif what == "face":
             self.try_face()

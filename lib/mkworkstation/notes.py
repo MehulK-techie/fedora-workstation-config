@@ -674,10 +674,10 @@ class Vault:
                 name = html.escape(Path(dest).name)
                 preview = f'<img src="{html.escape(thumb.as_uri())}" alt="{name}">' if thumb else ""
                 return "\n\n" + slot(f'<a class="pdf" href="{html.escape(self.path(dest).as_uri())}">{preview}'
-                                      f'<span>📄 {name}</span></a>') + "\n\n"
+                                      f'<span>{name}</span></a>') + "\n\n"
             if embed and dest:
                 return slot(f'<a class="file" href="{html.escape(self.path(dest).as_uri())}">'
-                            f'📎 {html.escape(Path(dest).name)}</a>')
+                            f'{html.escape(Path(dest).name)}</a>')
             cls = "internal" if dest else "internal unresolved"
             href = "mknote:" + (dest or target) + heading
             return slot(f'<a class="{cls}" href="{html.escape(href)}">{html.escape(label or target + heading)}</a>')

@@ -264,7 +264,7 @@ class Dashboard:
         self.batt_bar.set_value(b["percent"])
         kind = {"conservation": "accent", "charging": "success", "full": "success", "plugged": "accent"}.get(
             b["state"], "warning" if b["percent"] < 20 else None)
-        W.set_pill(self.batt_pill, ("🔌 " if b["ac"] else "") + b["label"], kind)
+        W.set_pill(self.batt_pill, b["label"], kind)
         self.cons_row.set_visible(b["conservation"] is not None)
         if b["conservation"] is not None:
             self.cons_switch.handler_block(self._cons_handler)

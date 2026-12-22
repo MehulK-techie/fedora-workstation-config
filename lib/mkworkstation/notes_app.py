@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import gi
@@ -52,6 +53,7 @@ textview.mk-note-body { font-size: 16px; }
 .mk-slash .hint { opacity: .6; font-size: 12px; }
 .mk-palette row { padding: 8px 12px; }
 .mk-quick textview { font-size: 15px; }
+.mk-note-picture { border-radius: 10px; }
 """
 
 
@@ -139,6 +141,123 @@ class Styler:
         b.apply_tag(self.tags[name], b.get_iter_at_offset(a), b.get_iter_at_offset(z))
 
 
+# ======================================================================= pictures
+class Pictures:
+    """Shows the picture under each line that is only an embed (![[name.png]] or ![](attachments/...)).
+    The text stays plain Markdown: the room is a tag on that line, the picture an overlay in it."""
+
+    LINE = re.compile(r"^\s*!(?:\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|\[[^\]]*\]\(<?([^)>]+)>?\))\s*$")
+    MAX_H, PAD = 420, 10
+
+    def __init__(self, editor):
+        self.ed = editor
+        self.shown = []                      # (mark, widget, height, (name, width, height))
+        self.cache = {}                      # path -> (mtime, texture)
+        self.loading = set()
+        self._place_id = 0
+        self._width = 0
+        editor.view.add_tick_callback(self._watch_width)
+
+    def _watch_width(self, view, _clock):
+        """The column got wider or narrower: the pictures follow it (a cheap comparison per frame drawn)."""
+        if view.get_width() != self._width and view.get_width() > 0:
+            self._width = view.get_width()
+            self.apply()
+        return GLib.SOURCE_CONTINUE
+
+    def clear(self):
+        for mark, widget, _h, _key in self.shown:
+            self.ed.view.remove(widget)
+            if not mark.get_deleted():
+                self.ed.buffer.delete_mark(mark)
+        self.shown = []
+
+    def _texture(self, name):
+        """The picture NAME, or None while it's being read (then apply() runs again)."""
+        vault = self.ed.win.vault
+        rel = vault.resolve(name)
+        if not rel or Path(rel).suffix.lower() not in nv.IMAGE_EXT:
+            return None
+        path = vault.path(rel)
+        try:
+            stamp = path.stat().st_mtime
+        except OSError:
+            return None
+        if self.cache.get(path, (None, None))[0] == stamp:
+            return self.cache[path][1]
+        if path not in self.loading:
+            self.loading.add(path)
+
+            def work():                      # (decoding a big screenshot takes a moment: not on the window's thread)
+                try:
+                    texture = Gdk.Texture.new_from_filename(str(path))
+                except GLib.Error:
+                    texture = None
+                GLib.idle_add(done, texture)
+
+            def done(texture):
+                self.loading.discard(path)
+                self.cache[path] = (stamp, texture)
+                while len(self.cache) > 40:
+                    self.cache.pop(next(iter(self.cache)))
+                self.apply()
+                return GLib.SOURCE_REMOVE
+            threading.Thread(target=work, daemon=True).start()
+        return None
+
+    def apply(self):
+        b, view = self.ed.buffer, self.ed.view
+        want = []
+        for n, line in enumerate(self.ed.text().split("\n")):
+            m = self.LINE.match(line) if "!" in line else None
+            texture = self._texture((m.group(1) or m.group(2)).strip()) if m else None
+            if texture:
+                w, h = texture.get_width(), texture.get_height()
+                k = min(1.0, max(80, view.get_width() - 8) / w, self.MAX_H / h)
+                want.append((n, m.group(0), texture, max(1, round(w * k)), max(1, round(h * k))))
+        same = [(name, w, h) for _n, name, _t, w, h in want] == [key for _m, _w, _h, key in self.shown]
+        if not same:                         # (typing elsewhere keeps the pictures: no flicker)
+            self.clear()
+        table = b.get_tag_table()
+        start, end = b.get_bounds()
+        old = []
+        table.foreach(lambda t: old.append(t) if (t.props.name or "").startswith("picture-") else None)
+        for tag in old:
+            table.remove(tag)
+        for i, (n, name, texture, w, h) in enumerate(want):
+            _ok, a = b.get_iter_at_line(n)
+            z = a.copy()
+            if not z.forward_line():
+                z = b.get_end_iter()
+            tag = f"picture-{h}"
+            if not table.lookup(tag):
+                b.create_tag(tag, pixels_below_lines=h + 2 * self.PAD)
+            b.apply_tag_by_name(tag, a, z)
+            if same:
+                b.move_mark(self.shown[i][0], a)
+                continue
+            pic = Gtk.Picture(paintable=texture, can_shrink=True, css_classes=["mk-note-picture"],
+                              overflow=Gtk.Overflow.HIDDEN, can_target=False)
+            pic.set_size_request(w, h)
+            view.add_overlay(pic, 0, -4000)
+            self.shown.append((b.create_mark(None, a, False), pic, h, (name, w, h)))
+        self.place()
+
+    def place(self):
+        """Each picture into the room under its line, once the text is laid out."""
+        if self.shown and not self._place_id:
+            self._place_id = GLib.timeout_add(30, self._place)
+
+    def _place(self):
+        self._place_id = 0
+        for mark, widget, h, _key in self.shown:
+            it = self.ed.buffer.get_iter_at_mark(mark)
+            it.set_line_offset(0)
+            y, line_h = self.ed.view.get_line_yrange(it)
+            self.ed.view.move_overlay(widget, 0, y + line_h - h - self.PAD)
+        return GLib.SOURCE_REMOVE
+
+
 # ======================================================================= editor
 class Editor(Gtk.Box):
     """The note: a big title, the Markdown body, a footer with the word count."""
@@ -170,6 +289,12 @@ class Editor(Gtk.Box):
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._key)
         self.view.add_controller(keys)
+        self.pictures = Pictures(self)
+        self.view.connect("paste-clipboard", self._paste)
+        drop = Gtk.DropTarget(actions=Gdk.DragAction.COPY)
+        drop.set_gtypes([Gdk.FileList, Gdk.Texture])
+        drop.connect("drop", self._drop)
+        self.view.add_controller(drop)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=28,
                        margin_start=28, margin_end=28)
@@ -212,6 +337,7 @@ class Editor(Gtk.Box):
         self.banner.set_revealed(trashed)
         self.buffer.place_cursor(self.buffer.get_start_iter())
         self.styler.apply()
+        self.pictures.apply()
         self._footer("Saved" if not trashed else "Read-only")
         self.scroller.get_vadjustment().set_value(0)
 
@@ -283,6 +409,7 @@ class Editor(Gtk.Box):
     def _restyle(self):
         self._style_id = 0
         self.styler.apply()
+        self.pictures.apply()
         self.stats.set_label(ed.stats_line(self.text()))
         return GLib.SOURCE_REMOVE
 
@@ -290,6 +417,111 @@ class Editor(Gtk.Box):
         self._save_id = 0
         self.flush()
         return GLib.SOURCE_REMOVE
+
+    # ---- pictures: Ctrl+V, drag and drop, Insert picture
+    def _paste(self, view):
+        if not view.get_editable() or not self.rel:
+            return
+        clipboard = self.get_clipboard()
+        formats = clipboard.get_formats()
+        kind = ed.paste_kind(formats.get_mime_types() or [],
+                             formats.contain_gtype(Gdk.Texture), formats.contain_gtype(Gdk.FileList))
+        if kind == "text":
+            return
+        view.stop_emission_by_name("paste-clipboard")
+        rel = self.rel
+
+        def got_text(c, res):
+            try:
+                text = c.read_text_finish(res)
+            except GLib.Error:
+                text = None
+            if text and self.rel == rel:
+                self.buffer.delete_selection(True, True)
+                self.buffer.insert_at_cursor(text)
+
+        def got_files(c, res):
+            try:
+                files = [Path(f.get_path()) for f in c.read_value_finish(res).get_files() if f.get_path()]
+            except (GLib.Error, AttributeError):
+                files = []
+            if not self.add_files(files):
+                clipboard.read_text_async(None, got_text)     # (not pictures: their names)
+
+        def got_texture(c, res):
+            try:
+                texture = c.read_texture_finish(res)
+            except GLib.Error as error:
+                self.win.toast(f"Couldn't paste the picture: {error.message}")
+                return
+            self.add_picture(lambda: texture.save_to_png_bytes().get_data(), ".png", "Pasted image", rel)
+        if kind == "files":
+            clipboard.read_value_async(Gdk.FileList, GLib.PRIORITY_DEFAULT, None, got_files)
+        else:
+            clipboard.read_texture_async(None, got_texture)
+
+    def _drop(self, _target, value, x, y):
+        if not self.view.get_editable() or not self.rel:
+            return False
+        bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+        _ok, it = self.view.get_iter_at_location(bx, by)
+        self.buffer.place_cursor(it)
+        if isinstance(value, Gdk.FileList):
+            return self.add_files([Path(f.get_path()) for f in value.get_files() if f.get_path()])
+        self.add_picture(lambda: value.save_to_png_bytes().get_data(), ".png", "Dropped image", self.rel)
+        return True
+
+    def add_files(self, files):
+        pictures = [p for p in files if p.suffix.lower() in nv.IMAGE_EXT and p.is_file()]
+        for p in pictures:
+            self.add_picture(p.read_bytes, p.suffix.lower(), p.stem, self.rel)
+        return bool(pictures)
+
+    def add_picture(self, read, ext, stem, rel):
+        """Save the picture in the vault (on a worker thread) and embed it on a line of its own at the
+        cursor. READ gives its bytes. If another note is open by then, it goes at the end of its own."""
+        vault, stamp = self.win.vault, datetime.now()
+
+        def work():
+            try:
+                att, error = vault.save_attachment(read(), ext, f"{stem} {stamp:%Y%m%d-%H%M%S}"), None
+            except (OSError, GLib.Error) as e:
+                att, error = None, str(e)
+            GLib.idle_add(done, att, error)
+
+        def done(att, error):
+            if error:
+                self.win.toast(f"Couldn't add the picture: {error}")
+                return GLib.SOURCE_REMOVE
+            embed = f"![[{Path(att).name}]]"
+            if self.rel != rel:
+                vault.write(rel, vault.read(rel).rstrip("\n") + f"\n\n{embed}\n")
+                self.win.toast(f"Picture added to “{Path(rel).stem}”")
+                return GLib.SOURCE_REMOVE
+            b = self.buffer
+            b.begin_user_action()
+            b.delete_selection(True, True)
+            before = "" if not self.line_before_cursor() else "\n"
+            at = b.get_iter_at_mark(b.get_insert())
+            b.insert_at_cursor(f"{before}{embed}" + ("\n" if at.ends_line() else "\n\n"))
+            b.end_user_action()
+            self.flush()
+            return GLib.SOURCE_REMOVE
+        threading.Thread(target=work, daemon=True).start()
+
+    def insert_picture(self):
+        kinds = Gtk.FileFilter()
+        kinds.set_name("Pictures")
+        for ext in sorted(nv.IMAGE_EXT):
+            kinds.add_suffix(ext[1:])
+        dialog = Gtk.FileDialog(title="Insert picture", default_filter=kinds)
+
+        def chosen(d, res):
+            try:
+                self.add_files([Path(f.get_path()) for f in d.open_multiple_finish(res) if f.get_path()])
+            except GLib.Error:
+                pass
+        dialog.open_multiple(self.win, None, chosen)
 
     # ---- line helpers
     def _line_bounds(self):
@@ -506,6 +738,8 @@ class Palette:
         return [("New note", "document-new-symbolic", w.new_note),
                 ("Today's note", "x-office-calendar-symbolic", w.open_daily),
                 ("Quick capture", "list-add-symbolic", w.app.quick_capture),
+                ("Insert picture…", "insert-image-symbolic", w.editor.insert_picture),
+                ("Focus: only the page", "view-fullscreen-symbolic", w.toggle_focus),
                 ("Export as Markdown…", "document-save-symbolic", lambda: w.export("md")),
                 ("Export as HTML…", "text-html-symbolic", lambda: w.export("html")),
                 ("Export as PDF…", "x-office-document-symbolic", lambda: w.export("pdf")),
@@ -684,6 +918,8 @@ class NotesWindow(Adw.ApplicationWindow):
         export.append("HTML…", "win.export::html")
         export.append("PDF…", "win.export::pdf")
         menu.append_submenu("Export", export)
+        menu.append("Insert Picture…", "win.picture")
+        menu.append("Focus: Only the Page", "win.focus")
         menu.append("Copy Code Block", "win.copy-code")
         menu.append("Toggle Checklist Item", "win.toggle-task")
         danger = Gio.Menu()
@@ -707,6 +943,8 @@ class NotesWindow(Adw.ApplicationWindow):
         add("daily", self.open_daily, ["<Control>d"])
         add("folder", self.open_folder)
         add("studio", self.open_studio)
+        add("picture", self.editor.insert_picture, ["<Control><Shift>i"])
+        add("focus", self.toggle_focus, ["F9", "<Control><Shift>f"])
         add("copy-code", self.editor.copy_code)
         add("toggle-task", self.editor.toggle_task)
         add("trash", self.trash_current, ["<Control>Delete"])
@@ -1045,12 +1283,22 @@ class NotesWindow(Adw.ApplicationWindow):
     def open_folder(self):
         Gio.AppInfo.launch_default_for_uri(self.vault.root.as_uri(), None)
 
+    def toggle_focus(self):
+        """F9: only the page, both side panes folded away; again: back."""
+        on = not (self.outer.get_collapsed() and self.inner.get_collapsed())
+        narrow = self.get_width() < 900
+        self.outer.set_collapsed(on or narrow)
+        self.inner.set_collapsed(on or self.get_width() < 560)
+        if on:
+            self.outer.set_show_content(True)
+            self.inner.set_show_content(True)
+
     def open_studio(self):
         studio = shutil.which("mk-notes-studio") or str(Path(__file__).resolve().parents[2] / "bin/mk-notes-studio")
         args = [studio]
         if self.editor.rel and not self.editor.trashed:
             self.editor.flush()
-            args.append(Path(self.editor.rel).stem)
+            args.append(self.editor.rel)          # (the path: two folders may have a note of that name)
         try:
             subprocess.Popen(args, start_new_session=True)
         except OSError:
@@ -1060,7 +1308,9 @@ class NotesWindow(Adw.ApplicationWindow):
         rows = [("Ctrl+K", "Go to a note or run a command"), ("Ctrl+N", "New note"),
                 ("Ctrl+D", "Today's note"), ("Ctrl+F", "Search"), ("Ctrl+S", "Save now (it autosaves)"),
                 ("/", "Slash menu: headings, lists, code, tables…"), ("Ctrl+Enter", "Tick a checklist item"),
-                ("Ctrl+B / Ctrl+I", "Bold / italic"), ("Tab", "Indent a list item"),
+                ("Ctrl+B / Ctrl+I", "Bold / italic"),
+                ("Ctrl+V", "Paste text or a picture (you can drop pictures in too)"),
+                ("Ctrl+Shift+I", "Insert a picture"), ("F9", "Focus: only the page, and back"), ("Tab", "Indent a list item"),
                 ("Ctrl+Shift+C", "Copy the code block under the cursor"), ("Ctrl+Delete", "Move to Trash")]
         box = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
         for key, what in rows:

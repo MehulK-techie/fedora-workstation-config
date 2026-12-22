@@ -2,6 +2,9 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Stability and hardening pass
+- **Photo Booth:** **Copy works** (it called a function GTK doesn't offer to Python, so it never copied anything). **Auto** keeps the 4-Cut Strip and upright photos whole instead of cropping them to a square. Leaving for the photo page from the grid no longer leaves the grid frozen after Retake. A camera without 1280 x 720 Motion-JPEG is tried in its other formats, never stretched. The countdown stops with Escape, a closed window or a lost camera. Saving is off the window's thread, whole or not at all, never over another photo, and a failed save keeps the photo on screen; Escape offers a way back to it. Save, Copy and Retake stay in view; Space takes the photo from the moment it opens.
+
 ### Round 5
 - **Greeting cache bug:** a greeting Piper failed on was spoken by espeak-ng but cached under *Piper's* key, so every later login replayed the robotic clip. Cache keys now hold the renderer, model and a code version (`v3-jsonfix1`); an espeak fallback is stored under its own key; install clears the cache; `mk-voice clear-cache`. Each greeting logs `renderer=… model=… wav=…` (journal) and `~/.cache/mk-workstation/voice/last-render.json`. Playback waits for a PipeWire sink and retries once.
 - **Task pill** (`1 Left`): natural width, no ellipsis, no clipping margin.

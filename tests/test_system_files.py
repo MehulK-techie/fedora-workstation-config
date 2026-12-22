@@ -27,6 +27,9 @@ def bash(script, *args, **env):
                           env={"PATH": path, "LC_ALL": "C", **env})
 
 
+DOCTOR = re.search(r"(?s)pam_dir=.*?# \(end of the PAM checks\)", (REPO / "bin/mk-doctor").read_text()).group()
+
+
 class Temp(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -219,6 +222,33 @@ class Never(unittest.TestCase):
             r"(^|/)(logins(-backup)?\.json|key4\.db|cert9\.db|cookies[^/]*|sessionstore[^/]*|\.env|id_[a-z0-9]+)$|"
             r"\.(sqlite|npy|pem|p12|keystore)$", f)]
         self.assertEqual(bad, [])
+
+
+class DoctorPam(Temp):
+    def check(self, sudo, modules=("pam_unix.so", "pam_exec.so")):
+        self.file("sudo", sudo)
+        lib = self.dir / "lib"
+        lib.mkdir(exist_ok=True)
+        for module in modules:
+            (lib / module).touch()
+        script = 'warn() { echo "$1 | $2"; }\n' + DOCTOR.replace("/usr/lib/pam.d/", "/nonexistent/")
+        return bash(script, MK_PAM_DIR=str(self.dir), MK_PAM_MODULES=str(lib))
+
+    def test_a_good_file_says_nothing(self):
+        result = self.check(FACE + "\n" + SUDO.replace("session    optional     pam_keyinit.so revoke\n", ""))
+        self.assertEqual((result.stdout, result.stderr), ("", ""))
+
+    def test_a_missing_howdy_module_is_named_with_its_fix(self):
+        out = self.check("auth sufficient pam_python.so /lib/security/howdy/pam.py\nauth [success=1 default=ignore] pam_unix.so\n").stdout
+        self.assertIn("sudo asks for pam_python.so", out)
+        self.assertIn("repair-biometrics", out)
+        self.assertNotIn("pam_unix", out)
+
+    def test_optional_and_commented_modules_are_fine(self):
+        self.assertEqual(self.check("-auth optional pam_gone.so\n#auth required pam_old.so\nauth required pam_unix.so\n").stdout, "")
+
+    def test_a_file_without_a_password_is_named(self):
+        self.assertIn("no password line", self.check("auth sufficient pam_exec.so\n").stdout)
 
 
 if __name__ == "__main__":

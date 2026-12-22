@@ -3,7 +3,7 @@
 default:
     @just --list
 
-# Install everything: repos, codecs, apps and desktop settings (add --no-face to skip Howdy)
+# Install everything: repos, codecs, apps and desktop settings (--check previews, --snapshot takes a Btrfs snapshot first)
 setup *ARGS:
     sudo ./setup.sh {{ARGS}}
 
@@ -11,7 +11,19 @@ setup *ARGS:
 sync:
     ./sync.sh
 
-# Enroll face unlock with Howdy
+# Health check: what works, what doesn't, and the fix for each (changes nothing)
+doctor *ARGS:
+    ./bin/mk-doctor {{ARGS}}
+
+# Every check that needs no sudo: lint, unit tests (add --gui, --shell, --screenshots, --runtime or --all)
+test *ARGS:
+    ./scripts/verify.sh {{ARGS}}
+
+# Security check of this computer (polkit asks for your password); `just security fix NAME` fixes one finding
+security *ARGS:
+    ./bin/mk security {{ARGS}}
+
+# Face unlock: record your face (Howdy, or MK's own engine where Howdy has no build)
 face:
     sudo ./register-face.sh
 

@@ -98,24 +98,24 @@ export default class MKShellEngine extends Extension {
         if (this._wallpaperIdle)
             return;                                  // (not yet: see enable)
         const yours = !isActive(UNIFIED) && !this._settings.get_strv('disabled-modules').includes('liveWallpaper');
-        if (yours && !this._wallpaper) {
+        if (yours && !this._live) {
             try {
-                this._wallpaper = new LiveWallpaper();
+                this._live = new LiveWallpaper();
             } catch (e) {
                 console.error(`mk-shell-engine: live wallpaper didn't start: ${e.message}\n${e.stack}`);
             }
-        } else if (!yours && this._wallpaper) {
+        } else if (!yours && this._live) {
             this._stopWallpaper();
         }
     }
 
     _stopWallpaper() {
         try {
-            this._wallpaper?.destroy();
+            this._live?.destroy();
         } catch (e) {
             console.error(`mk-shell-engine: ${e.message}`);
         }
-        this._wallpaper = null;
+        this._live = null;
     }
 
     // .mk-preset-<name> on the stage: stylesheet.css styles each preset under it

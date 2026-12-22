@@ -102,6 +102,9 @@ class Shell:
             (apps / f"org.mktest.{app}.desktop").write_text(
                 f"[Desktop Entry]\nType=Application\nName={app}\nIcon=applications-utilities\n"
                 f"Exec={sys.executable} {WINDOW} org.mktest.{app}\n")
+        tools = self.home / ".local/bin"               # (Super+W's grid asks it for the pictures)
+        tools.mkdir(parents=True)
+        shutil.copy(ROOT / "bin/mk-wallpaper", tools)
         if self.setup:
             self.setup(self.home)
         env["DBUS_SYSTEM_BUS_ADDRESS"] = self._bus("system")

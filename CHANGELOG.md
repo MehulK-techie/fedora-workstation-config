@@ -4,6 +4,7 @@
 
 ### Stability and hardening pass
 - **Changing the brightness no longer ends your session.** GNOME 49 changed the call that shows the brightness pop-up; MK's island handed the wrong thing to a label and GNOME Shell aborted. [docs/BRIGHTNESS.md](docs/BRIGHTNESS.md)
+- **Super+W opens the wallpaper grid again.** With the Sonoma suite on (the default), the engine mistook the grid for its live wallpaper and shut it down right after login.
 - **Super+L locks the screen again.** "Tile right" had been put on the same key; it keeps Super+Right.
 - **`sync.sh` adds to your extensions.** A fresh install (or `--reset-defaults`) used to switch off every extension that wasn't MK's. Now only the five that fight MK's own dock, blur and gestures go off. A setting your GNOME doesn't have is named and skipped, it no longer stops the sync; open MK windows that still run old code are named at the end.
 - **Shell:** no Overview at login, also when the engine loads late; the dock is in place from its first frame; the top bar's left side never shifts; signals, timers and actors are all released when an extension goes off or the screen locks; a brightness slider without a backlight behind it is hidden.

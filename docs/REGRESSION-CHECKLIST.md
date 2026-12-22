@@ -15,7 +15,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | Changing the brightness ended the session | `shell/checks.py brightness` | Hold the brightness keys for 5 s, then drag the slider. You stay signed in |
 | Dead brightness slider on a screen without backlight | `no_backlight` | |
-| Leaks when an extension is switched off and on, or the screen locks | `leaks_engine`, `leaks_indicator`, `lock` | Suspend and wake twice, then `journalctl --user -b -g 'already disposed'` is empty |
+| Leaks when an extension is switched off and on, or the screen locks | `leaks_*`, `lock`, `lock_suite` | Suspend and wake twice, then `journalctl --user -b -g 'already disposed'` is empty |
 | The Overview opened at every login | | Log out and in: you land on the desktop |
 | Top bar jumped sideways as the app changed | `bar` | |
 | No solid strip over a maximized window | `bar` | |
@@ -23,10 +23,12 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Windows stuck half minimized | `windows` | Minimize and restore the same window quickly, five times |
 | Super+Tab raced ahead while held, or drew two outlines | `super_tab` | Hold it for two seconds |
 | Quick Settings stuck between open and closed; duplicate battery or Do Not Disturb | `quick_settings` | |
-| An overlay froze the desktop (eyedropper, wallpaper grid, snap layouts) | `overlays` (palette, wheel, snap layouts, emoji, clipboard) | Open and close `Super+W`, `Super+Z`, `Super+.` and the eyedropper |
+| An overlay froze the desktop (eyedropper, wallpaper grid, snap layouts) | `overlays` (all but the eyedropper) | Pick a colour with the eyedropper, then again and press Esc |
 | Overview clicks swallowed; journal full of `get_transformed_extents` | `js/geometry.test.js` | |
 | Media keys skipped several tracks while held | `js/mediaFilter.test.js` | Hold the next-track key: one skip |
-| Media pill stayed after the player closed | | Play in Spotify, quit it: the pill goes within a second |
+| Media tile stayed after its player quit, or showed on the lock screen | `media` | Play in Spotify, quit it: the tile goes within a second |
+| `Super+W` did nothing while the Sonoma suite was on | `overlays` | |
+| `Super+Z` needed two tries on a maximized window | `snap` | |
 
 ## Keys
 

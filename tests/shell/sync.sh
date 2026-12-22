@@ -6,7 +6,7 @@
 # Needs dbus-daemon, gsettings, dconf and GNOME's own schemas (any Fedora Workstation has them).
 # MK_PYTHON: the Python with GObject bindings, when python3 isn't it.
 # MK_SCHEMA_DATA_DIRS: more data dirs to look for schemas in (for a GNOME that isn't in /usr).
-# shellcheck disable=SC2317  # the checks below run through check()
+# shellcheck disable=SC2317,SC2329  # the checks below run through check()
 set -uo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 

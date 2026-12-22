@@ -17,6 +17,7 @@ from session import BINARY, UUIDS, Shell  # noqa: E402
 
 HERE = Path(__file__).parent
 ENGINE, INDICATOR = UUIDS
+SUITE = "wack-sonoma-lockscreen@rinzler69-wastaken.github.com"
 CLIP = f"Main.extensionManager.lookup('{INDICATOR}').stateObj._clipboardHistory"
 ISLAND = "Main.panel._mkIsland"
 QS = "Main.panel.statusArea.quickSettings"
@@ -37,9 +38,9 @@ def leaks(uuid):
     """On and off three times: no timer, signal, actor or effect of ours is left in the shell."""
     def flat(groups):
         return Counter(f"{name}/{child}" for name, children in groups for child in children)
-    with Shell() as s:
+    with Shell(extensions=(*UUIDS, uuid) if uuid not in UUIDS else UUIDS) as s:
         ok(s.state(uuid) == 1, "the extension isn't active")
-        for u in UUIDS:
+        for u in {*UUIDS, uuid}:
             s.disable(u)
         time.sleep(0.8)
         s.run((HERE / "leaks.js").read_text())
@@ -66,6 +67,10 @@ def check_leaks_engine():
 
 def check_leaks_indicator():
     leaks(INDICATOR)
+
+
+def check_leaks_suite():
+    leaks(SUITE)
 
 
 def check_brightness():
@@ -273,11 +278,12 @@ def check_clipboard():
 
 
 def check_overlays():
-    """Every overlay opens from its key, and Esc lets the desktop go again."""
-    with Shell() as s:
+    """Every overlay opens from its key, and Esc lets the desktop go again. (With the Sonoma suite on, as on a
+    real setup: it once took the wallpaper grid down with it.)"""
+    with Shell(extensions=(*UUIDS, SUITE)) as s:
         s.window("Alpha")
         time.sleep(1)
-        for keys in ("super+space", "super+o", "super+z", "super+period", "super+v"):
+        for keys in ("super+space", "super+o", "super+z", "super+period", "super+v", "super+w"):
             s.key(keys)
             s.run("await sleep(450);")
             ok(s.js("Main.modalCount") == 1, f"{keys} opened nothing")
@@ -287,12 +293,12 @@ def check_overlays():
         quiet(s)
 
 
-def check_lock():
+def check_lock(extensions=UUIDS):
     """Locked, asleep, awake, unlocked, twice: nothing shows of the session, and it all comes back once."""
     if not os.path.isdir("/run/systemd/seats"):
         return "skipped: no logind here"
     panel = "Main.panel._rightBox.get_children().map(c => c.constructor.name + c.visible).sort()"
-    with Shell() as s:
+    with Shell(extensions=extensions) as s:
         s.window("Alpha")
         time.sleep(1)
         ok(s.js("!!Main.screenShield"), "no screen shield")
@@ -305,12 +311,18 @@ def check_lock():
             ok(not s.js(f"{CLIP}._shown ?? false"), "the clipboard opens on the lock screen")
             s.system("sleep")
             s.system("wake")
-            s.run("Main.screenShield.deactivate(false); await sleep(1400);", 30)
-            ok(s.js("Main.sessionMode.currentMode") == "user", "it didn't unlock")
+            s.run("Main.screenShield.deactivate(false);", 30)
+            s.wait("Main.sessionMode.currentMode === 'user'")
+            s.run("await sleep(1000);")
         ok(s.js(panel) == before, f"the bar changed: {before} -> {s.js(panel)}")
         ok(s.js("Main.modalCount") == 0, "a grab was left after unlocking")
         quiet(s)
     return None
+
+
+def check_lock_suite():
+    """The same with the lock screen MK ships (the Sonoma suite)."""
+    return check_lock((*UUIDS, SUITE))
 
 
 def main():

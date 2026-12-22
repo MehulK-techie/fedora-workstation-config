@@ -12,6 +12,7 @@ setup.sh                 root installer (dnf, RPM Fusion, Flatpaks, helpers); ru
 sync.sh                  the desktop, as you: tools, apps, extensions, GNOME settings, shortcuts
 register-face.sh         Howdy face unlock (root)
 core/
+  pam.sh                 every PAM edit: backed up, checked, swapped in whole
   lib.sh                 the shared shell library: run/put/backup_once (dry-run aware),
                          ensure_pkgs, mk_config_get, profile resolution
 profiles/hardware/
@@ -42,8 +43,9 @@ extensions/
 assets/                  launchers, icons, polkit policies and rules, root helpers (libexec), systemd units
 scripts/                 verify.sh, lint.sh, setup-*.sh (setup-hyprland.sh: the optional Hyprland session), repair-*.sh ...
 hyprland/                the optional Hyprland 0.57 session: hyprland.lua, hyprlock/hypridle, Waybar, swaync, helpers, offline checks
-tests/                   unit tests (stdlib unittest; fake sysfs)
-docs/                    user guides, AUDIT-F45.md (the Fedora 45 inventory), internals
+tests/                   unit tests (stdlib unittest); gui/ (the apps in headless windows), shell/ (both
+                         extensions in a private GNOME Shell, sync.sh in a throwaway home), js/
+docs/                    user guides, internals, REGRESSION-CHECKLIST.md; archive/ (old, not maintained)
 ```
 
 ## Module boundaries
@@ -137,6 +139,7 @@ bindings for Zen's workspaces. Full table: [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 ## Verification
 
-`scripts/verify.sh` (static, CI), `--screenshots` (every app headless, both colour
+`scripts/verify.sh` (static), `--gui` (the apps' windows, headless) and `--shell` (both extensions in a
+private GNOME Shell, `sync.sh` twice in a throwaway home), all three in CI; `--screenshots` (every app headless, both colour
 schemes, into `/tmp/mk-verify/`), `--runtime` (inside GNOME: extensions ACTIVE, the
 engine's start-up line, zero MK errors in this boot's journal). See AGENTS.md.

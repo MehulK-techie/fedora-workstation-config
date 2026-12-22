@@ -223,7 +223,7 @@ sudo dnf install -y ShellCheck
 just check
 ```
 
-GitHub runs the same check on every push. When you add a script, add it to the list in `scripts/lint.sh`.
+GitHub runs the same check on every push, and the window and shell tests in a Fedora 45 container.
 
 Never commit browser profile secrets (`logins.json`, `key4.db`, `cert9.db`, cookies, `sessionstore-backups/`). `.gitignore` already excludes them.
 

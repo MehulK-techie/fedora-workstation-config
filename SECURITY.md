@@ -8,6 +8,10 @@ Use GitHub's private reporting: **[Report a vulnerability](https://github.com/Me
 
 Include what you ran, what happened, and your Fedora and GNOME versions. You should get a reply within a week.
 
+## Audit
+
+What runs as root, what was checked, what a webcam can't protect, disk encryption, and how to undo each `mk security` fix: [docs/SECURITY.md](docs/SECURITY.md).
+
 ## Supported versions
 
 Only the latest commit on `main` is supported.
@@ -16,7 +20,7 @@ Only the latest commit on `main` is supported.
 
 | Area | What MK does | Safeguard |
 | :--- | :--- | :--- |
-| PAM (`/etc/pam.d/gdm-password`, `/etc/pam.d/sudo`) | Adds `auth sufficient pam_howdy.so` as the first auth line | One-time `.bak` backup; skipped if `pam_howdy.so` is missing; your password always keeps working |
+| PAM (`/etc/pam.d/gdm-password`, `/etc/pam.d/sudo`) | Adds one `auth sufficient` line for the face check (Howdy, or MK's own engine on Fedora 45) before the password | One-time `.bak` backup; skipped if the module is missing; an edit that would remove the last password line is refused; your password always keeps working |
 | Face unlock on a regular (RGB) webcam | Can be fooled by a photo | Matching is stricter than Howdy's default (`certainty 2.6`); Howdy has no liveness check, so a photo can still fool a regular webcam; `sudo` face unlock is opt-in and saying no removes it |
 | Third-party repositories | RPM Fusion, the `principis/howdy` COPR, Microsoft's VS Code repo, Flathub | All signed; COPR is community-maintained, so skip it with `sudo ./setup.sh --no-face` if you don't want it |
 | Extensions | Downloaded from extensions.gnome.org | Reviewed by GNOME; only WACK Shell is bundled (see [THIRD_PARTY.md](THIRD_PARTY.md)) |

@@ -87,6 +87,59 @@ def default_root(conf=None):
     return home / "Documents" / "MK-Notes"
 
 
+def atomic_write(path, data):
+    """Write PATH in one step: a temporary file beside it, flushed to the disk, then renamed over it.
+    A crash or a full disk leaves the old file or the new one, never half of one."""
+    path = Path(path)
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+JOURNAL_PROMPTS = (
+    "What went well today, and why?",
+    "What's one thing I learned?",
+    "What drained me, and what would help?",
+    "What am I putting off, and what's its smallest first step?",
+    "Who helped me today? Who did I help?",
+    "What would make tomorrow a good day?",
+    "What am I grateful for right now?",
+)
+
+
+def journal_text(day=None):
+    """A day's journal page: a date heading, the mood, three tasks, one prompt (a different one each
+    weekday) and room to write."""
+    day = day or datetime.now()
+    return (f"# {day:%A, %d %B %Y}\n\n"
+            "**Mood:** \n\n"
+            "## Tasks\n- [ ] \n- [ ] \n- [ ] \n\n"
+            f"## Prompt\n{JOURNAL_PROMPTS[day.weekday()]}\n\n\n"
+            "## Notes\n")
+
+
+def journal_untouched(text, stem):
+    """Is TEXT still the empty page daily() made for the day STEM (or an earlier version's, or blank)?"""
+    try:
+        empty = journal_text(datetime.strptime(stem, "%Y-%m-%d"))
+    except ValueError:
+        return False
+    def words(t):                            # (Studio saves it without the # and ** marks)
+        t = re.sub(r"[#*\s]|- \[ \]|\u2610", "", t)
+        return t
+    heading = words(empty.splitlines()[0])
+    return words(text) in (words(empty), heading, heading + "TasksNotes", "")
+
+
 def digest(data):
     if isinstance(data, str):
         data = data.encode()
@@ -125,9 +178,7 @@ class Vault:
         return state
 
     def save_state(self):
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, indent=1))
-        tmp.replace(self.state_file)
+        atomic_write(self.state_file, json.dumps(self.state, indent=1))
 
     def is_pinned(self, rel):
         return rel in self.state["pinned"]
@@ -197,9 +248,7 @@ class Vault:
         path.parent.mkdir(parents=True, exist_ok=True)
         if self.history_enabled and path.exists():
             self._snapshot(rel, path)
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(text, encoding="utf-8")
-        tmp.replace(path)
+        atomic_write(path, text)
         self.state["deleted"].pop(rel, None)
 
     def unique(self, folder, stem, ext=".md"):
@@ -213,6 +262,8 @@ class Vault:
 
     def create(self, folder="", title="Untitled", text=None):
         rel = self.unique(folder, safe_name(title))
+        # a new note starts empty: a page layout left by an earlier note of this name isn't its own
+        self._move_sidecar(self.sidecar(rel), self.sidecar(rel).with_suffix(".old"))
         self.write(rel, text if text is not None else "")
         return rel
 
@@ -231,6 +282,7 @@ class Vault:
             return rel
         self.path(new_rel).parent.mkdir(parents=True, exist_ok=True)
         old.rename(self.path(new_rel))
+        self._move_sidecar(self.sidecar(rel), self.sidecar(new_rel))
         old_name, new_name = old.stem, Path(new_rel).stem
         if old_name != new_name:
             pattern = re.compile(r"(!?\[\[)" + re.escape(old_name) + r"(\]\]|[|#])", re.I)
@@ -257,6 +309,8 @@ class Vault:
         if trash.exists():
             trash = trash.with_name(f"{trash.stem} {int(time.time())}{trash.suffix}")
         shutil.move(str(path), str(trash))
+        trash_rel = trash.relative_to(self.root / ".trash").as_posix()
+        self._move_sidecar(self.sidecar(rel), self._trash_sidecar(trash_rel))
         self.state["pinned"] = [p for p in self.state["pinned"] if p != rel]
         self.state["colors"].pop(rel, None)
         self.state["deleted"][rel] = time.time()
@@ -294,6 +348,7 @@ class Vault:
         new_rel = self.unique(folder, source.stem)
         self.path(new_rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), str(self.path(new_rel)))
+        self._move_sidecar(self._trash_sidecar(rel), self.sidecar(new_rel))
         self.state["deleted"].pop(new_rel, None)
         self.save_state()
         return new_rel
@@ -306,13 +361,74 @@ class Vault:
                 shutil.rmtree(trash)
             return
         self._trash_path(rel).unlink(missing_ok=True)
+        self._trash_sidecar(rel).unlink(missing_ok=True)
+
+    # ---------- the page layout beside a note (Notes Studio) ----------
+    # Pictures' places, stickies, tables, ink and comments live in .mknotes_v3/, one JSON file per note.
+    # They follow the note when it's renamed, moved, trashed or restored, whichever app does it.
+    @staticmethod
+    def _sidecar_name(rel):
+        # (with a hash: "a b.md" and "a_b.md", or two Hindi titles as long as each other, once shared a file)
+        return f"{re.sub(r'[^a-zA-Z0-9_.-]', '_', rel)[:80]}-{digest(rel)[:10]}.json"
+
+    def sidecar(self, rel):
+        folder = self.root / ".mknotes_v3"
+        path = folder / self._sidecar_name(rel)
+        old = folder / (re.sub(r"[^a-zA-Z0-9_.-]", "_", rel) + ".json")
+        if not path.exists() and old.is_file():
+            old.rename(path)                 # (named the way earlier versions did)
+        return path
+
+    def _trash_sidecar(self, rel):
+        return self.root / ".trash" / ".mknotes_v3" / self._sidecar_name(rel)
+
+    @staticmethod
+    def _move_sidecar(source, target):
+        for src, dst in ((source, target), (source.with_suffix(".bak"), target.with_suffix(".bak"))):
+            if src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(src, dst)
+
+    def read_sidecar(self, rel):
+        """The note's page layout; the copy from before the last save if that one can't be read."""
+        path = self.sidecar(rel)
+        for candidate in (path, path.with_suffix(".bak")):
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError):
+                try:                         # keep it for a rescue by hand; never save over it
+                    shutil.copy2(candidate, candidate.with_suffix(".damaged"))
+                except OSError:
+                    pass
+        return {}
+
+    def write_sidecar(self, rel, data):
+        path = self.sidecar(rel)
+        text = json.dumps(data)
+        try:
+            old = path.read_text(encoding="utf-8")
+            if old == text:
+                return
+            json.loads(old)                  # (a damaged file never becomes the backup)
+            tmp = path.with_suffix(".bak.tmp")
+            tmp.unlink(missing_ok=True)
+            os.link(path, tmp)
+            os.replace(tmp, path.with_suffix(".bak"))
+        except (OSError, ValueError):
+            pass
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, text)
 
     # ---------- attachments ----------
     def save_attachment(self, data, ext, stem=None):
         """Store bytes in attachments/ with Obsidian's "Pasted image" naming."""
         stem = stem or f"Pasted image {datetime.now():%Y%m%d%H%M%S}"
         rel = self.unique("attachments", safe_name(stem), ext if ext.startswith(".") else "." + ext)
-        self.path(rel).write_bytes(data)
+        atomic_write(self.path(rel), data)
         return rel
 
     def resolve(self, name):
@@ -432,7 +548,7 @@ class Vault:
         day = day or datetime.now()
         rel = f"Daily/{day:%Y-%m-%d}.md"
         if create and not self.path(rel).exists():
-            self.write(rel, f"# {day:%A, %d %B %Y}\n\n## Tasks\n- [ ] \n\n## Notes\n")
+            self.write(rel, journal_text(day))
         return rel
 
     def quick_add(self, text, rel="Inbox.md"):

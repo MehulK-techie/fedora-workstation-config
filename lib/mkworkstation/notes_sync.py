@@ -251,7 +251,7 @@ class Server:
                         server.vault.write(rel, data.decode("utf-8", "replace"))
                     else:
                         path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_bytes(data)
+                        notes.atomic_write(path, data)
                     server.vault.save_state()
                 server.on_change(rel)
                 self._send(200, {"path": rel, "hash": new, "conflict": conflict})

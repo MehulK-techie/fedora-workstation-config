@@ -149,7 +149,7 @@ if (( GUI )); then
             mkdir -p "$home"/{config,data,cache,Documents,Pictures}
             HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
                 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 MK_BOOTH_TEST=1 \
-                timeout 120 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x950x24" "$PY" "$t" > "$logs/$name.log" 2>&1 &
+                timeout 120 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x950x24" "$PY" -X faulthandler "$t" > "$logs/$name.log" 2>&1 &
         done
         wait
         for log in "$logs"/*.log; do
@@ -157,7 +157,8 @@ if (( GUI )); then
             if grep -q '^all passed$' "$log"; then
                 pass "$name: $(grep -c '^ok ' "$log") checks"
             else
-                grep -vE 'portal|dbus-daemon' "$log" | grep -E '^FAIL|^Traceback|^  File|Error' | sed 's/^/      /' | tail -n 20
+                shown=$(grep -vE 'portal|dbus-daemon' "$log" | grep -E '^FAIL|^Traceback|^  File|Error')
+                printf '%s\n' "${shown:-$(grep -v dbus-daemon "$log")}" | sed 's/^/      /' | tail -n 20
                 fail "$name (window test)"
             fi
         done

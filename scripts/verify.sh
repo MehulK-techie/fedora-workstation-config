@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify.sh: the whole check, in three levels. Nothing here needs root or changes the system.
+# scripts/verify.sh: the whole check, in five levels. Nothing here needs root or changes the system.
 #
 #   scripts/verify.sh                 static: lint (bash -n, shellcheck, Python, JS), .desktop files,
 #                                     JSON, GSettings schemas, extension metadata, unit tests
@@ -7,9 +7,12 @@
 #                                     /tmp/mk-verify/ (headless under xvfb-run when there's no display)
 #   scripts/verify.sh --gui           + tests/gui/*.py: the apps in real windows (headless), driven through
 #                                     their own handlers: paste, drag, resize, rotate, save, delete
+#   scripts/verify.sh --shell         + tests/shell/checks.py: both MK extensions in a private, headless GNOME
+#                                     Shell (your own session isn't touched): on / off without leaks, brightness,
+#                                     battery, lock and sleep, dock, top bar, clipboard, every overlay
 #   scripts/verify.sh --runtime       + the live GNOME session: both MK extensions ACTIVE, the engine's
 #                                     start-up line, and ZERO errors from MK code in this boot's journal
-#   scripts/verify.sh --all           all four
+#   scripts/verify.sh --all           all five
 #   --sync                            run ./sync.sh first (with --runtime: the check the overhaul asks for)
 #
 # Environment: MK_PYTHON (the Python with GTK 4 bindings; default python3), MK_VERIFY_DIR (default
@@ -19,16 +22,17 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 REPO=$(pwd)
 
-STATIC=1 GUI=0 SHOTS=0 RUNTIME=0 SYNC=0
+STATIC=1 GUI=0 SHELL_TESTS=0 SHOTS=0 RUNTIME=0 SYNC=0
 for arg in "$@"; do
     case "$arg" in
         --screenshots) SHOTS=1 ;;
         --gui) GUI=1 ;;
+        --shell) SHELL_TESTS=1 ;;
         --runtime) RUNTIME=1 ;;
-        --all) GUI=1 SHOTS=1 RUNTIME=1 ;;
+        --all) GUI=1 SHELL_TESTS=1 SHOTS=1 RUNTIME=1 ;;
         --sync) SYNC=1 ;;
         --static) ;;
-        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -155,6 +159,20 @@ if (( GUI )); then
             fi
         done
         rm -rf "$logs"
+    fi
+fi
+
+# ── 1c. the extensions in a private GNOME Shell ─────────────────────────────
+if (( SHELL_TESTS )); then
+    section "GNOME Shell tests"
+    if [[ -z "${MK_GNOME_SHELL:-}" ]] && ! command -v gnome-shell > /dev/null; then
+        fail "gnome-shell isn't installed (or set MK_GNOME_SHELL)"
+    elif ! command -v dbus-daemon > /dev/null || ! command -v glib-compile-schemas > /dev/null; then
+        fail "needs dbus-daemon and glib-compile-schemas (dnf install dbus-daemon glib2-devel)"
+    elif "$PY" tests/shell/checks.py; then
+        pass "both extensions in a real GNOME Shell"
+    else
+        fail "GNOME Shell tests (above)"
     fi
 fi
 

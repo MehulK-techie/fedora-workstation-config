@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""MK's extensions in a real, private GNOME Shell: scripts/verify.sh --shell (or: checks.py [NAME ...]).
+Each check gets a shell of its own; NAMEs are the functions below without "check_"."""
+import os
+import sys
+import time
+import traceback
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gio", "2.0")
+sys.path.insert(0, str(Path(__file__).parent))
+from session import BINARY, UUIDS, Shell  # noqa: E402
+
+HERE = Path(__file__).parent
+ENGINE, INDICATOR = UUIDS
+CLIP = f"Main.extensionManager.lookup('{INDICATOR}').stateObj._clipboardHistory"
+ISLAND = "Main.panel._mkIsland"
+QS = "Main.panel.statusArea.quickSettings"
+DOCK = f"Main.extensionManager.lookup('{ENGINE}').stateObj._dock"
+
+
+def ok(condition, what):
+    if not condition:
+        raise AssertionError(what)
+
+
+def quiet(shell):
+    errors = shell.errors()
+    ok(not errors, f"{len(errors)} errors in the shell's log, the first:\n{errors[0] if errors else ''}")
+
+
+def leaks(uuid):
+    """On and off three times: no timer, signal, actor or effect of ours is left in the shell."""
+    def flat(groups):
+        return Counter(f"{name}/{child}" for name, children in groups for child in children)
+    with Shell() as s:
+        ok(s.state(uuid) == 1, "the extension isn't active")
+        for u in UUIDS:
+            s.disable(u)
+        time.sleep(0.8)
+        s.run((HERE / "leaks.js").read_text())
+        s.window("Alpha")
+        actors, effects = flat(s.js("__leaks.actors()")), Counter(s.js("__leaks.effects()"))
+        for _ in range(3):
+            s.enable(uuid)
+            time.sleep(1.2)
+            s.disable(uuid)
+            time.sleep(0.8)
+        for _ in range(2):
+            s.js("__leaks.gc()")
+            time.sleep(0.2)
+        ok(not s.js("__leaks.sources()"), f"timers left: {s.js('__leaks.sources()')}")
+        ok(not s.js("__leaks.signals()"), f"signals left: {s.js('__leaks.signals()')}")
+        ok(not flat(s.js("__leaks.actors()")) - actors, f"actors left: {flat(s.js('__leaks.actors()')) - actors}")
+        ok(not Counter(s.js("__leaks.effects()")) - effects, "effects left on GNOME's actors")
+        quiet(s)
+
+
+def check_leaks_engine():
+    leaks(ENGINE)
+
+
+def check_leaks_indicator():
+    leaks(INDICATOR)
+
+
+def check_brightness():
+    """The log-out bug: GNOME 49+ passes show(icon, label, levels); a level reaches the island, never the levels object."""
+    with Shell() as s:
+        value = s.run((HERE / "backlight.js").read_text())
+        ok(abs(value - 128 / 255) < 0.01, f"no brightness scale: {value}")
+        s.run("Main.brightnessManager.globalScale.value = 0.8; await sleep(500);")
+        ok(s.js("__backlight.brightness") == 204, "the slider doesn't reach the backlight")
+        ok(s.js(f"{ISLAND}.actor.visible && {ISLAND}._track.visible"), "the island doesn't show the level")
+        ok(abs(s.js(f"{ISLAND}._fill.width / {ISLAND}._track.width") - 0.8) < 0.03, "the level bar isn't at 80 %")
+        s.run("for (let i = 0; i < 60; i++) { Main.brightnessManager.globalScale.value = (i % 20) / 20; await sleep(8); }")
+        s.run("__backlight.brightness = 51; await sleep(200);")        # (changed outside the shell)
+        ok(abs(s.js("Main.brightnessManager.globalScale.value") - 0.2) < 0.01, "the slider doesn't follow the hardware")
+        ok(s.js("__backlight.brightness") == 51, "following the hardware wrote back to it")
+        s.run("Main.osdWindowManager.showAll(Gio.Icon.new_for_string('audio-volume-high-symbolic'), null, 0.5, 1); await sleep(500);")
+        ok(abs(s.js(f"{ISLAND}._level") - 0.5) < 0.01, "volume doesn't reach the island")
+        s.run("Main.osdWindowManager.show(0, Gio.Icon.new_for_string('x-symbolic'), 'old', 0.25, 1); await sleep(200);")
+        ok(abs(s.js(f"{ISLAND}._level") - 0.25) < 0.01, "GNOME 48's call isn't understood")
+        s.run(f"{ISLAND}.show({{text: {{0: {{level: 1}}}}, level: 0.5}}); await sleep(100);")     # (anything but a string)
+        quiet(s)
+
+
+def check_no_backlight():
+    with Shell() as s:
+        ok(s.js("Main.brightnessManager.globalScale") is None, "this session has a backlight")
+        s.run(f"{QS}.menu.open(); await sleep(400);")
+        ok(not s.js(f"{QS}._brightness.quickSettingsItems[0].visible"), "a dead brightness slider is shown")
+        quiet(s)
+
+
+def check_battery():
+    with Shell() as s:
+        s.wait(f"!!{QS}._system?.style_class?.includes('mk-batt-')")
+        for percent, state, tier in ((80, 2, "high"), (35, 2, "mid"), (12, 2, "low"), (40, 1, "charging")):
+            s.system(f"battery {percent} {state}")
+            ok(f"mk-batt-{tier}" in s.js(f"{QS}._system.style_class"), f"{percent} % (state {state}) isn't shown as {tier}")
+        quiet(s)
+
+
+def check_bar():
+    """The left of the bar never moves as the app changes; a maximized window gets the solid strip."""
+    left = ("Main.panel._leftBox.get_children().filter(c => c.visible && c.width > 0)"
+            ".map(c => Math.round(c.get_transformed_position()[0]))")
+    with Shell() as s:
+        s.window("Alpha")
+        first = s.js(left)
+        s.window("Beta", "A very long document title that goes on and on - Editor")
+        ok(s.js(left) == first, f"the bar shifted: {first} -> {s.js(left)}")
+        ok(s.js("Main.panel.statusArea['mk-active-app'].get_theme_node().get_length('-natural-hpadding')") > 4,
+           "the app capsule has no side padding")
+        solid = "Main.panel.has_style_class_name('mk-backdrop-solid')"
+        ok(not s.js(solid), "a strip without a maximized window")
+        s.run("global.display.focus_window.maximize(); await sleep(700);")
+        ok(s.js(solid), "no solid strip over a maximized window")
+        s.run("global.display.focus_window.unmaximize(); await sleep(700);")
+        ok(not s.js(solid), "the strip stayed")
+        quiet(s)
+
+
+def check_dock():
+    """In place from its first frame; away in full screen and the Overview; back after."""
+    with Shell() as s:
+        x, y = s.js(f"[{DOCK}._chrome.x, {DOCK}._chrome.y]")
+        ok(x > 300 and y > 900, f"the dock is at {x}, {y}")
+        shown = f"{DOCK}._actor.mapped && {DOCK}._actor.opacity > 200 && {DOCK}._actor.get_paint_opacity() > 200"
+        ok(s.js(shown), "no dock on an empty desktop")
+        s.run("Main.overview.show(); await sleep(900);")
+        ok(not s.js(shown), "the dock is over the Overview")
+        s.run("Main.overview.hide(); await sleep(1200);")
+        ok(s.js(shown), "the dock didn't come back after the Overview")
+        s.window("Alpha")
+        s.run("global.display.focus_window.make_fullscreen(); await sleep(900);")
+        ok(not s.js(shown), "the dock is over a full-screen window")
+        s.run("global.display.focus_window.unmake_fullscreen(); await sleep(900);")
+        quiet(s)
+
+
+def check_windows():
+    """Open, minimize, restore and close, interrupted too: every effect ends and hands the window back."""
+    with Shell() as s:
+        s.window("Alpha")
+        win = "global.get_window_actors()[0]"
+        for wait in (400, 60, 20, 400):
+            s.run(f"const w = {win}.meta_window; w.minimize(); await sleep({wait}); w.unminimize(); await sleep({wait});")
+        s.run("await sleep(600);")
+        state = s.js(f"[{win}.visible, {win}.opacity, {win}.scale_x, {win}.scale_y, {win}.translation_y]")
+        ok(state == [True, 255, 1, 1, 0], f"the window wasn't put back whole: {state}")
+        ok(s.js("Main.wm._minimizing.size + Main.wm._unminimizing.size + Main.wm._mapping.size") == 0, "an effect never ended")
+        s.run(f"{win}.meta_window.delete(global.get_current_time()); await sleep(900);")
+        ok(s.js("global.get_window_actors().length") == 0, "the closed window's actor is still there")
+        quiet(s)
+
+
+def check_super_tab():
+    with Shell() as s:
+        for app in ("Alpha", "Beta", "Gamma"):
+            s.window(app)
+        s.hold("Super_L")
+        s.key("tab")
+        s.run("await sleep(300);")
+        ok(s.js("Main.modalCount") == 1, "Super+Tab opened nothing")
+        s.hold("Super_L", False)
+        s.run("await sleep(400);")
+        ok(s.js("Main.modalCount") == 0, "the switcher kept its grab")
+        ok("Beta" in s.js("global.display.focus_window.title"), "the last app wasn't picked")
+        quiet(s)
+
+
+def check_quick_settings():
+    """Opened and closed faster than it animates, it ends as the last call says, fully drawn."""
+    with Shell() as s:
+        out = s.run(f"""const m = {QS}.menu;
+            for (let i = 0; i < 14; i++) {{ m.open(); await sleep(i % 3 ? 15 : 60); m.close(); await sleep(i % 2 ? 10 : 50); }}
+            m.open(); await sleep(500);
+            const box = m._boxPointer;
+            return [box.opacity, box.visible, m.isOpen, box.scale_x, box.scale_y];""", 30)
+        ok(out == [255, True, True, 1, 1], f"half-open: {out}")
+        names = s.js(f"{QS}.menu._grid.get_children().filter(c => c.visible).map(c => c.constructor.name)")
+        ok(names.count("DoNotDisturbToggle") <= 1, "Do Not Disturb twice")
+        ok(s.js("Main.panel._rightBox.get_children().filter(c => c.visible).length") > 0, "an empty right side")
+        s.key("esc")
+        s.run("await sleep(400);")
+        ok(s.js("Main.modalCount") == 0, "the menu kept its grab")
+        quiet(s)
+
+
+def check_clipboard():
+    with Shell() as s:
+        s.window("Alpha")
+        s.run("""const c = St.Clipboard.get_default(), set = t => c.set_text(St.ClipboardType.CLIPBOARD, t);
+            for (let i = 0; i < 40; i++) { set(`Entry ${i}, some words`); await sleep(15); }
+            await sleep(700);""", 30)
+        ok(s.js(f"{CLIP}._items.length") == 40, "copies were missed")
+        s.wait(f"{CLIP}._cards.size === 40 && !{CLIP}._warmId", 10)       # (built 5 s after login, while idle)
+        ok(not s.js(f"{CLIP}._root.visible"), "the deck shows by itself")
+        s.key("super+v")
+        s.run("await sleep(300);")
+        ok(s.js(f"{CLIP}._shown") and s.js("Main.modalCount") == 1, "Super+V didn't open it")
+        cut = s.js(f"[...{CLIP}._tabButtons.map(([, b]) => b), {CLIP}._streamButton, {CLIP}._foldButton]"
+                   ".filter(b => b.width < b.get_preferred_width(-1)[1]).length")
+        ok(cut == 0, f"{cut} buttons cut short")
+        for key in ("down", "down", "delete"):
+            s.key(key)
+        ok(s.js(f"{CLIP}._items.length") == 39, "Delete didn't delete the chosen entry")
+        s.key("esc")
+        s.run("await sleep(300);")
+        ok(s.js("Main.modalCount") == 0 and not s.js(f"{CLIP}._root.visible"), "Esc didn't let go")
+        ms = s.run(f"""const c = {CLIP}, out = [];
+            for (let i = 0; i < 8; i++) {{ const t = GLib.get_monotonic_time(); c.open(); out.push((GLib.get_monotonic_time() - t) / 1000);
+                await sleep(i % 2 ? 200 : 30); c.open(); await sleep(i % 2 ? 150 : 20); }}
+            return out.sort((a, b) => a - b)[4];""", 20)
+        ok(ms < 120, f"opening takes {ms:.0f} ms")             # (software rendering; a graphics card is far quicker)
+        ok(s.js("Main.modalCount") == 0, "a quick open and close kept the grab")
+        # a click on a picture only copies it
+        s.run(f"const c = {CLIP}; const before = global.display.focus_window; c.open(); await sleep(200);"
+              "c._list.get_first_child()._mkMain.emit('clicked', 1); await sleep(300);")
+        ok(s.js("Main.modalCount") == 0, "picking an entry kept the grab")
+        quiet(s)
+
+
+def check_overlays():
+    """Every overlay opens from its key, and Esc lets the desktop go again."""
+    with Shell() as s:
+        s.window("Alpha")
+        time.sleep(1)
+        for keys in ("super+space", "super+o", "super+z", "super+period", "super+v"):
+            s.key(keys)
+            s.run("await sleep(450);")
+            ok(s.js("Main.modalCount") == 1, f"{keys} opened nothing")
+            s.key("esc")
+            s.run("await sleep(450);")
+            ok(s.js("Main.modalCount") == 0, f"Esc after {keys} kept the grab")
+        quiet(s)
+
+
+def check_lock():
+    """Locked, asleep, awake, unlocked, twice: nothing shows of the session, and it all comes back once."""
+    if not os.path.isdir("/run/systemd/seats"):
+        return "skipped: no logind here"
+    panel = "Main.panel._rightBox.get_children().map(c => c.constructor.name + c.visible).sort()"
+    with Shell() as s:
+        s.window("Alpha")
+        time.sleep(1)
+        ok(s.js("!!Main.screenShield"), "no screen shield")
+        before = s.js(panel)
+        for _ in range(2):
+            s.run("Main.screenShield.lock(false); await sleep(900);", 30)
+            ok(s.js("Main.sessionMode.isLocked"), "it didn't lock")
+            ok(not s.js("Main.screenShield._dialog?._notificationsBox?.visible ?? false"), "notifications on the lock screen")
+            s.key("super+v")
+            ok(not s.js(f"{CLIP}._shown ?? false"), "the clipboard opens on the lock screen")
+            s.system("sleep")
+            s.system("wake")
+            s.run("Main.screenShield.deactivate(false); await sleep(1400);", 30)
+            ok(s.js("Main.sessionMode.currentMode") == "user", "it didn't unlock")
+        ok(s.js(panel) == before, f"the bar changed: {before} -> {s.js(panel)}")
+        ok(s.js("Main.modalCount") == 0, "a grab was left after unlocking")
+        quiet(s)
+    return None
+
+
+def main():
+    if not BINARY:
+        print("gnome-shell isn't installed: skipped")
+        return 0
+    checks = {name[6:]: fn for name, fn in globals().items() if name.startswith("check_")}
+    picked = sys.argv[1:] or list(checks)
+
+    def run(name):
+        started = time.time()
+        try:
+            note = checks[name]() or "ok"
+        except Exception as e:
+            detail = str(e) if isinstance(e, AssertionError) else traceback.format_exc(limit=3)
+            return name, False, f"FAILED: {detail}", time.time() - started
+        return name, True, note, time.time() - started
+
+    failed = 0
+    with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2)))) as pool:
+        for name, good, note, seconds in pool.map(run, picked):
+            print(f"  {'✓' if good else '✗'} {name} ({seconds:.0f} s): {note}", flush=True)
+            failed += not good
+    print(f"{len(picked) - failed} of {len(picked)} checks passed in GNOME Shell")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

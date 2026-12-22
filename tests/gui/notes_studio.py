@@ -5,7 +5,7 @@ from pathlib import Path
 
 from harness import Gesture, check, load, picture, run, spin
 
-from gi.repository import Gdk, GObject, Gio
+from gi.repository import Gdk, GObject, Gio, Gtk
 
 studio = load("mk-notes-studio")
 cm = studio.canvas_math
@@ -31,7 +31,20 @@ def line_top(w, n):
     return w.view.get_line_yrange(w.buffer.get_iter_at_line(n)[1])[0] + w.view.get_top_margin()
 
 
+def contrast(a, b):
+    """WCAG contrast of two #rrggbb colours."""
+    def light(colour):
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        parts = [p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    low, high = sorted((light(a), light(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
 def test(app):
+    faint = [(name, ink, back) for name, theme in studio.THEMES.items() for ink in ("fg", "accent")
+             for back in ("win_bg", "side_bg", "list_bg", "page_bg", "ribbon_bg") if contrast(theme[ink], theme[back]) < 4.5]
+    check("text and accent are readable in every theme (4.5 to 1)", not faint, faint)
     w = studio.NotesWindow(app)
     w.present()
     spin(700)
@@ -165,6 +178,11 @@ def test(app):
     w.canvas_images[0].data["angle"] = 45
     w._do_export(TMP / "out.pdf", "pdf")
     check("PDF export", (TMP / "out.pdf").read_bytes()[:4] == b"%PDF")
+    w.nb_toggle.set_active(True)
+    w.list_toggle.set_active(True)
+    spin(400)
+    least = [w.measure(way, -1)[0] for way in (Gtk.Orientation.HORIZONTAL, Gtk.Orientation.VERTICAL)]
+    check("fits a 1366 x 768 screen with both panels open", least[0] <= 1366 and least[1] <= 730, least)
     w.open_journal()
     spin(300)
     check("the journal opens on today's page, panels folded",

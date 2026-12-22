@@ -240,7 +240,7 @@ THEMES = {
         "list_bg": "#f8f1e9",
         "page_bg": "#fdf8f2",
         "ribbon_bg": "#efe3d6",
-        "accent": "#d97706",
+        "accent": "#9a4a06",
         "fg": "#292524",
     },
     "daylight": {
@@ -251,7 +251,7 @@ THEMES = {
         "list_bg": "#f8fafc",
         "page_bg": "#ffffff",
         "ribbon_bg": "#f1f5f9",
-        "accent": "#2563eb",
+        "accent": "#1d4ed8",
         "fg": "#0f172a",
     },
 }

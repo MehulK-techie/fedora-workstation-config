@@ -140,16 +140,20 @@ if (( GUI )); then
     elif ! command -v xvfb-run > /dev/null || ! command -v dbus-run-session > /dev/null; then
         fail "needs xvfb-run and dbus-run-session (dnf install xorg-x11-server-Xvfb dbus-daemon)"
     else
-        # each in its own private home and bus, all at once: they never see your notes or your session
+        # each in its own private home and bus, all at once: they never see your notes or your session.
+        # A display number of their own each: started together, two could pick the same one, and the
+        # first to finish then took the other's screen away.
         logs=$(mktemp -d)
+        display=100
         for t in tests/gui/*.py; do
             name=$(basename "$t" .py)
             [[ "$name" == harness ]] && continue
             home="$logs/$name"
             mkdir -p "$home"/{config,data,cache,Documents,Pictures}
+            display=$((display + 20))
             HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
                 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 MK_BOOTH_TEST=1 \
-                timeout 120 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x950x24" "$PY" -X faulthandler "$t" > "$logs/$name.log" 2>&1 &
+                timeout 120 dbus-run-session -- xvfb-run -a -n "$display" -s "-screen 0 1440x950x24" "$PY" -X faulthandler "$t" > "$logs/$name.log" 2>&1 &
         done
         wait
         for log in "$logs"/*.log; do

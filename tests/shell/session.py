@@ -198,6 +198,13 @@ class Shell:
         time.sleep(0.4)
         return child
 
+    def player(self, name="spotify", title="A Song", status="Playing"):
+        """A pretend music player; write "Paused\\n" to its stdin to pause it, terminate() it to quit it."""
+        child = subprocess.Popen([sys.executable, str(Path(__file__).with_name("player.py")), name, title, status],
+                                 env=self.env, stdin=subprocess.PIPE, text=True, bufsize=1)
+        self.children.append(child)
+        return child
+
     def system(self, command):
         """What a system service does (mocks.py): "battery 15 2", "sleep", "wake"."""
         self.mocks.stdin.write(command + "\n")

@@ -196,6 +196,48 @@ def check_quick_settings():
         quiet(s)
 
 
+def check_media():
+    """A player's tile comes and goes with it: stopped, quit or killed, nothing of it stays; none on the lock screen."""
+    tile = f"(b => b.visible && b.width > 0 && b.opacity > 0)(Main.extensionManager.lookup('{INDICATOR}').stateObj._media._button.container)"
+    with Shell() as s:
+        ok(not s.js(tile), "a media tile without a player")
+        first = s.player()
+        s.wait(tile)
+        first.stdin.write("Stopped\n")
+        s.wait(f"!{tile}", 3)
+        first.stdin.write("Playing\n")
+        s.wait(tile, 3)
+        first.kill()                                    # (it can't say goodbye: only its name leaves the bus)
+        s.wait(f"!{tile}", 3)
+        s.player("vlc", "Another song")
+        s.wait(tile)
+        if os.path.isdir("/run/systemd/seats"):
+            s.run("Main.screenShield.lock(false); await sleep(900);", 30)
+            ok(not s.js(f"{tile} && Main.panel.visible && Main.panel.mapped && Main.panel.get_paint_opacity() > 0"),
+               "the media tile is on the lock screen")
+            s.run("Main.screenShield.deactivate(false); await sleep(1200);", 30)
+            s.wait(tile, 3)
+        quiet(s)
+
+
+def check_snap():
+    """Super+Z, 1 on a maximized window: let go first, then exactly its half, inside the work area, the first time."""
+    with Shell() as s:
+        s.window("Alpha")
+        s.window("Beta")
+        s.run("global.display.focus_window.maximize(); await sleep(700);")
+        s.key("super+z")
+        s.run("await sleep(400);")
+        s.key("1")
+        s.run("await sleep(1500);")
+        frame, area = s.js("""(w => { const f = w.get_frame_rect(), a = w.get_work_area_current_monitor();
+            return [[f.x, f.y, f.width, f.height], [a.x, a.y, a.width, a.height]]; })(global.display.focus_window)""")
+        ok(abs(frame[2] - area[2] / 2) < 30 and abs(frame[3] - area[3]) < 40, f"not a half: {frame} of {area}")
+        ok(frame[1] >= area[1] and frame[1] + frame[3] <= area[1] + area[3], f"outside the work area: {frame} of {area}")
+        ok(s.js("Main.modalCount") == 0, "the layouts kept their grab")
+        quiet(s)
+
+
 def check_clipboard():
     with Shell() as s:
         s.window("Alpha")

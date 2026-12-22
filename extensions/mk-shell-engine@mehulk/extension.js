@@ -25,6 +25,7 @@
 //                                island notices for your own tools (Spidey)
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
+//   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
 //   modules/workspaceFlow.js     workspace switches glide (260 ms, EASE_OUT_EXPO) with a little depth
@@ -47,6 +48,7 @@ import { WindowAnimations } from './modules/windowAnimations.js';
 import { CalendarDeck } from './modules/calendarDeck.js';
 import { WorkspaceFlow } from './modules/workspaceFlow.js';
 import { Island } from './modules/island.js';
+import { BrightnessSync } from './modules/brightnessSync.js';
 import { DeepFocus } from './modules/deepFocus.js';
 import { Bridge } from './modules/bridge.js';
 import { FocusRing } from './modules/focusRing.js';
@@ -183,6 +185,7 @@ export default class MKShellEngine extends Extension {
         this._start('windowAnimations', 'window animations', () => new WindowAnimations());
         this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
         this._start('dynamicIsland', 'dynamic island', () => new Island());
+        this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
             () => ({started: this._started ?? [], failed: this._failed ?? []})));

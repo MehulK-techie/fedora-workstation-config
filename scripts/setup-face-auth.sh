@@ -38,46 +38,17 @@ MODELS=(
     "face_recognition_sface/face_recognition_sface_2021dec.onnx 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
 )
 
-# a backup next to FILE, never over an existing one (.bak, then .bak-YYYYmmdd-HHMMSS)
-backup() {
-    local f=$1 b="$1.bak"
-    [[ -e "$f" ]] || return 0
-    [[ -e "$b" ]] && b="$f.bak-$(date +%Y%m%d-%H%M%S)"
-    cp -a --dereference "$f" "$b"       # (the file's content, even where it is a link)
-    echo "    backup: $b"
-}
+# shellcheck source=../core/pam.sh
+. "$SCRIPT_DIR/core/pam.sh"
 
 add_line() {           # FILE: the face line before the first auth line, once
-    local f=$1
-    if grep -qF "mk-face --pam" "$f"; then
-        echo "  [=] $f already uses face"
-        return
-    fi
-    # Build the new stack beside the old one and swap it in only if it is the old file plus
-    # exactly our line: a full disk or a failed awk can never leave a truncated PAM file.
-    local real tmp
-    real=$(readlink -f "$f")
-    tmp=$(mktemp "$real.mk-tmp.XXXXXX")
-    if awk -v line="$PAM_LINE" '!done && /^[[:space:]]*-?auth[[:space:]]/ { print line; done=1 } { print }' "$real" > "$tmp" &&
-        [[ $(grep -cvF "mk-face --pam" "$tmp") -eq $(grep -c "" "$real") ]] &&
-        [[ $(grep -cF "mk-face --pam" "$tmp") -eq 1 ]] &&
-        chmod --reference="$real" "$tmp" && chown --reference="$real" "$tmp"; then
-        chcon --reference="$real" "$tmp" 2> /dev/null || true
-        backup "$f"
-        mv -f "$tmp" "$real"
-        echo "  [+] $f: face first, then the password"
-    else
-        rm -f "$tmp"
-        echo "  [!] $f left unchanged (no auth line found, or the edit didn't check out)" >&2
+    if pam_add_first "$1" "$PAM_LINE" "mk-face --pam"; then
+        echo "  [+] $1: face first, then the password"
     fi
 }
 
 remove_line() {
-    local f=$1
-    grep -qF "mk-face --pam" "$f" 2>/dev/null || return 0
-    backup "$f"
-    sed -i "\|mk-face --pam|d" "$f"
-    echo "  [-] $f: face taken out"
+    if pam_drop "$1" "mk-face --pam"; then echo "  [-] $1: face taken out"; fi
 }
 
 # The lock screen checks faces from GDM's worker, confined by SELinux (xdm_t). Rather than open
@@ -146,6 +117,9 @@ if [[ "${1:-}" == "--remove" ]]; then
     exit 0
 fi
 
+echo "==> Howdy leftovers (a module that's gone slows or fails every prompt)"
+pam_howdy_leftovers /etc/pam.d/{sudo,polkit-1,gdm-password,login}
+
 echo "==> Checking OpenCV"
 if ! python3 -c "import cv2, numpy; assert hasattr(cv2, 'FaceDetectorYN') and hasattr(cv2, 'FaceRecognizerSF')" 2>/dev/null; then
     echo "    installing python3-opencv"
@@ -189,7 +163,7 @@ fi
 
 echo "==> MK's apps (in-app Face ID)"
 if [[ ! -f /etc/pam.d/mk-auth ]] || ! grep -qF "mk-face --pam" /etc/pam.d/mk-auth; then
-    backup /etc/pam.d/mk-auth
+    pam_backup /etc/pam.d/mk-auth
     install -m 644 "$SCRIPT_DIR/assets/pam/mk-auth" /etc/pam.d/mk-auth
 fi
 install -D -m 755 "$SCRIPT_DIR/assets/libexec/mk-face-auth" /usr/local/libexec/mk-face-auth

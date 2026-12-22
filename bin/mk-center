@@ -1041,7 +1041,9 @@ class Center(Adw.ApplicationWindow):
         box = Adw.PreferencesGroup()
         who = Adw.ComboRow(title="Enroll for", model=Gtk.StringList.new(["You (primary)", "Guest"]))
         name = Adw.EntryRow(title="Name of this face model", text="primary_model")
-        who.connect("notify::selected", lambda r, _p: name.set_text(["primary_model", "guest"][r.get_selected()]))
+        who.connect("notify::selected", lambda r, _p: (
+            name.set_title(["Name of this face model", "Guest name / label"][r.get_selected()]),
+            name.set_text(["primary_model", "guest"][r.get_selected()])))
         box.add(who)
         box.add(name)
         note = Gtk.Label(wrap=True, xalign=0, css_classes=["dim-label", "caption"],
@@ -1313,7 +1315,7 @@ class Center(Adw.ApplicationWindow):
     SECTIONS = [
         ("Virus &amp; threat protection", "security-high-symbolic", ("malware", "rkhunter", "chkrootkit", "tmpexec")),
         ("Firewall &amp; network protection", "network-wired-symbolic",
-         ("firewall", "ports", "sshroot", "sshpw", "sharing", "remote")),
+         ("firewall", "firewall-ports", "llmnr", "ports", "sshroot", "sshpw", "sharing", "remote")),
         ("Account &amp; sign-in protection", "system-users-symbolic", ("uid0", "emptypw", "lock", "selinux", "signin")),
         ("Device security &amp; privacy", "drive-harddisk-symbolic",
          ("encryption", "secureboot", "updates", "autoupdates", "homeperm", "worldwrite", "vault")),
@@ -1416,6 +1418,7 @@ class Center(Adw.ApplicationWindow):
             self.notes_group.add(row)
         self.notes_group.set_visible(bool(notes))
 
+    _checked_all = False       # True once a whole check has run (a virus scan alone gives no score)
     SCAN_LOG = Path(GLib.get_user_data_dir()) / "mk-security/latest-scan.log"
 
     def _cancel_scan(self):
@@ -1517,13 +1520,24 @@ class Center(Adw.ApplicationWindow):
         score = max(0, score)
         if lynis is not None:
             score = (score * 2 + lynis) // 3
+        if mode == "virus" and not self._checked_all:      # (one check is no score)
+            self.score_sub.set_label("Virus scan done. Run the check for a score.")
+            self._fill_security(notes)
+            self._virus_verdict()
+            return
+        self._checked_all = True
         verdict = "Good" if score >= 85 else "Fair" if score >= 65 else "Needs attention"
         self.score.set_label(f"{score} / 100 · {verdict}")
         self.score_sub.set_label("Checked just now" + (f"; includes the Lynis hardening index {lynis}"
                                                        if lynis is not None else "") + ".")
         self._fill_security(notes)
-        if mode == "virus" and not any(lv == "high" and i == "malware" for i, (lv, *_r) in self.sec_results.items()):
-            self.say("✓ No threats detected")
+        if mode == "virus":
+            self._virus_verdict()
+
+    def _virus_verdict(self):
+        """Only what ClamAV really scanned counts as clean."""
+        level, title = (self.sec_results.get("malware") or ("", "ClamAV isn't installed", ""))[:2]
+        self.say("No threats detected" if level == "pass" else title)
 
 
 class FingerRing(Gtk.DrawingArea):

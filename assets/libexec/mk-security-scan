@@ -50,30 +50,60 @@ slow() {
 # the user who asked (never as root): a file swapped for a symlink after the
 # list was made then reaches nothing that user couldn't read anyway.
 # It reports its real progress on fd 3 (PROGRESS|scanned|total, every 25
-# files) and prints the number of infected files. With the clamd daemon
+# files) and prints "INFECTED SCANNED TOTAL STATUS": files it really looked at,
+# counted from ClamAV's own lines, and ClamAV's exit status (0 clean, 1 found
+# something, 2 couldn't work, 124 the time limit). With the clamd daemon
 # running (clamd@scan) it uses clamdscan: the signatures are already loaded,
 # so it starts at once instead of spending 10-20 s loading them.
 clam() {
-    local list=$1 limit=$2 infected=0 scanned=0 total gid line
+    local list=$1 limit=$2 infected=0 scanned=0 total status=0 gid line
     local -a engine
     gid=$(getent passwd "$uid" | cut -d: -f4)
     total=$(wc -l < "$list")
-    if [[ -s "$list" && "$uid" =~ ^[0-9]+$ && "$uid" != 0 && -n "$gid" ]]; then
-        chown "$uid:$gid" "$list"  # readable by that user only (mktemp made it 0600)
-        if command -v clamdscan > /dev/null && systemctl is-active --quiet clamd@scan 2> /dev/null; then
-            engine=(clamdscan --fdpass --no-summary --file-list="$list")
-        else
-            engine=(clamscan --no-summary --max-filesize=200M --follow-file-symlinks=0 --follow-dir-symlinks=0
-                    --file-list="$list")
-        fi
-        while IFS= read -r line; do
-            scanned=$((scanned + 1))
-            [[ "$line" == *" FOUND" ]] && infected=$((infected + 1))
-            (( scanned % 25 == 0 )) && printf 'PROGRESS|%d|%d\n' "$scanned" "$total" >&3
-        done < <(slow "$limit" setpriv --reuid="$uid" --regid="$gid" --init-groups -- "${engine[@]}" 2> /dev/null)
-        printf 'PROGRESS|%d|%d\n' "$scanned" "$total" >&3
+    if (( total == 0 )); then
+        echo "0 0 0 0"
+        return
     fi
-    echo "$infected"
+    if [[ ! "$uid" =~ ^[0-9]+$ || "$uid" == 0 || -z "$gid" ]]; then
+        echo "0 0 $total 2"      # (never as root)
+        return
+    fi
+    chown "$uid:$gid" "$list"  # readable by that user only (mktemp made it 0600)
+    if command -v clamdscan > /dev/null && systemctl is-active --quiet clamd@scan 2> /dev/null; then
+        engine=(clamdscan --fdpass --no-summary --file-list="$list")
+    else
+        engine=(clamscan --no-summary --max-filesize=200M --follow-file-symlinks=0 --follow-dir-symlinks=0
+                --file-list="$list")
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            *" FOUND") infected=$((infected + 1)) scanned=$((scanned + 1)) ;;
+            *": OK" | *": Empty file") scanned=$((scanned + 1)) ;;
+            *) continue ;;
+        esac
+        (( scanned % 25 == 0 )) && printf 'PROGRESS|%d|%d\n' "$scanned" "$total" >&3
+    done < <(slow "$limit" setpriv --reuid="$uid" --regid="$gid" --init-groups -- "${engine[@]}" 2> /dev/null)
+    wait $! || status=$?
+    printf 'PROGRESS|%d|%d\n' "$scanned" "$total" >&3
+    echo "$infected $scanned $total $status"
+}
+
+# clam_report LIST LIMIT WHERE DETAILS: scan LIST and say what came of it. A scan that didn't run, or
+# didn't get through, is never reported as clean.
+clam_report() {
+    local infected scanned total status
+    read -r infected scanned total status < <(clam "$1" "$2")
+    if (( infected > 0 )); then
+        finding high malware "ClamAV: $infected infected file(s) in $3" "Details: $4" ""
+    elif (( total == 0 )); then
+        pass malware "ClamAV: nothing new to scan in $3"
+    elif (( scanned == 0 )); then
+        finding medium malware "ClamAV didn't scan anything" "Its virus signatures may be missing: sudo freshclam, then scan again" ""
+    elif (( status == 124 || status == 137 )); then
+        finding medium malware "ClamAV ran out of time: $scanned of $total files scanned, none infected" "The rest weren't checked. Details: $4" ""
+    else
+        pass malware "ClamAV: no threats in $scanned of $total files ($3)"
+    fi
 }
 
 # A step of the deep scan, for the progress bar: STEP|n|of|what.
@@ -84,7 +114,7 @@ virus() {
         note "ClamAV isn't installed (sudo dnf install clamav clamav-freshclam)"
         return
     fi
-    local list n infected pid exe
+    local list pid exe
     list=$(mktemp)
     {
         [[ -d "$home/Downloads" ]] && find "$home/Downloads" -xdev -type f -mtime -14 -size -25M 2> /dev/null | head -n 2000
@@ -94,14 +124,8 @@ virus() {
             exe=$(readlink -f "$pid/exe" 2> /dev/null) && [[ -f "$exe" ]] && echo "$exe"
         done | sort -u
     } > "$list"
-    n=$(wc -l < "$list")
-    infected=$(clam "$list" 60)
+    clam_report "$list" 60 "recent downloads and running programs" "clamscan -r -i ~/Downloads"
     rm -f "$list"
-    if (( infected > 0 )); then
-        finding high malware "ClamAV: $infected infected file(s) in Downloads or running programs" "Details: clamscan -r -i ~/Downloads" ""
-    else
-        pass malware "ClamAV: no threats in $n files (recent downloads and running programs)"
-    fi
 }
 
 scan() {
@@ -264,24 +288,31 @@ scan() {
             [[ -d "$d" ]] && find "$d" -xdev \( -name .git -o -name node_modules -o -name .venv -o -name build \
                 -o -name __pycache__ \) -prune -o -type f -mtime -14 -size -200M -print 2> /dev/null
         done | head -n 5000 > "$list"
-        infected=$(clam "$list" 240)
+        clam_report "$list" 240 "recent files in Downloads, Desktop and /tmp" "clamscan -r -i ~/Downloads ~/Desktop"
         rm -f "$list"
-        if (( infected > 0 )); then
-            finding high malware "ClamAV: $infected infected file(s) in Downloads, Desktop or /tmp" "Details: clamscan -r -i ~/Downloads ~/Desktop" ""
-        else
-            pass malware "ClamAV found nothing in recent files (Downloads, Desktop, /tmp)"
-        fi
     else
         note "ClamAV isn't installed (sudo dnf install clamav clamav-freshclam)"
     fi
 }
 
+backup() { [[ -f "$1" && ! -e "$1.bak" ]] && cp -a "$1" "$1.bak"; return 0; }
+
 fix() {
     case "$1" in
         selinux)
-            setenforce 1
-            sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
-            echo "SELinux is enforcing (now and after reboots)." ;;
+            backup /etc/selinux/config
+            if [[ "$(getenforce)" == Disabled ]]; then
+                # Files made while it was off have no labels: enforcing at once could keep the
+                # computer from starting. One start in permissive relabels them first.
+                sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+                fixfiles -F onboot > /dev/null 2>&1 || touch /.autorelabel
+                echo "SELinux was off. Restart (it labels every file, a few minutes), then run this again to enforce it."
+                echo "If it's still off after that, the kernel command line has selinux=0: sudo grubby --update-kernel ALL --remove-args selinux"
+            else
+                setenforce 1
+                sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+                echo "SELinux is enforcing (now and after reboots)."
+            fi ;;
         firewall)
             systemctl enable --now firewalld
             echo "Firewall on." ;;
@@ -312,18 +343,32 @@ fix() {
             # Security updates only, installed daily; the rest stays manual (mk update).
             rpm -q dnf5-plugin-automatic > /dev/null || dnf install -y dnf5-plugin-automatic
             conf=/etc/dnf/automatic.conf
-            [[ -f "$conf" && ! -f "$conf.bak" ]] && cp -a "$conf" "$conf.bak"
+            backup "$conf"
             install -d /etc/dnf
             printf '# MK security fix: security updates, installed daily\n[commands]\nupgrade_type = security\napply_updates = yes\n' > "$conf"
             systemctl enable --now dnf5-automatic.timer
-            echo "Security updates now install by themselves each day." ;;
+            echo "Security updates now install by themselves each day."
+            echo "Undo: sudo systemctl disable --now dnf5-automatic.timer" ;;
         permissions)
             [[ -n "$home" && -d "$home" ]] || exit 1
             chmod 700 "$home"
-            find "$home" -xdev -type f -perm -0002 -not -path '*/.cache/*' -exec chmod o-w {} +
+            # as you, not as root: a file swapped for a link meanwhile then leads nowhere new
+            setpriv --reuid="$uid" --regid="$(id -g "$uid")" --init-groups -- \
+                find "$home" -xdev -type f -perm -0002 -not -path '*/.cache/*' -exec chmod o-w {} +
             echo "Home folder private; nobody else can change your files." ;;
         *) echo "Unknown fix: $1" >&2; exit 2 ;;
     esac
+}
+
+# end_children PID [KEEP]: end every process under PID (its children's children too: ClamAV runs a
+# few levels down, and would go on scanning), except KEEP's.
+end_children() {
+    local child
+    for child in $(pgrep -P "$1"); do
+        [[ "$child" == "${2:-}" ]] && continue
+        end_children "$child"
+        kill -TERM "$child" 2> /dev/null
+    done
 }
 
 # Which half this copy is: mk-security-scan scans, mk-security-fix fixes.
@@ -347,7 +392,7 @@ case "${1:-scan}" in
         fi
         caller=$PPID
         ( while kill -0 "$caller" 2> /dev/null; do sleep 1; done
-          pkill -TERM -P $$ 2> /dev/null; kill -TERM $$ 2> /dev/null ) 9>&- &
+          end_children $$ "$BASHPID"; kill -TERM $$ 2> /dev/null ) 9>&- &
         watchdog=$!
         trap 'kill "$watchdog" 2> /dev/null' EXIT
         if [[ "${2:-}" == virus ]]; then virus; else scan "${2:-}"; fi

@@ -15,8 +15,8 @@ Wi-Fi, and the phone shows that.
 Every API request is signed with the key (HMAC-SHA1 of "METHOD PATH TIME
 BODY-SHA1" in X-MK-Sig, the time in X-MK-Time), so nothing can be changed on
 the way; the key itself never crosses the network and
-a captured request can't be replayed. The notes themselves travel unencrypted
-on your Wi-Fi, so turn Phone sync on at home, not on public Wi-Fi.
+a captured request can't be replayed. Anyone on the network can still reach
+the port, so turn Phone sync on at home, not on public Wi-Fi.
 
 API:
   GET    /api/manifest                 every note and attachment with its hash
@@ -124,6 +124,7 @@ class Server:
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "MKNotes/1"
+            timeout = 30      # (a stranger holding a connection open lets go of its thread)
 
             def log_message(self, *_):
                 pass

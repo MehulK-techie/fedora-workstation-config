@@ -10,7 +10,7 @@
 # cleared.
 set -uo pipefail
 if [[ $EUID -ne 0 ]]; then
-    command -v howdy > /dev/null || { echo "[-] Howdy isn't installed: run ./setup.sh" >&2; exit 4; }
+    command -v howdy > /dev/null || { echo "[-] Howdy isn't installed (Fedora 45 has none). MK's own engine keeps one face per account: mk-face-auth --enroll" >&2; exit 4; }
     echo "Face models for $(id -un): sudo asks for your password once."
     exec sudo -- "$0" --user "$(id -un)" "$@"
 fi

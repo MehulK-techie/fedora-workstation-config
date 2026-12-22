@@ -163,3 +163,81 @@ def when(ts, now=None):
     if d.year == now.year:
         return d.strftime("%d %b")
     return d.strftime("%d %b %Y")
+
+
+# ---------- what Ctrl+V means
+def paste_kind(mimes, has_texture=False, has_files=False):
+    """"image", "files" or "text" for what's on the clipboard. Copied files come first (their icon is
+    offered as a picture too); a picture that also carries plain text is a spreadsheet or document
+    selection, where the text is what was meant. A browser's picture has HTML beside it, no plain text."""
+    mimes = [m.lower() for m in mimes]
+    if has_files or any(m in ("text/uri-list", "x-special/gnome-copied-files") for m in mimes):
+        return "files"
+    if any(m.startswith("text/plain") or m in ("utf8_string", "string") for m in mimes):
+        return "text"
+    if has_texture or any(m.startswith("image/") for m in mimes):
+        return "image"
+    return "text"
+
+
+def plain_checklist(markdown):
+    """A Markdown page as Notes Studio shows it: no # or **, checkboxes as boxes."""
+    out = []
+    for line in markdown.splitlines():
+        line = re.sub(r"^#{1,3} ", "", line)
+        line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+        line = re.sub(r"^(\s*)- \[ \] ?", "\\1\u2610 ", line)
+        out.append(line)
+    return "\n".join(out)
+
+
+# ---------- Notes Studio's formatted page <-> Markdown
+_MARKS = (("bold", "**", "**"), ("italic", "*", "*"), ("strike", "~~", "~~"), ("underline", "<u>", "</u>"))
+_HEADS = {"title": "# ", "h1": "# ", "h2": "## ", "h3": "### "}
+_BOXES = (("\u2610 ", "- [ ] "), ("\u2611 ", "- [x] "), ("\u2022 ", "- "))
+_INLINE = re.compile(r"\*\*\*(?P<both>[^*\n]+?)\*\*\*|\*\*(?P<bold>[^*\n]+?)\*\*|(?<![*\w])\*(?P<italic>[^*\s][^*\n]*?)\*(?![*\w])"
+                     r"|~~(?P<strike>[^~\n]+?)~~|<u>(?P<underline>.*?)</u>|==(?P<hl>[^=\n]+?)==")
+
+
+def line_markdown(kind, parts):
+    """One line of the page as Markdown. KIND: title, h1..h3 or body; PARTS: [(text, {style, ...})]."""
+    lead = ""                                # a list's bullet or box comes before any marks
+    whole = "".join(t for t, _s in parts)
+    indent = whole[:len(whole) - len(whole.lstrip(" \t"))]
+    for box, mark in _BOXES:
+        if whole[len(indent):].startswith(box):
+            lead, skip, kept = indent + mark, len(indent) + len(box), []
+            for text, styles in parts:
+                kept.append((text[skip:], styles))
+                skip = max(0, skip - len(text))
+            parts, kind = kept, "body"
+            break
+    out = []
+    for text, styles in parts:
+        core = text.strip()
+        if core:
+            before, tail = text[:len(text) - len(text.lstrip())], text[len(text.rstrip()):]
+            for name, a, z in _MARKS:            # (the marks hug the words: "** x**" isn't bold)
+                if name in styles and not (name == "bold" and kind != "body"):
+                    core = f"{a}{core}{z}"
+            text = before + core + tail
+        out.append(text)
+    line = "".join(out)
+    if lead:
+        return lead + line
+    return (_HEADS.get(kind, "") + line) if line.strip() else line
+
+
+def inline_styles(line):
+    """A Markdown line without its inline marks: (text, [(style, start, end)])."""
+    out, spans, at = "", [], 0
+    for m in _INLINE.finditer(line):
+        out += line[at:m.start()]
+        style = m.lastgroup
+        inner, nested = inline_styles(m.group(style))
+        for name in {"hl": ("hl-yellow",), "both": ("bold", "italic")}.get(style, (style,)):
+            spans.append((name, len(out), len(out) + len(inner)))
+        spans += [(n, len(out) + a, len(out) + z) for n, a, z in nested]
+        out += inner
+        at = m.end()
+    return out + line[at:], spans

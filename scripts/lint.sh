@@ -8,7 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # one is checked without being listed here.
 shopt -s nullglob
 SHELL_FILES=(*.sh scripts/*.sh docs/overview/*.sh browser/*/*.sh core/*.sh profiles/hardware/*.sh apps/*.sh apps/*/install.sh)
-PYTHON_FILES=(lib/mkworkstation/*.py apps/common/mkcommon/*.py tests/*.py docs/overview/*.py)
+PYTHON_FILES=(lib/mkworkstation/*.py apps/common/mkcommon/*.py tests/*.py tests/gui/*.py docs/overview/*.py)
 for f in bin/* assets/libexec/*; do
     [[ -f "$f" ]] || continue
     case "$(head -n 1 "$f")" in

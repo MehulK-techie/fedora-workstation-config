@@ -5,9 +5,11 @@
 #                                     JSON, GSettings schemas, extension metadata, unit tests
 #   scripts/verify.sh --screenshots   + every GTK app in verification mode, one PNG per screen in
 #                                     /tmp/mk-verify/ (headless under xvfb-run when there's no display)
+#   scripts/verify.sh --gui           + tests/gui/*.py: the apps in real windows (headless), driven through
+#                                     their own handlers: paste, drag, resize, rotate, save, delete
 #   scripts/verify.sh --runtime       + the live GNOME session: both MK extensions ACTIVE, the engine's
 #                                     start-up line, and ZERO errors from MK code in this boot's journal
-#   scripts/verify.sh --all           all three
+#   scripts/verify.sh --all           all four
 #   --sync                            run ./sync.sh first (with --runtime: the check the overhaul asks for)
 #
 # Environment: MK_PYTHON (the Python with GTK 4 bindings; default python3), MK_VERIFY_DIR (default
@@ -17,15 +19,16 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 REPO=$(pwd)
 
-STATIC=1 SHOTS=0 RUNTIME=0 SYNC=0
+STATIC=1 GUI=0 SHOTS=0 RUNTIME=0 SYNC=0
 for arg in "$@"; do
     case "$arg" in
         --screenshots) SHOTS=1 ;;
+        --gui) GUI=1 ;;
         --runtime) RUNTIME=1 ;;
-        --all) SHOTS=1 RUNTIME=1 ;;
+        --all) GUI=1 SHOTS=1 RUNTIME=1 ;;
         --sync) SYNC=1 ;;
         --static) ;;
-        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -119,6 +122,39 @@ PY
     else
         printf '%s\n' "$out" | tail -n 30
         fail "unit tests"
+    fi
+fi
+
+# ── 1b. window tests ────────────────────────────────────────────────────────
+if (( GUI )); then
+    section "Window tests"
+    if ! "$PY" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2> /dev/null; then
+        fail "$PY has no GTK 4 / libadwaita bindings (set MK_PYTHON)"
+    elif ! command -v xvfb-run > /dev/null || ! command -v dbus-run-session > /dev/null; then
+        fail "needs xvfb-run and dbus-run-session (dnf install xorg-x11-server-Xvfb dbus-daemon)"
+    else
+        # each in its own private home and bus, all at once: they never see your notes or your session
+        logs=$(mktemp -d)
+        for t in tests/gui/*.py; do
+            name=$(basename "$t" .py)
+            [[ "$name" == harness ]] && continue
+            home="$logs/$name"
+            mkdir -p "$home"/{config,data,cache,Documents,Pictures}
+            HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
+                GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 MK_BOOTH_TEST=1 \
+                timeout 120 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x950x24" "$PY" "$t" > "$logs/$name.log" 2>&1 &
+        done
+        wait
+        for log in "$logs"/*.log; do
+            name=$(basename "$log" .log)
+            if grep -q '^all passed$' "$log"; then
+                pass "$name: $(grep -c '^ok ' "$log") checks"
+            else
+                grep -vE 'portal|dbus-daemon' "$log" | grep -E '^FAIL|^Traceback|^  File|Error' | sed 's/^/      /' | tail -n 20
+                fail "$name (window test)"
+            fi
+        done
+        rm -rf "$logs"
     fi
 fi
 

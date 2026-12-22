@@ -14,6 +14,7 @@
 #   scripts/verify.sh --runtime       + the live GNOME session: both MK extensions ACTIVE, the engine's
 #                                     start-up line, and ZERO errors from MK code in this boot's journal
 #   scripts/verify.sh --all           all five
+#   --only                            skip the static level (with one of the others)
 #   --sync                            run ./sync.sh first (with --runtime: the check the overhaul asks for)
 #
 # Environment: MK_PYTHON (the Python with GTK 4 bindings; default python3), MK_VERIFY_DIR (default
@@ -33,7 +34,8 @@ for arg in "$@"; do
         --all) GUI=1 SHELL_TESTS=1 SHOTS=1 RUNTIME=1 ;;
         --sync) SYNC=1 ;;
         --static) ;;
-        -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --only) STATIC=0 ;;
+        -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done

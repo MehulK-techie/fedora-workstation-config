@@ -196,7 +196,7 @@ From the repo folder you can use short commands instead of script names:
 | `scripts/update-repo.sh` | The engine behind `mk export`. |
 | `scripts/lint.sh` | `bash -n` + ShellCheck + Python syntax check for every script; used by `just check` and CI. |
 | `justfile` | Task shortcuts (`just setup`, `just check`, …). |
-| `.github/workflows/shellcheck.yml` | Runs `scripts/lint.sh` on every push and pull request. |
+| `.github/workflows/ci.yml` | On every push and pull request: `scripts/verify.sh`, and in a Fedora 45 container the window tests, both extensions in a headless GNOME Shell, and `sync.sh` twice. |
 
 ### Make it yours
 

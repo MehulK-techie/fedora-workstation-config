@@ -1,21 +1,52 @@
-name: Verify
+name: CI
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  # scripts/verify.sh: bash -n, shellcheck, Python, JavaScript, .desktop files, JSON and the config
+  # schema, GSettings schemas, extension metadata, unit tests.
+  static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install ruff, desktop-file-utils and GLib schema tools
+      - name: Install the linters
         run: |
           pipx install ruff
           sudo apt-get update -qq
           sudo apt-get install -y -qq desktop-file-utils libglib2.0-bin shellcheck gjs
-      # Static level of scripts/verify.sh: lint (bash -n, shellcheck, Python, JS), .desktop files,
-      # JSON and the config schema, GSettings schemas, extension metadata, unit tests.
-      # The screenshot and GNOME-session levels run on a desktop: scripts/verify.sh --all
       - name: Verify (static)
         run: ./scripts/verify.sh
+
+  # The same Fedora and GNOME the workstation runs: the apps in real windows, both extensions in a
+  # headless GNOME Shell, and sync.sh twice in a throwaway home. No camera, no GPU, no login screen:
+  # those stay on docs/REGRESSION-CHECKLIST.md.
+  fedora:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install GNOME Shell and the apps' libraries
+        run: |
+          dnf install -y --setopt=install_weak_deps=False git findutils diffutils procps-ng util-linux python3 \
+            python3-gobject python3-cairo python3-numpy python3-pillow python3-pynacl gtk4 libadwaita \
+            gstreamer1-plugins-base gstreamer1-plugins-good \
+            gnome-shell gnome-settings-daemon nautilus dconf dbus-daemon glib2-devel mesa-dri-drivers \
+            xorg-x11-server-Xvfb xorg-x11-xauth adwaita-icon-theme liberation-fonts poppler-utils
+      - uses: actions/checkout@v4
+      - name: Windows
+        run: ./scripts/verify.sh --only --gui
+      - name: GNOME Shell and sync.sh
+        if: always()
+        run: |
+          mkdir -p /run/systemd/seats
+          ./scripts/verify.sh --only --shell

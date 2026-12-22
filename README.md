@@ -7,7 +7,7 @@ Coming from Windows or macOS? You'll feel at home in minutes: a Finder menu, a M
 
 ![Fedora](https://img.shields.io/badge/Tested_on-Fedora_45-blue?logo=fedora)
 ![GNOME](https://img.shields.io/badge/Desktop-GNOME_51_(Wayland)-blue?logo=gnome)
-[![ShellCheck](https://github.com/MehulK-techie/fedora-workstation-config/actions/workflows/shellcheck.yml/badge.svg)](https://github.com/MehulK-techie/fedora-workstation-config/actions/workflows/shellcheck.yml)
+[![CI](https://github.com/MehulK-techie/fedora-workstation-config/actions/workflows/ci.yml/badge.svg)](https://github.com/MehulK-techie/fedora-workstation-config/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 [Start here](#start-here-3-minutes) · [What's new](#whats-new-in-v200) · [Cheat sheet](#cheat-sheet) · [Beginner's guide](#beginners-guide-and-troubleshooting) · [All features](docs/FEATURES.md) · [Guide](docs/GUIDE.md) · [Reference](docs/REFERENCE.md)

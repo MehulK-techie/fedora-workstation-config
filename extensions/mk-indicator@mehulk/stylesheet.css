@@ -233,7 +233,7 @@
 .mk-emoji-scroll { max-height: 340px; min-height: 340px; }
 .mk-emoji-cell { font-size: 26px; padding: 4px; border-radius: 10px; min-width: 44px; min-height: 44px; }
 .mk-emoji-cell:hover, .mk-emoji-cell:focus { background-color: rgba(255, 255, 255, 0.14); }
-.mk-clip-panel { spacing: 8px; padding: 12px; min-width: 400px; max-width: 420px; border-radius: 14px;
+.mk-clip-panel { spacing: 8px; padding: 12px; min-width: 480px; max-width: 480px; border-radius: 14px;
   background-color: rgba(14, 15, 20, 0.90); border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); color: #eef2f7; }
 .mk-clip-head { spacing: 8px; }

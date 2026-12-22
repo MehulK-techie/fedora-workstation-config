@@ -56,7 +56,6 @@ function colourOf(text) {
 
 const TABS = [['all', 'All', 'view-paged-symbolic'], ['text', 'Text', 'text-x-generic-symbolic'],
     ['images', 'Images', 'image-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
-// (the deck is ~400 px wide: the tabs keep their words, the two switches beside them are icons with tooltips)
 const PIN_KINDS = [['all', 'All pinned'], ['text', 'Code & text'], ['images', 'Screenshots']];
 
 const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
@@ -109,8 +108,7 @@ export class ClipboardHistory {
             this._prebuildId = 0;
             if (!this._root && !Main.sessionMode.isLocked) {
                 this._build();
-                this._entry.set_text('');
-                this._fill();
+                this._warm();
             }
             return GLib.SOURCE_REMOVE;
         });
@@ -151,6 +149,9 @@ export class ClipboardHistory {
         if (this._fillId)
             GLib.source_remove(this._fillId);
         this._fillId = 0;
+        if (this._warmId)
+            GLib.source_remove(this._warmId);
+        this._warmId = 0;
         if (this._prebuildId)
             GLib.source_remove(this._prebuildId);
         this._prebuildId = 0;
@@ -257,6 +258,50 @@ export class ClipboardHistory {
         item.time = Date.now();
         this._items.unshift(item);
         this._save();
+        this._warm();
+    }
+
+    // Closed, the list is brought up to date while the shell is idle (one new card at a time), so
+    // Super+V only ever shows it.
+    _warm() {
+        if (this._warmId || !this._root)
+            return;
+        this._warmId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+            if (this._root && !this._shown && !this._closing && !Main.sessionMode.isLocked) {
+                const item = this._items.find(i => !this._cards.has(this._cardId(i)));
+                if (item) {
+                    this._makeCard(item);
+                    return GLib.SOURCE_CONTINUE;
+                }
+                this._entry.set_text('');
+                this._fill();
+                // (styled and measured now too, the biggest part of a first opening: mapped and unmapped
+                // again within this tick, so no frame ever shows it and it never takes input)
+                this._root.reactive = false;
+                this._root.visible = true;
+                const [, width] = this._panel.get_preferred_width(-1);
+                this._panel.get_preferred_height(width);
+                this._root.visible = false;
+            }
+            this._warmId = 0;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // (a folded picture is its own card: both kinds stay cached, so the switch is instant)
+    _cardId(item) {
+        return this._folded(item) ? `${item.id}:folded` : item.id;
+    }
+
+    _makeCard(item) {
+        const id = this._cardId(item);
+        let card = this._cards.get(id);
+        if (!card) {
+            card = this._card(item, this._folded(item));
+            card._mkId = item.id;
+            this._cards.set(id, card);
+        }
+        return card;
     }
 
     // ---------------------------------------------------------------- watching
@@ -275,8 +320,10 @@ export class ClipboardHistory {
             return;
         }
         this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
-            if (text && text.trim())
-                this._toTop(i => i.text === text, () => ({id: GLib.uuid_string_random(), text: text.slice(0, MAX_TEXT)}));
+            if (text && text.trim()) {
+                const kept = text.slice(0, MAX_TEXT);      // (compared as kept: a huge copy made twice is one entry)
+                this._toTop(i => i.text === kept, () => ({id: GLib.uuid_string_random(), text: kept}));
+            }
         });
     }
 
@@ -566,6 +613,7 @@ export class ClipboardHistory {
         const toggle = (icon, label, key, tip) => {
             const inner = new St.BoxLayout({style: 'spacing: 6px;'});
             inner.add_child(new St.Icon({icon_name: icon, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+            inner.add_child(fullLabel(label));
             const b = new St.Button({child: inner, style_class: 'mk-clip-tab mk-clip-fold', can_focus: true,
                 toggle_mode: true, checked: this._view[key], accessible_name: tip});
             b.connect('clicked', () => {
@@ -726,17 +774,7 @@ export class ClipboardHistory {
         if (this._fillId)
             GLib.source_remove(this._fillId);
         this._fillId = 0;
-        // (a folded picture is its own card: both kinds stay cached, so the switch is instant)
-        const key = item => this._folded(item) ? `${item.id}:folded` : item.id;
-        const card = item => {
-            let c = this._cards.get(key(item));
-            if (!c) {
-                c = this._card(item, this._folded(item));
-                c._mkId = item.id;
-                this._cards.set(key(item), c);
-            }
-            return c;
-        };
+        const key = item => this._cardId(item), card = item => this._makeCard(item);
         this._firstButton = card(shown[0])._mkMain;
         const FIRST = 12, BATCH = 16;
         const ready = shown.findIndex((item, i) => i >= FIRST && !this._cards.has(key(item)));
@@ -771,7 +809,7 @@ export class ClipboardHistory {
             const row = new St.BoxLayout({style: 'spacing: 10px;', x_expand: true});
             row.add_child(new St.Widget({style_class: 'mk-clip-swatch', y_align: Clutter.ActorAlign.CENTER,
                 style: GLib.file_test(thumb, GLib.FileTest.EXISTS) ? `background-image: url("file://${thumb}");` : ''}));
-            row.add_child(new St.Label({text: `🖼️ Screenshot${item.w ? `  ·  ${item.w} × ${item.h}` : ''}`,
+            row.add_child(new St.Label({text: `Picture${item.w ? `  ·  ${item.w} × ${item.h}` : ''}`,
                 style_class: 'mk-clip-text', y_align: Clutter.ActorAlign.CENTER}));
             main.set_child(row);
         } else if (item.image) {

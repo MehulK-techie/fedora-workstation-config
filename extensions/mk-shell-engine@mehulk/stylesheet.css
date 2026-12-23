@@ -568,3 +568,22 @@
 .mk-card-switch { width: 74px; height: 66px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.78); }
 .mk-card-footer { spacing: 6px; margin-top: 12px; padding-top: 8px; }
 .mk-card-link { padding: 6px 12px; font-size: 9.5pt; color: rgba(242, 246, 255, 0.82); }
+
+/* the shortcuts list (Super+/) */
+.mk-keys-back { background-color: rgba(0, 0, 0, 0.35); }
+.mk-keys { background-color: #0d0e12; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 18px 20px; spacing: 14px;
+  color: #f2f6ff; }
+.mk-keys-head { spacing: 16px; }
+.mk-keys-title { font-size: 15pt; font-weight: 600; }
+.mk-keys-search { padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.10); background-color: rgba(255, 255, 255, 0.05);
+  color: #f2f6ff; box-shadow: none; }
+.mk-keys-search:focus { border-color: rgb(124, 131, 196); }
+.mk-keys-change { padding: 7px 14px; border-radius: 8px; background-color: rgba(255, 255, 255, 0.08); }
+.mk-keys-change:hover, .mk-keys-change:focus { background-color: rgba(255, 255, 255, 0.15); }
+.mk-keys-columns { spacing: 28px; padding-right: 12px; }
+.mk-keys-column { spacing: 3px; width: 372px; }
+.mk-keys-group { font-size: 10.5pt; font-weight: 700; color: rgb(164, 171, 232); padding: 8px 0 4px; }
+.mk-keys-row { spacing: 6px; min-height: 26px; }
+.mk-keys-name { font-size: 10pt; color: rgba(242, 246, 255, 0.86); }
+.mk-keys-cap { font-size: 9pt; font-weight: 600; padding: 2px 7px; border-radius: 6px; background-color: rgba(255, 255, 255, 0.09); }
+.mk-keys-clash { color: #ffb35c; }

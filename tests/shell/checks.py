@@ -437,6 +437,55 @@ def check_control_card():
         quiet(s)
 
 
+def check_shortcuts_list():
+    """Super+/ lists the keys as they are now, in five groups, finds one by typing, marks a clash, and lets go of everything."""
+    hud = f"Main.extensionManager.lookup('{ENGINE}').stateObj._hud"
+    seen = f"{hud}._lines.filter(l => l.actor.visible).map(l => l.row.label + ' = ' + l.row.keys.join(', '))"
+    wm = "new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'})"
+    opened, closed = f"{hud}.isOpen && Main.modalCount === 1", f"!{hud}.isOpen && Main.modalCount === 0"
+
+    def names(home):
+        folder = home / ".local/share/mk-workstation/config"
+        folder.mkdir(parents=True)
+        (folder / "shortcuts.conf").write_text((HERE.parent.parent / "config/shortcuts.conf").read_text())
+
+    with Shell(setup=names) as s:
+        s.window("Alpha")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        lines = s.js(seen)
+        for line in ("Control card: dial, player, switches = Super I", "Shuffle the wallpaper = Super Shift W",
+                     "In the clipboard: pin = P", "In the card: mute = M"):
+            ok(line in lines, f"{line} isn't in the list")
+        ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")
+        ok(s.js(f"new Set({hud}._lines.map(l => l.title.text)).size") == 5, "not five groups")
+        cut = s.js(f"{hud}._lines.filter(l => l.actor.width > l.actor.get_parent().width || l.actor.get_first_child().width < 90)"
+                   ".map(l => l.row.label)")
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/keys.png")
+        ok(not cut, f"cut short: {cut}")
+        for key in "shuffle":
+            s.key(key)
+        ok(s.js(seen) == ["Shuffle the wallpaper = Super Shift W"], f"typing shuffle: {s.js(seen)}")
+        s.key("super+slash")                          # (the key closes it too)
+        s.wait(closed, 3)
+        # a key changed in Settings is the key it shows; two actions on it are marked
+        s.run(f"{wm}.set_strv('close', ['<Super><Shift>w']);")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        ok(s.js(f"{hud}._lines.filter(l => l.row.clash && l.row.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
+        s.key("esc")
+        s.wait(closed, 3)
+        s.run(f"{wm}.reset('close');")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        s.point(20, 700, click=1)
+        s.wait(closed, 3)
+        s.wait("global.display.focus_window?.title === 'org.mktest.Alpha'", 3)
+        quiet(s)
+
+
 def check_focus_ring():
     """An outline round a floating window, inside the work area; none on a window as big as the screen that doesn't call itself
     maximized (Spotify): only its top edge showed, a blue line under the bar."""

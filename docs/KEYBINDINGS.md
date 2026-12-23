@@ -34,8 +34,8 @@ them live and lets you change any of them. Your changes go to
 | Previous workspace | Super+PgUp · Super+Alt+Left · Super+Ctrl+Left |
 | Next workspace | Super+PgDn · Super+Alt+Right · Super+Ctrl+Right |
 | New desktop | Super+End · Super+Ctrl+D |
-| Move window to the desktop on the left (and follow it) | Super+Shift+Left · Super+Shift+PgUp · Super+Shift+Alt+Left |
-| Move window to the desktop on the right (and follow it) | Super+Shift+Right · Super+Shift+PgDn · Super+Shift+Alt+Right |
+| Move window to the left desktop (and follow it) | Super+Shift+Left · Super+Shift+PgUp · Super+Shift+Alt+Left |
+| Move window to the right desktop (and follow it) | Super+Shift+Right · Super+Shift+PgDn · Super+Shift+Alt+Right |
 | Move window to a new desktop | Super+Shift+End · Super+Ctrl+Shift+D |
 | Go to workspace 1 | Super+1 · Super+Alt+1 |
 | Go to workspace 2 | Super+2 · Super+Alt+2 |
@@ -52,6 +52,7 @@ them live and lets you change any of them. Your changes go to
 
 | Action | Keys |
 | :--- | :--- |
+| Control card: dial, player, switches | Super+I |
 | Previous track (one press, one skip) | Previous track key |
 | Next track (one press, one skip) | Next track key |
 
@@ -77,12 +78,13 @@ them live and lets you change any of them. Your changes go to
 | Clipboard history (opens at the text cursor) | Super+V |
 | Run a command | Alt+F2 · Super+R |
 | Files | Super+E |
-| Settings | Super+I |
+| Settings | Super+comma |
 | Shut down / restart | Super+Backspace · Super+Shift+X |
 | Shut down (asks first) | Ctrl+Alt+End |
 | Restart (asks first) | Ctrl+Alt+Home |
 | Sleep | Ctrl+Alt+PgDn |
 | System Monitor | Ctrl+Shift+Esc |
+| Shortcuts: every key that works now | Super+/ |
 | Exam mode: no notifications, media paused, quiet power (toggle) | Super+F10 |
 | Switch keyboard layout (Super+Space is the command palette) | Super+Alt+Space · Keyboard key |
 
@@ -90,7 +92,6 @@ them live and lets you change any of them. Your changes go to
 
 | Action | Keys |
 | :--- | :--- |
-| Shortcuts (this window) | Super+/ |
 | Companion: reminders, tasks, timer | Super+Shift+N |
 | Scratchpad (the Companion, drop-down) | Super+` |
 | Terminal | Ctrl+Alt+T |
@@ -101,6 +102,7 @@ them live and lets you change any of them. Your changes go to
 | MK Notes: quick note | Super+Ctrl+N |
 | Spidey AI co-worker (its own repo: ./install.sh there first) | Super+Shift+J |
 | Emoji board (types the emoji for you) | Super+. |
+| Shuffle the wallpaper | Super+Shift+W |
 | Wallpaper grid | Super+W |
 | Command palette (windows, actions, math, ? S.P.I.D.E.Y) | Super+Space |
 | Photo Booth (webcam, looks, stickers) | Super+C |

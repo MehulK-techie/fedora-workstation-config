@@ -122,6 +122,7 @@ export class ClipboardHistory {
             return GLib.SOURCE_REMOVE;
         });
         // a lock while the deck is open: its grab goes with the session mode
+        this.hints = HINTS;                          // (the engine's shortcuts list shows them too)
         this._sessionId = Main.sessionMode.connect('updated', () => Main.sessionMode.isLocked && this._hide());
         this._selection = global.display.get_selection();
         this._ownerId = this._selection.connect('owner-changed', (_s, type) => {

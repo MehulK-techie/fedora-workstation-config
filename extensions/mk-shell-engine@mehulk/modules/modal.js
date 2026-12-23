@@ -6,7 +6,7 @@
 //     once and the overlay is told (onAbort), instead of an overlay that takes nothing
 //   - a failsafe: with no input at all for FAILSAFE seconds, the overlay is closed for you (onAbort);
 //     every key, click, scroll or movement on it starts the count again
-// openModal(actor, onAbort) -> a handle with close(), or null (nothing was taken).
+// openModal(actor, onAbort, seconds = FAILSAFE) -> a handle with close(), or null (nothing was taken).
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
@@ -25,7 +25,7 @@ function closeMenus() {
     } catch {}
 }
 
-export function openModal(actor, onAbort) {
+export function openModal(actor, onAbort, seconds = FAILSAFE) {
     closeMenus();
     let grab;
     try {
@@ -57,7 +57,7 @@ export function openModal(actor, onAbort) {
     const arm = () => {
         if (timer)
             GLib.source_remove(timer);
-        timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, FAILSAFE, () => {
+        timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
             timer = 0;
             console.warn('mk-shell-engine: an overlay sat without input: closed');
             handle.close();

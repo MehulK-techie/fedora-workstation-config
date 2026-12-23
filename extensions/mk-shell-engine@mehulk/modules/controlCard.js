@@ -40,6 +40,10 @@ const MODES = [
 const POWER_NAMES = {'power-saver': 'Saver', balanced: 'Balanced', performance: 'Performance'};
 const PPD = ['net.hadess.PowerProfiles', '/net/hadess/PowerProfiles'];
 
+// what _key answers to, for the shortcuts list (Super+/)
+export const KEYS = [['← →', 'turn the dial'], ['↑ ↓', 'what the dial turns'], ['1–4', 'volume, brightness, song, power'],
+    ['Space', 'play or pause'], ['N', 'next song'], ['P', 'previous song'], ['M', 'mute']];
+
 export class ControlCard extends Module {
     // ACTIONS: {shuffle, wallpapers, shortcuts}: what other modules do for its buttons
     constructor(settings, actions) {

@@ -27,6 +27,7 @@
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
 //   modules/nowPlaying.js        what's playing, inside the centre capsule (its state from mk-indicator)
 //   modules/controlCard.js       the card under the capsule (Super+I): a dial, the record that plays, eight switches
+//   modules/shortcutsHud.js      every key that works now (Super+/), read from GNOME's settings as it opens
 //   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
@@ -69,6 +70,7 @@ import { UNIFIED, isActive, watch } from './modules/conflicts.js';
 import { PresetMenu } from './modules/presetMenu.js';
 import { RadialWheel } from './modules/radialWheel.js';
 import { ControlCard } from './modules/controlCard.js';
+import { ShortcutsHud } from './modules/shortcutsHud.js';
 import { NowPlaying } from './modules/nowPlaying.js';
 import { OverviewBlur } from './modules/overviewBlur.js';
 import { OverviewStrip } from './modules/overviewStrip.js';
@@ -197,6 +199,7 @@ export default class MKShellEngine extends Extension {
             wallpapers: () => this._wallpaper?.openGrid(),
             shortcuts: () => this._hud?.open(),
         }));
+        this._start('shortcutsHud', 'shortcuts list', () => (this._hud = new ShortcutsHud(this._settings)));
         this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
@@ -298,7 +301,7 @@ export default class MKShellEngine extends Extension {
         }
         this._parts = [];
         this._dock = null;
-        this._deepFocus = this._wallpaper = this._picker = null;
+        this._deepFocus = this._wallpaper = this._picker = this._hud = null;
     }
 
     _start(id, name, make) {

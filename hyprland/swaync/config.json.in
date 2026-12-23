@@ -54,20 +54,20 @@
         {
           "label": "Wi-Fi",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio wifi on; else @BIN@/mk-hypr-radio wifi off; fi'",
-          "update-command": "@BIN@/mk-hypr-radio is wifi"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then nmcli radio wifi on; else nmcli radio wifi off; fi'",
+          "update-command": "sh -c '[ \"$(nmcli radio wifi)\" = enabled ] && echo true || echo false'"
         },
         {
           "label": "Bluetooth",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio bluetooth on; else @BIN@/mk-hypr-radio bluetooth off; fi'",
-          "update-command": "@BIN@/mk-hypr-radio is bluetooth"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then bluetoothctl power on; else bluetoothctl power off; fi'",
+          "update-command": "sh -c 'bluetoothctl show | grep -q \"Powered: yes\" && echo true || echo false'"
         },
         {
           "label": "Airplane",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio airplane on; else @BIN@/mk-hypr-radio airplane off; fi'",
-          "update-command": "@BIN@/mk-hypr-radio is airplane"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then nmcli radio all off; bluetoothctl power off; else nmcli radio all on; bluetoothctl power on; fi'",
+          "update-command": "sh -c '[ \"$(nmcli radio wifi)\" = enabled ] || bluetoothctl show | grep -q \"Powered: yes\" && echo false || echo true'"
         },
         {
           "label": "Power mode",

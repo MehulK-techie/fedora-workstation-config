@@ -38,6 +38,18 @@ function M.stack(w, h, children)
   })
 end
 
+-- The keys of a panel, along its bottom edge (the first `most` of them)
+function M.footer(keys, most)
+  local row = {}
+  for i, k in ipairs(keys) do
+    if most ~= nil and i > most then
+      break
+    end
+    table.insert(row, ui.row({ key = "foot" .. i, gap = 5, align = "center" }, { M.cap(k[1]), ui.label({ text = k[2], fontSize = 11, color = M.DIM }) }))
+  end
+  return ui.row({ key = "footer", gap = 14, justify = "center", align = "center" }, row)
+end
+
 function M.clamp(v, low, high)
   return math.max(low, math.min(high, v))
 end

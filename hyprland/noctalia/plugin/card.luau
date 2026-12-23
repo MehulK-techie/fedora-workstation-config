@@ -400,7 +400,7 @@ function onOpen(context)
   end
   tick = noctalia.nowMs()
   noctalia.runAsync({ "/usr/bin/python3", "-I", "-S", noctalia.pluginDir() .. "/touch.py", socket })
-  noctalia.setUpdateInterval(1000)
+  panel.setWantsSecondTicks(true)
   render()
   refresh()
 end
@@ -408,7 +408,7 @@ end
 function onClose()
   open = false
   panel.setNeedsFrameTick(false)
-  noctalia.setUpdateInterval(60000)
+  panel.setWantsSecondTicks(false)
 end
 
 local beat = 0

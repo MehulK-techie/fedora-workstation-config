@@ -103,6 +103,8 @@ export class NowPlaying extends Module {
             this._danceId = this.clearSource(this._danceId);
         } else if (!this._danceId) {
             this._danceId = this.timeout(180, () => {
+                if (Main.overview.visible)
+                    return true;                     // (still while the Overview is up)
                 for (const bar of this._bars)
                     bar.ease({height: 3 + Math.round(Math.random() * 9), duration: 170, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
                 return true;

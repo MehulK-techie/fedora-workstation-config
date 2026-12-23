@@ -513,7 +513,8 @@ export class SystemMonitor {
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = GLib.timeout_add(GLib.PRIORITY_LOW, Math.max(500, seconds * 1000), () => {
-            this._tick();
+            if (!Main.overview.visible)          // (nothing is polled while the Overview opens, shows or closes)
+                this._tick();
             return GLib.SOURCE_CONTINUE;
         });
     }

@@ -711,6 +711,8 @@ class BatteryTint extends Module {
         this._pulseId = this.timeout(900, () => {
             if (!usable(this._system))
                 return false;
+            if (Main.overview.visible)
+                return true;
             if (this._system.has_style_class_name('mk-batt-dim'))
                 this._system.remove_style_class_name('mk-batt-dim');
             else

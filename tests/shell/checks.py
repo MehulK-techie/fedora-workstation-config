@@ -37,6 +37,14 @@ def quiet(shell):
     ok(not errors, f"{len(errors)} errors in the shell's log, the first:\n{errors[0] if errors else ''}")
 
 
+def wait(condition, what, seconds=12):
+    """CONDITION() true within SECONDS (a loaded machine is slow: wait for the state, not a time)."""
+    end = time.monotonic() + seconds
+    while not condition():
+        ok(time.monotonic() < end, what)
+        time.sleep(0.1)
+
+
 def leaks(uuid):
     """On and off three times: no timer, signal, actor or effect of ours is left in the shell."""
     def flat(groups):
@@ -473,26 +481,33 @@ def check_wallpaper_clicks():
 
 
 def check_overview_blur():
-    """The wallpaper, blurred, behind the Overview on every monitor: as the wallpaper and the monitors change, and gone when off."""
+    """The wallpaper, blurred once into a picture, behind the Overview on every monitor: no live blur runs;
+    it follows the wallpaper and the monitors, falls back when it can't be read, and is gone when off."""
     panes = "Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur')"
-    blur = f"{panes}.every(p => p.get_effect('mk-overview-blur').enabled)"
+    still = f"{panes}.every(p => p.get_first_child()?.name === 'mk-overview-still' && !p.get_effect('mk-overview-blur'))"
+    pictures = sorted((HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))
+    use = "const s = new Gio.Settings({schema_id: 'org.gnome.desktop.background'}); s.set_string('picture-uri', '%s'); s.set_string('picture-uri-dark', '%s');"
     with Shell() as s:
         s.window("Alpha")
         time.sleep(1)
         ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length && Main.layoutManager.overviewGroup.get_first_child() === {panes}[0]"),
            "not one pane a monitor, at the bottom of the Overview")
-        ok(not s.js(blur), "the blur runs with the Overview closed")
+        s.run(use % ((pictures[0].as_uri(),) * 2))
+        wait(lambda: s.js(still), "the wallpaper was not made into a still picture")
         for _ in range(2):
             s.run("Main.overview.show(); await sleep(700);")
-            ok(s.js(f"{blur} && {panes}.every(p => p.mapped && p.get_first_child()?.content)"), "no blurred wallpaper behind the Overview")
+            ok(s.js(f"{still} && {panes}.every(p => p.mapped)"), "no blurred wallpaper behind the Overview")
             s.key("super+right")
             s.run("Main.overview.hide(); await sleep(700);")
-        s.run(f"""const s = new Gio.Settings({{schema_id: 'org.gnome.desktop.background'}});
-            s.set_string('picture-uri', 'file://{HERE.parents[1]}/assets/wallpapers/{sorted(p.name for p in (HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))[0]}');
-            await sleep(2500);""")
-        ok(s.js(f"{panes}[0].get_n_children()") == 1, "the old wallpaper stayed")
+        s.run(f"globalThis.mkStill = {panes}[0].get_first_child().content;")
+        s.run(use % ((pictures[1].as_uri(),) * 2))
+        wait(lambda: s.js(f"{still} && {panes}[0].get_first_child().content !== globalThis.mkStill"), "the old wallpaper stayed")
+        ok(s.js(f"{panes}[0].get_n_children()") == 1, "two pictures in one pane")
         s.run("for (let i = 0; i < 3; i++) Main.layoutManager.emit('monitors-changed'); await sleep(500);")
-        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        ok(s.js(f"{still} && {panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        s.run(use % (("file:///nowhere/slides.xml",) * 2))
+        wait(lambda: s.js(f"{panes}.every(p => p.get_effect('mk-overview-blur') && !p.get_effect('mk-overview-blur').enabled)"),
+             "no fallback for a wallpaper that isn't one picture, or its blur runs with the Overview closed")
         s.disable(ENGINE)
         s.run("await sleep(400);")
         ok(s.js(f"{panes}.length") == 0, "a pane was left behind")

@@ -2,6 +2,10 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Faster, lighter, both desktops
+- **MK Notes and Notes Studio no longer eat memory.** Notes Studio kept every pasted picture at full size, never let go of a note you had left, and wrote whole pictures and ink into each undo step (12 large pictures, five visits: over 1 GB). Pictures are now drawn from copies the size you see, off-screen ones and closed notes are released, and undo shares what didn't change and has a limit.
+- **The Overview has no blur to work out.** The wallpaper is blurred once into a small picture when it changes (`overviewBlur.js`, `softBlur.js`), and the Overview only stretches it. The system monitor, the music bars and the battery pulse wait while the Overview is up.
+
 ### Hyprland, as an everyday desktop
 - **One MK shell on Hyprland** ([docs/HYPRLAND.md](docs/HYPRLAND.md)): a three-pill bar, a dock, an app launcher, the Super+Tab switcher, an Overview with live previews, Quick Settings, a calendar, clipboard, emoji, snap presets and a Dynamic Island with a dial for volume, brightness, media and power. Quickshell, from Fedora. Waybar and swaync are now only the fallback.
 - **Apps launch.** The panel that said "Enter to run" was the Super+O wheel, not a launcher, and an app started from the login screen's environment could miss `~/.local/bin` and Flatpak's launchers. Super, Super+Space, Super+A, the MK button and the dock's grid all open a real search now; `>` runs a command, `=` calculates.

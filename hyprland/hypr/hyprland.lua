@@ -21,10 +21,35 @@ if not ok_colors or type(colors) ~= "table" then
     }
 end
 
-local bin = "$HOME/.local/bin/"
+local home = os.getenv("HOME") or ""
+local bin = home .. "/.local/bin/"
 local terminal = "kitty"
 local fileManager = "nautilus --new-window"
-local launcher = "hyprlauncher"
+
+-- The MK shell (Quickshell) is up while this file exists; mk-hypr-shell creates and removes it.
+-- Every key that opens a panel checks it, so the key still does its job on the simple desktop.
+local ready_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/mk-shell/ready"
+local function shell_ready()
+    local f = io.open(ready_file)
+    if f then
+        f:close()
+        return true
+    end
+    return false
+end
+local function shell(name)
+    hl.dispatch(hl.dsp.global("mk:" .. name))
+end
+-- A key for one of the shell's panels
+local function panel(name)
+    return function()
+        if shell_ready() then
+            shell(name)
+        else
+            hl.dispatch(hl.dsp.exec_cmd(bin .. "mk-hypr-shell open " .. name))
+        end
+    end
+end
 
 ------------------
 ---- MONITORS ----
@@ -52,41 +77,50 @@ hl.monitor({
 -------------------------------
 
 -- Session-only. GNOME never reads this file.
+-- GDM can start a session with a bare PATH and without Flatpak's launchers. Then apps in
+-- ~/.local/bin (every MK app) fail to start and Flatpak apps are missing from the launcher.
+local function with_dirs(value, dirs, first)
+    for _, dir in ipairs(dirs) do
+        if not (":" .. value .. ":"):find(":" .. dir .. ":", 1, true) then
+            value = first and (dir .. ":" .. value) or (value .. ":" .. dir)
+        end
+    end
+    return value
+end
+hl.env("PATH", with_dirs(os.getenv("PATH") or "/usr/local/bin:/usr/bin", { home .. "/.local/bin" }, true))
+hl.env("XDG_DATA_DIRS", with_dirs(os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share",
+    { "/var/lib/flatpak/exports/share", home .. "/.local/share/flatpak/exports/share" }, true))
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+hl.env("GDK_BACKEND", "wayland,x11")             -- GTK apps use XWayland only when they must
 hl.env("MOZ_ENABLE_WAYLAND", "1")
 hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")   -- (falls back to XCURSOR_THEME when a theme has no hyprcursor build)
 hl.env("HYPRCURSOR_SIZE", "24")
 -- kitty reads its Hyprland look from here, so GNOME's kitty (if you use one) is untouched.
-hl.env("KITTY_CONFIG_DIRECTORY", "$HOME/.config/mk-hyprland/kitty")
+hl.env("KITTY_CONFIG_DIRECTORY", home .. "/.config/mk-hyprland/kitty")
 
 -------------------
 ---- AUTOSTART ----
 -------------------
 
+-- hyprland.start fires once per login, never on a reload, and every helper checks that it isn't
+-- running already, so nothing is ever started twice.
 hl.on("hyprland.start", function()
-    -- Portals first: VS Code and browser sign-ins (Secret Service), dark GTK theme (Settings
-    -- portal) and screen sharing all go through them.
+    -- Environment for D-Bus and systemd, portals (screen sharing, file pickers, dark theme), the
+    -- polkit agent, clipboard history, wallpaper and idle/lock
     hl.exec_cmd(bin .. "mk-hypr-session start")
-    -- MK's bar and dock from MK's own config directory, so another Waybar/dock setup in
-    -- ~/.config (ML4W and friends) can neither replace nor double them.
-    hl.exec_cmd(bin .. "mk-hypr-bar")
-    hl.exec_cmd(bin .. "mk-hypr-dock")
-    hl.exec_cmd("swaync")
-    hl.exec_cmd("hyprpaper")
-    hl.exec_cmd("hypridle")
-    hl.exec_cmd(launcher .. " -d")
-    hl.exec_cmd("nm-applet --indicator")
-    hl.exec_cmd("blueman-applet")
-    -- Clipboard history for Super+V: text and images.
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    -- Bar, dock, launcher, notifications. Falls back to Waybar + swaync if it can't run.
+    hl.exec_cmd(bin .. "mk-hypr-shell start")
+end)
+-- Leave nothing behind for the next login (GNOME, usually)
+hl.on("hyprland.shutdown", function()
+    hl.exec_cmd(bin .. "mk-hypr-session stop")
 end)
 
 -----------------------
@@ -118,11 +152,12 @@ hl.config({
             render_power = 3,
             color = 0x55000000,
         },
-        -- Light blur: one pass. It is only drawn behind Waybar, notifications and menus.
+        -- Two small passes, drawn only behind the bar, the dock and open panels (never behind
+        -- windows), so an idle desktop costs the GPU nothing.
         blur = {
             enabled = true,
-            size = 6,
-            passes = 1,
+            size = 5,
+            passes = 2,
             vibrancy = 0.12,
             new_optimizations = true,
             xray = false,
@@ -162,7 +197,7 @@ for i = 1, 5 do
     hl.workspace_rule({ workspace = tostring(i), persistent = true })
 end
 
--- No gaps, border or rounding when a window is maximized (Super+Up) or fullscreen.
+-- No gaps, border or rounding when a window is maximized (Super+M) or fullscreen.
 hl.workspace_rule({ workspace = "f[1]", gaps_out = 0, gaps_in = 0 })
 hl.window_rule({
     name = "mk-maximized-flat",
@@ -193,12 +228,19 @@ hl.config({
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
         focus_on_activate = true,
+        -- Any key or mouse movement wakes the screens, even if hypridle's own resume is late.
+        key_press_enables_dpms = true,
+        mouse_move_enables_dpms = true,
         -- After waking from sleep the screen comes back with the lock screen already drawn.
         allow_session_lock_restore = true,
     },
     ecosystem = {
         no_update_news = true,
         no_donation_nag = true,
+    },
+    -- Draw only when something changed (this is misc:vfr in guides for older versions)
+    debug = {
+        vfr = true,
     },
     layers = {
         allow_new_top_layers_over_existing_fullscreen = false,
@@ -227,105 +269,155 @@ hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 ---------------------
 ---- KEYBINDINGS ----
 ---------------------
+-- Descriptions are "Group | What it does": Super+/ lists them from the running compositor.
 -- Ctrl+Alt+Arrow is deliberately left unbound: Zen Browser uses it for its workspaces.
--- Super+L moves focus (H/J/K/L tiling); lock is Super+Escape.
 
 local mod = "SUPER"
-
--- Apps
-hl.bind(mod .. " + Return", hl.dsp.exec_cmd(terminal), { description = "Terminal" })
-hl.bind(mod .. " + T", hl.dsp.exec_cmd(terminal), { description = "Terminal" })
-hl.bind(mod .. " + E", hl.dsp.exec_cmd(fileManager), { description = "Files" })
-hl.bind(mod .. " + Space", hl.dsp.exec_cmd(launcher), { description = "App launcher" })
-hl.bind(mod .. " + R", hl.dsp.exec_cmd(launcher), { description = "App launcher" })
-hl.bind(mod .. " + V", hl.dsp.exec_cmd(bin .. "mk-hypr-clip"), { description = "Clipboard history" })
-hl.bind(mod .. " + O", hl.dsp.exec_cmd(bin .. "mk-hypr-wheel"), { description = "Quick-action wheel (as in GNOME)" })
-hl.bind(mod .. " + N", hl.dsp.exec_cmd("swaync-client -t -sw"), { description = "Quick settings and notifications" })
-hl.bind(mod .. " + grave", hl.dsp.exec_cmd(bin .. "mk-hypr-scratch"), { description = "Scratchpad terminal" })
-hl.bind(mod .. " + Escape", hl.dsp.exec_cmd("loginctl lock-session"), { description = "Lock" })
-hl.bind(mod .. " + SHIFT + Escape", hl.dsp.exec_cmd("hyprshutdown"), { description = "Log out / power" })
-
--- Screenshots: always saved to ~/Pictures/Screenshots and copied to the clipboard.
-hl.bind("Print", hl.dsp.exec_cmd(bin .. "mk-hypr-shot screen"), { description = "Screenshot: screen" })
-hl.bind("ALT + Print", hl.dsp.exec_cmd(bin .. "mk-hypr-shot window"), { description = "Screenshot: window" })
-hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd(bin .. "mk-hypr-shot area"), { description = "Screenshot: area" })
-hl.bind(mod .. " + SHIFT + T", hl.dsp.exec_cmd(bin .. "mk-hypr-shot ocr"), { description = "Copy text from an area (OCR)" })
-
--- Windows
-hl.bind(mod .. " + Q", hl.dsp.window.close(), { description = "Close window" })
-hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }), { description = "Fullscreen" })
-hl.bind(mod .. " + Up", hl.dsp.window.fullscreen({ mode = "maximized" }), { description = "Maximize / restore" })
-hl.bind(mod .. " + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }), { description = "Float / tile" })
-hl.bind(mod .. " + P", hl.dsp.window.pseudo(), { description = "Pseudo-tile" })
-hl.bind(mod .. " + S", hl.dsp.layout("togglesplit"), { description = "Flip split" })
-
--- Keyboard-first tiling: Super + arrows / H J K L moves focus, add Shift to move the window.
--- (Super+Up is maximize, so focus-up is Super+K.)
-local directions = {
-    { key = "H", dir = "left" },
-    { key = "J", dir = "down" },
-    { key = "K", dir = "up" },
-    { key = "L", dir = "right" },
-    { key = "Left", dir = "left" },
-    { key = "Right", dir = "right" },
-    { key = "Down", dir = "down" },
-}
-for _, d in ipairs(directions) do
-    hl.bind(mod .. " + " .. d.key, hl.dsp.focus({ direction = d.dir }))
-    hl.bind(mod .. " + SHIFT + " .. d.key, hl.dsp.window.move({ direction = d.dir }))
+local function key(keys, action, text, flags)
+    flags = flags or {}
+    flags.description = text
+    hl.bind(keys, action, flags)
 end
-hl.bind(mod .. " + SHIFT + Up", hl.dsp.window.move({ direction = "up" }))
+local function run(cmd)
+    return hl.dsp.exec_cmd(cmd)
+end
 
--- Resize the focused window with Super+Ctrl+H/J/K/L (held keys repeat).
-hl.bind(mod .. " + CTRL + H", hl.dsp.window.resize({ x = -40, y = 0, relative = true }), { repeating = true })
-hl.bind(mod .. " + CTRL + L", hl.dsp.window.resize({ x = 40, y = 0, relative = true }), { repeating = true })
-hl.bind(mod .. " + CTRL + K", hl.dsp.window.resize({ x = 0, y = -40, relative = true }), { repeating = true })
-hl.bind(mod .. " + CTRL + J", hl.dsp.window.resize({ x = 0, y = 40, relative = true }), { repeating = true })
-
--- Switcher: Super+Tab / Alt+Tab focus the next window and raise it, Shift goes back.
-local function cycle(next)
+-- Super+Tab / Alt+Tab. `switching` is true from the first Tab until the modifier is let go:
+-- meanwhile Super+arrows, Enter and Esc belong to the switcher.
+local switching = false
+local function switch(forward)
     return function()
-        hl.dispatch(hl.dsp.window.cycle_next({ next = next }))
-        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
+        if shell_ready() then
+            switching = true
+            shell(forward and "switcher-next" or "switcher-previous")
+        else
+            hl.dispatch(hl.dsp.window.cycle_next({ next = forward }))
+            hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
+        end
     end
 end
-hl.bind(mod .. " + Tab", cycle(true), { description = "Next window" })
-hl.bind(mod .. " + SHIFT + Tab", cycle(false), { description = "Previous window" })
-hl.bind("ALT + Tab", cycle(true), { description = "Next window" })
-hl.bind("ALT + SHIFT + Tab", cycle(false), { description = "Previous window" })
-
--- Workspaces: Super+1..0 goes there, Super+Shift+1..0 sends the window there.
-for i = 1, 10 do
-    local key = i % 10
-    hl.bind(mod .. " + " .. key, hl.dsp.focus({ workspace = i }))
-    hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+-- NAME goes to the switcher while it is open, otherwise the key does its usual job
+local function unless_switching(name, action)
+    return function()
+        if switching then
+            shell(name)
+        elseif type(action) == "function" then
+            action()
+        else
+            hl.dispatch(action)
+        end
+    end
 end
--- Ctrl+Super+Left/Right steps through workspaces (1-5 always exist, so it cycles them cleanly).
--- Ctrl+Alt+Left/Right stays Zen Browser's.
-hl.bind(mod .. " + CTRL + Right", hl.dsp.focus({ workspace = "e+1" }), { description = "Next workspace" })
-hl.bind(mod .. " + CTRL + Left", hl.dsp.focus({ workspace = "e-1" }), { description = "Previous workspace" })
-hl.bind(mod .. " + Page_Down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind(mod .. " + Page_Up", hl.dsp.focus({ workspace = "e-1" }))
+key(mod .. " + Tab", switch(true), "Windows | Switch apps (hold, then Tab or arrows, down for its windows)")
+key(mod .. " + SHIFT + Tab", switch(false), "Windows | Switch apps backward")
+key("ALT + Tab", switch(true), "Windows | Switch apps (hold, then Tab or arrows, down for its windows)")
+key("ALT + SHIFT + Tab", switch(false), "Windows | Switch apps backward")
+for _, k in ipairs({ "SUPER + Super_L", "SUPER + Super_R", "ALT + Alt_L" }) do
+    -- transparent: runs even though Tab was pressed in between
+    hl.bind(k, function()
+        if switching then
+            switching = false
+            shell("switcher-commit")
+        end
+    end, { release = true, transparent = true })
+end
+
+-- Launcher and panels. A tap on Super alone opens the overview, with its search ready for typing.
+key("SUPER + Super_L", panel("overview"), "Launch | Overview: search, workspaces and windows", { release = true })
+key(mod .. " + S", panel("overview"), "Launch | Overview: search, workspaces and windows")
+key(mod .. " + Space", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")
+key(mod .. " + A", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")
+key(mod .. " + R", panel("launcher"), "Launch | Apps (another key)")
+key(mod .. " + Return", unless_switching("switcher-commit", run(terminal)), "Launch | Terminal")
+key(mod .. " + T", run(terminal), "Launch | Terminal")
+key(mod .. " + E", run(fileManager), "Launch | Files")
+key(mod .. " + B", run("gtk-launch \"$(xdg-settings get default-web-browser)\""), "Launch | Web browser")
+key(mod .. " + N", run(bin .. "mk-notes"), "Launch | MK Notes")
+key(mod .. " + SHIFT + N", run(bin .. "mk-companion"), "Launch | Companion: reminders and tasks")
+key(mod .. " + C", run(bin .. "camera-controls"), "Launch | Photo Booth")
+key(mod .. " + grave", run(bin .. "mk-hypr-scratch"), "Launch | Scratchpad terminal")
+key("CTRL + SHIFT + Escape", run(bin .. "mk-hypr-pulse --open"), "Launch | System Monitor")
+
+key(mod .. " + I", panel("island"), "Panels | Dynamic Island and its dial")
+key(mod .. " + BackSpace", panel("island"), "Panels | Dynamic Island and its dial")
+key(mod .. " + V", panel("clipboard"), "Panels | Clipboard history")
+key(mod .. " + period", panel("emoji"), "Panels | Emoji")
+key(mod .. " + SHIFT + A", panel("quick"), "Panels | Quick Settings and notifications")
+key(mod .. " + SHIFT + D", panel("calendar"), "Panels | Calendar")
+key(mod .. " + slash", panel("shortcuts"), "Panels | This list")
+key(mod .. " + O", run(bin .. "mk-hypr-wheel"), "Panels | Quick-action wheel")
+
+-- Session
+key(mod .. " + L", run("loginctl lock-session"), "Session | Lock")
+key(mod .. " + Escape", unless_switching("switcher-cancel", run("loginctl lock-session")), "Session | Lock")
+key(mod .. " + SHIFT + Escape", panel("power"), "Session | Log out, sleep, restart, shut down")
+key(mod .. " + SHIFT + X", panel("power"), "Session | Log out, sleep, restart, shut down")
+
+-- Screenshots: always saved to ~/Pictures/Screenshots and copied to the clipboard.
+key("Print", run(bin .. "mk-hypr-shot screen"), "Screenshots | Whole screen")
+key("ALT + Print", run(bin .. "mk-hypr-shot window"), "Screenshots | This window")
+key(mod .. " + SHIFT + S", run(bin .. "mk-hypr-shot area"), "Screenshots | Pick an area")
+key(mod .. " + SHIFT + T", run(bin .. "mk-hypr-shot ocr"), "Screenshots | Copy the text in an area")
+
+-- Windows
+key(mod .. " + Q", hl.dsp.window.close(), "Windows | Close")
+key("ALT + F4", hl.dsp.window.close(), "Windows | Close")
+key(mod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }), "Windows | Fullscreen")
+key(mod .. " + M", hl.dsp.window.fullscreen({ mode = "maximized" }), "Windows | Maximize or restore")
+key(mod .. " + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }), "Windows | Maximize or restore")
+key(mod .. " + Z", panel("snap"), "Windows | Snap presets (halves, thirds, card)")
+key(mod .. " + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }), "Windows | Float or tile")
+key(mod .. " + J", hl.dsp.layout("togglesplit"), "Windows | Split sideways or downward")
+key(mod .. " + P", hl.dsp.window.pseudo(), "Windows | Keep its own size inside the tile")
+
+-- Super + arrows focus, + Shift moves the window that way, + Alt resizes it.
+local grow = { left = { -40, 0 }, right = { 40, 0 }, up = { 0, -40 }, down = { 0, 40 } }
+local to_switcher = { left = "switcher-previous", right = "switcher-next", up = "switcher-up", down = "switcher-down" }
+for _, arrow in ipairs({ "Left", "Right", "Up", "Down" }) do
+    local dir = arrow:lower()
+    key(mod .. " + " .. arrow, unless_switching(to_switcher[dir], hl.dsp.focus({ direction = dir })), "Windows | Focus " .. dir)
+    key(mod .. " + SHIFT + " .. arrow, hl.dsp.window.move({ direction = dir }), "Windows | Move " .. dir)
+    key(mod .. " + ALT + " .. arrow, hl.dsp.window.resize({ x = grow[dir][1], y = grow[dir][2], relative = true }),
+        "Windows | Resize " .. dir, { repeating = true })
+end
+
+-- Workspaces: Super+1..9 (0 is 10) goes there, with Shift the window goes there.
+for i = 1, 10 do
+    local n = i % 10
+    key(mod .. " + " .. n, hl.dsp.focus({ workspace = i }), "Workspaces | Go to " .. i)
+    key(mod .. " + SHIFT + " .. n, hl.dsp.window.move({ workspace = i }), "Workspaces | Move the window to " .. i)
+end
+-- 1-5 always exist, so these step through them cleanly.
+key(mod .. " + CTRL + Right", hl.dsp.focus({ workspace = "e+1" }), "Workspaces | Next")
+key(mod .. " + CTRL + Left", hl.dsp.focus({ workspace = "e-1" }), "Workspaces | Previous")
+key(mod .. " + Page_Down", hl.dsp.focus({ workspace = "e+1" }), "Workspaces | Next")
+key(mod .. " + Page_Up", hl.dsp.focus({ workspace = "e-1" }), "Workspaces | Previous")
 hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 
 -- Mouse: Super + drag moves, Super + right-drag resizes.
-hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
-hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows | Move with the mouse" })
+hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows | Resize with the mouse" })
 
 -- Volume and brightness repeat when held; they also work on the lock screen.
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
-hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"), { locked = true, repeating = true })
+-- The island shows the new level by itself: it follows PipeWire and the backlight, not the keys.
+local held = { locked = true, repeating = true }
+local once = { locked = true }
+local function media(keys, cmd, text, flags)
+    key(keys, run(cmd), "Media | " .. text, { locked = flags.locked, repeating = flags.repeating })
+end
+media("XF86AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", "Volume up", held)
+media("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", "Volume down", held)
+media("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "Mute", once)
+media("XF86AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "Mute the microphone", once)
+media("XF86MonBrightnessUp", "brightnessctl -e4 -n2 set 5%+", "Brightness up", held)
+media("XF86MonBrightnessDown", "brightnessctl -e4 -n2 set 5%-", "Brightness down", held)
 -- Track keys never repeat: one press is one skip, however long the key is held (F9/F11 on
 -- the Legion send these).
-hl.bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true })
-hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
-hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+media("XF86AudioNext", "playerctl next", "Next track", once)
+media("XF86AudioPrev", "playerctl previous", "Previous track", once)
+media("XF86AudioPlay", "playerctl play-pause", "Play or pause", once)
+media("XF86AudioPause", "playerctl play-pause", "Play or pause", once)
 
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
@@ -387,6 +479,12 @@ hl.window_rule({
 })
 
 -- Glass: blur behind the bar, notifications, the launcher and the menus.
+-- The MK shell animates its own panels, so Hyprland doesn't animate them a second time. The bar
+-- only ever has the wallpaper behind it: xray reuses the blurred wallpaper instead of redoing it.
+hl.layer_rule({ match = { namespace = "mk-bar" }, blur = true, ignore_alpha = 0.2, no_anim = true, xray = true })
+for _, ns in ipairs({ "mk-dock", "mk-overlay", "mk-toasts" }) do
+    hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.2, no_anim = true })
+end
 for _, ns in ipairs({ "waybar", "nwg-dock", "swaync-control-center", "swaync-notification-window", "launcher", "hyprlauncher", "mk-wheel" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.2 })
 end

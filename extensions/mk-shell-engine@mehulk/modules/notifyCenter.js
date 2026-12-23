@@ -22,6 +22,7 @@ const CLIP_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstatio
 const CLIP_STORE = GLib.build_filenamev([CLIP_DIR, 'history.json']);
 const CLIP_VIEW = GLib.build_filenamev([CLIP_DIR, 'view.json']);
 const FOCUS_MIN = 25;
+const SHELF = 4;                  // entries on the calendar's clipboard shelf
 const mmss = sec => { const t = Math.max(0, Math.ceil(sec)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
 function readJson(path, fallback) {
@@ -251,8 +252,10 @@ export class NotifyCenter {
             return;
         this._shelfBox = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-shelf',
             y_expand: false});
-        this._shelfBox.add_child(new St.Label({text: 'Recent Clipboard', style_class: 'mk-clip-shelf-title'}));
-        this._shelfRow = new St.BoxLayout({style_class: 'mk-clip-shelf-row', x_expand: true, y_expand: false, height: 56});
+        this._shelfBox.add_child(new St.Label({text: 'Recent Clipboard  ·  click to copy', style_class: 'mk-clip-shelf-title'}));
+        // (four equal tiles whatever is in them; fewer entries leave their places empty)
+        this._shelfRow = new St.BoxLayout({style_class: 'mk-clip-shelf-row', x_expand: true, y_expand: false});
+        this._shelfRow.layout_manager.homogeneous = true;
         this._shelfBox.add_child(this._shelfRow);
         column.insert_child_below(this._shelfBox, controls);
     }
@@ -263,33 +266,42 @@ export class NotifyCenter {
         this._shelfRow.destroy_all_children();
         const items = readJson(CLIP_STORE, []);
         const view = readJson(CLIP_VIEW, {});
-        const latest = (Array.isArray(items) ? items : []).slice(0, 4);
+        const latest = (Array.isArray(items) ? items : [])
+            .filter(i => i?.id && (typeof i.image === 'string' || typeof i.text === 'string')).slice(0, SHELF);
         this._shelfBox.visible = latest.length > 0;
         for (const item of latest) {
             const selected = item.id === view.selected;
             const b = new St.Button({style_class: `mk-clip-shelf-item${selected ? ' mk-clip-shelf-selected' : ''}`,
-                can_focus: true, x_expand: true, y_expand: false, height: 54, width: 72, clip_to_allocation: true, accessible_name: item.image ? 'Picture' : (item.text ?? '').slice(0, 40)});
-            const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
+                can_focus: true, x_expand: true, y_expand: false, accessible_name: item.image ? 'Picture' : (item.text ?? '').slice(0, 40)});
+            const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
             if (item.image) {
                 const thumb = item.image.replace(/\.png$/, '-thumb.png');
                 const file = GLib.file_test(thumb, GLib.FileTest.EXISTS) ? thumb : item.image;
-                holder.add_child(new St.Widget({style_class: 'mk-clip-shelf-pic', x_expand: true, y_expand: true,
+                // (about the tile's own shape: it fills it; a tall or very wide one is shown whole)
+                const shape = item.w > 0 && item.h > 0 ? item.w / item.h : 1.6;
+                const fit = shape >= 1.2 && shape <= 2.2 ? 'mk-clip-shelf-fill' : 'mk-clip-shelf-whole';
+                holder.add_child(new St.Widget({style_class: `mk-clip-shelf-pic ${fit}`, x_expand: true, y_expand: true,
                     style: `background-image: url("${Gio.File.new_for_path(file).get_uri()}");`}));
             } else {
                 const l = new St.Label({text: (item.text ?? '').replace(/\s+/g, ' ').slice(0, 60), style_class: 'mk-clip-shelf-text'});
                 l.clutter_text.line_wrap = true;
+                l.clutter_text.line_wrap_mode = 2;       // WORD_CHAR: a long link wraps too
                 holder.add_child(l);
             }
             // (selected: the tile's accent edge and tint, CSS; no label over a tile this small)
             b.set_child(holder);
-            b.connect('clicked', () => this._pick(item));
+            b.connect('clicked', () => this._pick(item, b));
             this._shelfRow.add_child(b);
         }
+        for (let i = latest.length; i < SHELF; i++)
+            this._shelfRow.add_child(new St.Widget({x_expand: true}));
     }
 
     // on the clipboard, in place: the pick goes to view.json first (MK's history then
     // knows the copy that follows is this entry, and doesn't move it to the top)
-    _pick(item) {
+    // The tile lights up, the island says it's copied, and the calendar closes, so Ctrl+V lands in
+    // the window you came from.
+    _pick(item, tile) {
         const view = readJson(CLIP_VIEW, {});
         view.selected = item.id;
         view.selected_at = Date.now();
@@ -309,7 +321,17 @@ export class NotifyCenter {
         } else {
             clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text ?? '');
         }
-        this._fillShelf();
+        for (const other of this._shelfRow.get_children())
+            other.remove_style_class_name('mk-clip-shelf-selected');
+        tile.add_style_class_name('mk-clip-shelf-selected');
+        if (this._pickedId)
+            GLib.source_remove(this._pickedId);
+        this._pickedId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+            this._pickedId = 0;
+            this._menu.close();
+            Main.panel._mkIsland?.show({icon: 'edit-copy-symbolic', text: 'Copied: paste with Ctrl+V'});
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // ----- Focus 25m
@@ -447,6 +469,9 @@ export class NotifyCenter {
     destroy() {
         if (this._tick)
             GLib.source_remove(this._tick);
+        if (this._pickedId)
+            GLib.source_remove(this._pickedId);
+        this._pickedId = 0;
         this._stopFocus(false);
         for (const [actor, id, was] of this._dndHidden ?? []) {
             try {

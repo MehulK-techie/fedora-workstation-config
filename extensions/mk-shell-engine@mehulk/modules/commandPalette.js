@@ -87,8 +87,11 @@ export class CommandPalette {
         this._actor = new St.Widget({reactive: true, x: m.x, y: m.y, width: m.width, height: m.height,
             style: 'background-color: rgba(0,0,0,0.22);', opacity: 0});
         this._actor.connect('button-press-event', (_a, e) => {
-            if (e.get_source() === this._actor)
-                this.close();
+            // (St.Button clicks are gestures now: a press stopped here, on its way up from a
+            // button, cancels the click. Only a press on the backdrop itself is ours to stop.)
+            if (global.stage.get_event_actor(e) !== this._actor)
+                return Clutter.EVENT_PROPAGATE;
+            this.close();
             return Clutter.EVENT_STOP;
         });
         const card = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-palette',

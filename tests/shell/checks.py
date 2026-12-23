@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """MK's extensions in a real, private GNOME Shell: scripts/verify.sh --shell (or: checks.py [NAME ...]).
 Each check gets a shell of its own; NAMEs are the functions below without "check_"."""
+import base64
+import hashlib
+import json
 import os
 import sys
 import time
@@ -276,6 +279,80 @@ def check_clipboard():
         s.run(f"const c = {CLIP}; const before = global.display.focus_window; c.open(); await sleep(200);"
               "c._list.get_first_child()._mkMain.emit('clicked', 1); await sleep(300);")
         ok(s.js("Main.modalCount") == 0, "picking an entry kept the grab")
+        quiet(s)
+
+
+def middle(s, actor):
+    """The middle of ACTOR on screen, once it has stopped moving."""
+    s.run("await sleep(250);")
+    return s.js(f"(a => {{ const [x, y] = a.get_transformed_position(), [w, h] = a.get_transformed_size(); return [x + w / 2, y + h / 2]; }})({actor})")
+
+
+COPIED = "return await new Promise(r => St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_c, t) => r(t)));"
+
+
+def a_history(home):
+    """Two texts and a picture, and an entry with nothing in it (one of those once kept the deck from opening)."""
+    folder = home / ".cache/mk-workstation/clipboard"
+    folder.mkdir(parents=True)
+    picture = folder / "p.png"
+    picture.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    (folder / "history.json").write_text(json.dumps([
+        {"id": "a", "text": "first words", "time": 1}, {"id": "nothing", "time": 1},
+        {"id": "p", "image": str(picture), "sum": hashlib.sha256(picture.read_bytes()).hexdigest(), "w": 1, "h": 1, "time": 1},
+        {"id": "b", "text": "second words", "time": 1}]))
+
+
+def check_clipboard_clicks():
+    """A real pointer: a click on a card or on the calendar's shelf copies, closes and gives the window its focus back."""
+    with Shell(setup=a_history) as s:
+        s.window("Alpha")
+        s.run("await sleep(500);")
+        for item, text in ((2, "second words"), (0, "first words")):
+            s.key("super+v")
+            s.point(*middle(s, f"{CLIP}._list.get_children()[{item}]._mkMain"), click=1)
+            s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)
+            ok(s.run(COPIED) == text, "a click on a card didn't copy it")
+        ok(s.js(f"{CLIP}._items.map(i => i.id).join()") == "a,p,b", "picking an entry moved it, or a broken entry stayed")
+        s.key("super+v")
+        s.point(*middle(s, f"{CLIP}._tabButtons[2][1]"), click=1)
+        ok(s.js(f"{CLIP}._tab") == "images", "a click on a tab did nothing")
+        s.key("super+v")
+        s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (the key closes it too)
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.point(300, 900, click=1)
+        s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (and a click outside)
+        date = "Main.panel.statusArea.dateMenu"
+        shelf = ("(f => f(f, Main.panel.statusArea.dateMenu.menu.actor))((f, a) => a.has_style_class_name?.('mk-clip-shelf-item') ? [a]"
+                 " : a.get_children().flatMap(c => f(f, c)))")
+        for item, kind in ((2, "text/plain"), (1, "image/png"), (0, "text/plain")):
+            s.run(f"{date}.menu.open();")
+            s.point(*middle(s, f"{shelf}[{item}]"), click=1)
+            s.wait(f"!{date}.menu.isOpen && Main.modalCount === 0", 3)
+            s.wait("St.Clipboard.get_default().get_mimetypes(St.ClipboardType.CLIPBOARD).some(t => "
+                   f"t.startsWith('{kind}'))", 3)
+        ok(s.run(COPIED) == "first words", "a click on the shelf didn't copy it")
+        s.run(f"{date}.menu.open(); await sleep(400);")
+        s.key("super+v")                                            # (over the open calendar: that closes, the deck opens)
+        s.wait(f"{CLIP}._shown && !{date}.menu.isOpen", 3)
+        s.key("esc")
+        s.wait("Main.modalCount === 0 && global.display.focus_window?.title === 'org.mktest.Alpha'", 3)
+        quiet(s)
+
+
+def check_wallpaper_clicks():
+    """Super+W's buttons take a click."""
+    with Shell() as s:
+        s.key("super+w")
+        s.wait("Main.modalCount === 1", 5)
+        find = "(f => f(f, Main.uiGroup))((f, a) => a.has_style_class_name?.('mk-wall-rotate-btn') ? [a] : a.get_children().flatMap(c => f(f, c)))"
+        s.point(*middle(s, f"{find}[1]"), click=1)
+        s.run("await sleep(200);")
+        ok(s.js(f"{find}[1].checked"), "a click on a button did nothing")
+        s.key("esc")
+        s.wait("Main.modalCount === 0", 3)
         quiet(s)
 
 

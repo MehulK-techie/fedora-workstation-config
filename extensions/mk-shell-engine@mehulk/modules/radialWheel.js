@@ -125,8 +125,11 @@ export class RadialWheel extends Module {
         Main.uiGroup.add_child(this._root);
 
         this._root.connect('button-press-event', (_a, e) => {
-            if (e.get_source() === this._root)
-                this.close();
+            // (St.Button clicks are gestures now: a press stopped here, on its way up from a
+            // button, cancels the click. Only a press on the backdrop itself is ours to stop.)
+            if (global.stage.get_event_actor(e) !== this._root)
+                return Clutter.EVENT_PROPAGATE;
+            this.close();
             return Clutter.EVENT_STOP;
         });
         this._root.connect('key-press-event', (_a, e) => this._key(e));

@@ -285,13 +285,17 @@
 .mk-clip-shelf { spacing: 6px; padding: 8px 4px 2px; }
 .mk-clip-shelf-title { font-size: 0.8em; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
 .mk-clip-shelf-row { spacing: 6px; }
-.mk-clip-shelf-item { height: 54px; border-radius: 10px; padding: 0; background-color: rgba(255, 255, 255, 0.06);
+.mk-clip-shelf-item { height: 66px; border-radius: 10px; padding: 0; transition-duration: 120ms; background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08); }
-.mk-clip-shelf-item:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-clip-shelf-item:hover, .mk-clip-shelf-item:focus { background-color: rgba(255, 255, 255, 0.14);
+  border-color: st-transparentize(-st-accent-color, 0.3); }
+.mk-clip-shelf-item:active { background-color: st-transparentize(-st-accent-color, 0.6); }
 .mk-clip-shelf-selected { background-color: st-transparentize(-st-accent-color, 0.84); border: 1px solid st-transparentize(-st-accent-color, 0.5);
   border-left: 3px solid -st-accent-color; box-shadow: 0 0 10px st-transparentize(-st-accent-color, 0.6); }
-.mk-clip-shelf-pic { border-radius: 10px; background-size: cover; background-position: center; min-height: 54px; }
-.mk-clip-shelf-text { font-size: 0.74em; padding: 6px 8px; color: rgba(255, 255, 255, 0.86); }
+.mk-clip-shelf-pic { border-radius: 7px; margin: 3px; }
+.mk-clip-shelf-fill { background-size: cover; }
+.mk-clip-shelf-whole { background-size: contain; background-color: rgba(0, 0, 0, 0.35); }
+.mk-clip-shelf-text { font-size: 0.78em; padding: 6px 8px; color: rgba(255, 255, 255, 0.86); }
 .mk-clip-selected-badge { font-size: 0.66em; font-weight: 800; color: white; padding: 1px 7px; margin: 3px;
   border-radius: 999px; background-color: -st-accent-color; }
 

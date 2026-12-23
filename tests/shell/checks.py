@@ -423,6 +423,33 @@ def check_wallpaper_clicks():
         quiet(s)
 
 
+def check_overview_blur():
+    """The wallpaper, blurred, behind the Overview on every monitor: as the wallpaper and the monitors change, and gone when off."""
+    panes = "Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur')"
+    blur = f"{panes}.every(p => p.get_effect('mk-overview-blur').enabled)"
+    with Shell() as s:
+        s.window("Alpha")
+        time.sleep(1)
+        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length && Main.layoutManager.overviewGroup.get_first_child() === {panes}[0]"),
+           "not one pane a monitor, at the bottom of the Overview")
+        ok(not s.js(blur), "the blur runs with the Overview closed")
+        for _ in range(2):
+            s.run("Main.overview.show(); await sleep(700);")
+            ok(s.js(f"{blur} && {panes}.every(p => p.mapped && p.get_first_child()?.content)"), "no blurred wallpaper behind the Overview")
+            s.key("super+right")
+            s.run("Main.overview.hide(); await sleep(700);")
+        s.run(f"""const s = new Gio.Settings({{schema_id: 'org.gnome.desktop.background'}});
+            s.set_string('picture-uri', 'file://{HERE.parents[1]}/assets/wallpapers/{sorted(p.name for p in (HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))[0]}');
+            await sleep(2500);""")
+        ok(s.js(f"{panes}[0].get_n_children()") == 1, "the old wallpaper stayed")
+        s.run("for (let i = 0; i < 3; i++) Main.layoutManager.emit('monitors-changed'); await sleep(500);")
+        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        s.disable(ENGINE)
+        s.run("await sleep(400);")
+        ok(s.js(f"{panes}.length") == 0, "a pane was left behind")
+        quiet(s)
+
+
 def check_overlays():
     """Every overlay opens from its key, and Esc lets the desktop go again. (With the Sonoma suite on, as on a
     real setup: it once took the wallpaper grid down with it.)"""

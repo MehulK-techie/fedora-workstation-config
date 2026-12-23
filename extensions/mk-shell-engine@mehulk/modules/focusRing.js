@@ -56,6 +56,12 @@ export class FocusRing {
             return false;
         if (win.maximized_horizontally && win.maximized_vertically)
             return false;                            // (maximized: every pixel is the window's)
+        // Spotify (and others that draw their own title bar) come back as big as the screen without saying
+        // they're maximized: only the outline's top edge was left to see, a stray blue line under the bar
+        const r = win.get_frame_rect(), area = win.get_work_area_current_monitor();
+        if (r.x <= area.x + WIDTH && r.y <= area.y + WIDTH && r.x + r.width >= area.x + area.width - WIDTH &&
+            r.y + r.height >= area.y + area.height - WIDTH)
+            return false;
         return win.get_workspace() === global.workspace_manager.get_active_workspace() || win.is_on_all_workspaces();
     }
 
@@ -71,9 +77,15 @@ export class FocusRing {
                 this._hide();
                 return;
             }
-            const rect = win.get_frame_rect();
-            this._ring.set_position(rect.x - WIDTH, rect.y - WIDTH);
-            this._ring.set_size(rect.width + 2 * WIDTH, rect.height + 2 * WIDTH);
+            // around the window, but never past the work area: where a tiled window touches the bar or the
+            // screen's edge, the outline runs just inside it
+            const rect = win.get_frame_rect(), area = win.get_work_area_current_monitor();
+            const inside = rect.y >= area.y && rect.x >= area.x;
+            const x1 = Math.max(rect.x - WIDTH, inside ? area.x : -Infinity), y1 = Math.max(rect.y - WIDTH, inside ? area.y : -Infinity);
+            const x2 = Math.min(rect.x + rect.width + WIDTH, Math.max(rect.x + rect.width, area.x + area.width));
+            const y2 = Math.min(rect.y + rect.height + WIDTH, Math.max(rect.y + rect.height, area.y + area.height));
+            this._ring.set_position(x1, y1);
+            this._ring.set_size(x2 - x1, y2 - y1);
             // just above its window: windows stacked over it still cover the outline
             if (actor.get_parent() === global.window_group)
                 global.window_group.set_child_above_sibling(this._ring, actor);

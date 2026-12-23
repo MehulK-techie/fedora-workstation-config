@@ -88,7 +88,7 @@ Singleton {
         if (name.startsWith("/"))
             return "file://" + name;
         if (!(name in icons))
-            icons[name] = Quickshell.iconPath(name, true) || Quickshell.iconPath(name.toLowerCase(), true) || Quickshell.iconPath("application-x-executable", "application-default-icon");
+            icons[name] = Quickshell.iconPath(name, true) || Quickshell.iconPath(name.toLowerCase(), true) || Quickshell.iconPath("application-x-executable", true);
         return icons[name];
     }
     function nameFor(cls) {

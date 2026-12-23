@@ -21,7 +21,8 @@ ShellRoot {
         Notifs.count;
         Idle.caffeine;
         Net.wifiOn;
-        ready.setText("ok\n");
+        // after the bars have drawn, so a key pressed this early still reaches something
+        Qt.callLater(() => ready.setText("ok\n"));
     }
     // tells mk-hypr-shell and hyprland.lua that the shell is up
     FileView {
@@ -59,9 +60,14 @@ ShellRoot {
             required property string modelData
             name: modelData
             description: "MK shell: " + modelData
-            // a tap on Super closes whatever is open, like Esc
-            onPressed: modelData === "overview" && Ui.open !== "" ? Ui.close() : Ui.toggle(modelData)
+            onPressed: Ui.toggle(modelData)
         }
+    }
+    // Hyprland sends "released" to a shortcut that a release binding triggers, never "pressed"
+    Key {
+        name: "super-tap"
+        // closes whatever is open, like Esc
+        onReleased: Ui.open !== "" ? Ui.close() : Ui.show("overview")
     }
     Key {
         name: "switcher-next"
@@ -73,7 +79,9 @@ ShellRoot {
     }
     Key {
         name: "switcher-commit"
+        // released: the modifier was let go; pressed: Enter
         onPressed: Switcher.commit()
+        onReleased: Switcher.commit()
     }
     Key {
         name: "switcher-cancel"
@@ -140,6 +148,9 @@ ShellRoot {
         }
         function dnd(on: bool): void {
             Notifs.setDnd(on);
+        }
+        function toggleDnd(): void {
+            Notifs.setDnd(!Notifs.dnd);
         }
     }
 }

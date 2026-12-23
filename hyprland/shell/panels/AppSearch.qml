@@ -149,17 +149,20 @@ FocusScope {
                 base: root.index === index ? Theme.tileHover : "transparent"
                 onClicked: root.run(modelData)
                 Column {
-                    anchors.centerIn: parent
-                    spacing: 8
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 10
+                    spacing: 6
                     AppIcon {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        implicitSize: 48
+                        implicitSize: 44
                         entry: cell.modelData.entry
                     }
                     Label {
-                        width: cell.width - 12
+                        width: cell.width - 8
                         horizontalAlignment: Text.AlignHCenter
                         text: cell.modelData.title
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         font.pixelSize: 12
                     }
                 }

@@ -33,6 +33,33 @@ PanelWindow {
         }
     }
 
+    // The overlay covers the bar while a panel is open and passes presses on it down here, so one
+    // click goes from one panel to the next.
+    function hit(item, x, y) {
+        for (let i = item.children.length - 1; i >= 0; i--) {
+            const c = item.children[i];
+            if (!c.visible || !c.enabled)
+                continue;
+            const p = item.mapToItem(c, x, y);
+            if (p.x < 0 || p.y < 0 || p.x >= c.width || p.y >= c.height)
+                continue;
+            return typeof c.rightClicked === "function" ? c : hit(c, p.x, p.y);
+        }
+        return null;
+    }
+    Connections {
+        target: Ui
+        function onBarPressed(where, x, y) {
+            if (where !== root.screen)
+                return;
+            const was = Ui.serial, c = root.hit(root.contentItem, x, y);
+            if (c)
+                c.clicked(null);
+            if (Ui.serial === was)
+                Ui.close();
+        }
+    }
+
     Rectangle {
         width: parent.width
         height: 40

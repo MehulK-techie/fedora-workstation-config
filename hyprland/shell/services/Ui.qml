@@ -8,10 +8,14 @@ Singleton {
     id: root
     property string open: ""
     property var args: ({})
+    // What is being shown. Set before serial, so the overlay can load it and pick its screen
+    // before `open` maps the window.
+    property string next: ""
     property int serial: 0
     // where the bar's centre pill is, for the island's morph
     property real pillWidth: 200
     signal flash(string kind)
+    signal barPressed(var screen, real x, real y)
 
     // A window to focus (or keys to send) once the overlay has let go of the keyboard
     property var after: null
@@ -25,6 +29,7 @@ Singleton {
         }
         after = null;
         args = a || {};
+        next = name;
         serial++;
         open = name;
     }

@@ -42,8 +42,7 @@ PanelWindow {
         function onSerialChanged() {
             if (!root.visible)
                 root.target = root.pickScreen();
-            if (root.current !== Ui.open)
-                root.current = Ui.open;
+            root.current = Ui.next;
             loader.restart();
         }
     }
@@ -66,7 +65,7 @@ PanelWindow {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
-        onPressed: Ui.close()
+        onPressed: m => m.button === Qt.LeftButton && m.y < 40 && root.current !== "overview" ? Ui.barPressed(root.screen, m.x, m.y) : Ui.close()
         onWheel: w => w.accepted = true
     }
 

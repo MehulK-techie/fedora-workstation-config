@@ -109,7 +109,7 @@ Glass {
                 }
                 Label {
                     height: parent.height
-                    width: Math.ceil(pct.advanceWidth)
+                    width: Math.ceil(pct.advanceWidth) + 3
                     horizontalAlignment: Text.AlignRight
                     text: Stats.cpu + "%"
                     font.pixelSize: 12

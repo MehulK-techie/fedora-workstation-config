@@ -56,7 +56,7 @@ FocusScope {
                     width: 116
                     height: 116
                     icon: modelData.icon
-                    title: root.sure === index ? "Click again" : modelData.name
+                    title: root.sure === index ? "Sure?" : modelData.name
                     on: root.sure === index
                     warnOn: true
                     border.width: root.index === index ? 2 : 0

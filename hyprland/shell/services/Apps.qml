@@ -59,11 +59,14 @@ Singleton {
         if (cls in cache)
             return cache[cls];
         const c = cls.toLowerCase();
-        const e = all.find(a => a.id.toLowerCase() === c) || all.find(a => (a.startupClass || "").toLowerCase() === c) || all.find(a => a.id.toLowerCase().split(".").pop() === c) || DesktopEntries.heuristicLookup(cls);
+        const e = all.find(a => a.id.toLowerCase() === c) || all.find(a => (a.startupClass || "").toLowerCase() === c) || all.find(a => a.id.toLowerCase().split(".").pop() === c) || all.find(a => a.name.toLowerCase() === c) || DesktopEntries.heuristicLookup(cls);
         cache[cls] = e || null;
         return cache[cls];
     }
-    onAllChanged: cache = {}
+    onAllChanged: {
+        cache = {};
+        icons = {};
+    }
 
     function pinnedEntry(id) {
         const exact = all.find(a => a.id === id);
@@ -78,11 +81,15 @@ Singleton {
         }
         return null;
     }
+    // A lookup walks every size of every icon theme, so each name is looked up once
+    property var icons: ({})
     function icon(entry, cls) {
         const name = entry && entry.icon ? entry.icon : cls || "";
         if (name.startsWith("/"))
             return "file://" + name;
-        return Quickshell.iconPath(name, true) || Quickshell.iconPath(name.toLowerCase(), true) || Quickshell.iconPath("application-x-executable", "application-default-icon");
+        if (!(name in icons))
+            icons[name] = Quickshell.iconPath(name, true) || Quickshell.iconPath(name.toLowerCase(), true) || Quickshell.iconPath("application-x-executable", "application-default-icon");
+        return icons[name];
     }
     function nameFor(cls) {
         const e = entryFor(cls);

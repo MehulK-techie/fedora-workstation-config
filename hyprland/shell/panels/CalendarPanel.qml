@@ -93,7 +93,7 @@ FocusScope {
                         width: 42
                         height: 26
                         horizontalAlignment: Text.AlignHCenter
-                        text: Qt.locale().dayName((root.firstDay + index) % 7, Locale.NarrowFormat)
+                        text: Qt.locale().dayName((root.firstDay + index) % 7, Locale.ShortFormat).slice(0, 3)
                         color: Theme.faint
                         font.pixelSize: 11
                     }

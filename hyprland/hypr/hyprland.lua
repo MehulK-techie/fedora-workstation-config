@@ -41,10 +41,10 @@ local function shell(name)
     hl.dispatch(hl.dsp.global("mk:" .. name))
 end
 -- A key for one of the shell's panels
-local function panel(name)
+local function panel(name, shortcut)
     return function()
         if shell_ready() then
-            shell(name)
+            shell(shortcut or name)
         else
             hl.dispatch(hl.dsp.exec_cmd(bin .. "mk-hypr-shell open " .. name))
         end
@@ -323,7 +323,7 @@ for _, k in ipairs({ "SUPER + Super_L", "SUPER + Super_R", "ALT + Alt_L" }) do
 end
 
 -- Launcher and panels. A tap on Super alone opens the overview, with its search ready for typing.
-key("SUPER + Super_L", panel("overview"), "Launch | Overview: search, workspaces and windows", { release = true })
+key("SUPER + Super_L", panel("overview", "super-tap"), "Launch | Overview: search, workspaces and windows", { release = true })
 key(mod .. " + S", panel("overview"), "Launch | Overview: search, workspaces and windows")
 key(mod .. " + Space", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")
 key(mod .. " + A", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")

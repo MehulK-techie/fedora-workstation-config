@@ -7,7 +7,7 @@ Tile {
     id: root
     property bool armed: false
     icon: "airplane"
-    title: armed ? "Click again" : "Airplane"
+    title: armed ? "Sure?" : "Airplane"
     on: Net.airplane || armed
     warnOn: true
     onClicked: {

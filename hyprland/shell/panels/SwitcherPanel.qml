@@ -5,15 +5,16 @@ import qs.widgets
 FocusScope {
     id: root
     focus: true
-    // The compositor's own bindings drive this (hyprland.lua); keys that reach the window
-    // directly work too, so letting go is never missed.
+    // Tab belongs to the compositor's bindings (hyprland.lua). It is still down when this window
+    // gets the keyboard, so handling it here as well would step twice, or open the switcher again
+    // just after it closed. Arrows (Alt held) and letting go do arrive here.
     Keys.onPressed: e => {
+        if (!Switcher.active)
+            return;
         switch (e.key) {
-        case Qt.Key_Tab:
         case Qt.Key_Right:
             Switcher.step(1);
             break;
-        case Qt.Key_Backtab:
         case Qt.Key_Left:
             Switcher.step(-1);
             break;
@@ -65,7 +66,7 @@ FocusScope {
             clip: true
             Item {
                 height: parent.height
-                x: -Math.max(0, Math.min(Switcher.groups.length - root.fit, Switcher.index - root.fit + 2)) * root.cell
+                x: Switcher.groups.length * root.cell < rail.width ? (rail.width - Switcher.groups.length * root.cell) / 2 : -Math.max(0, Math.min(Switcher.groups.length - root.fit, Switcher.index - root.fit + 2)) * root.cell
                 Behavior on x {
                     NumberAnimation {
                         duration: Theme.fast

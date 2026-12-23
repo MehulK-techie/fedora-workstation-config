@@ -87,7 +87,7 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 5
         width: root.grown ? Math.min(700, root.width - 40) : Ui.pillWidth
-        height: root.grown ? 306 : 34
+        height: root.grown ? 280 : 34
         radius: root.grown ? 28 : 17
         clip: true
         Behavior on width {
@@ -114,7 +114,7 @@ FocusScope {
         Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(700, root.width - 40)
-            height: 306
+            height: 280
             opacity: root.grown ? 1 : 0
             Behavior on opacity {
                 NumberAnimation {

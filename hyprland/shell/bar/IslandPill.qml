@@ -12,6 +12,10 @@ Glass {
     property string flash: ""
     readonly property bool expanded: Ui.open === "island" && bar.focused
     readonly property string mode: flash ? flash : "rest"
+    signal clicked(var mouse)
+    signal rightClicked(var mouse)
+    onClicked: Ui.toggle("island")
+    onRightClicked: Ui.toggle("calendar")
 
     radius: height / 2
     clip: true
@@ -50,22 +54,22 @@ Glass {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        property real rest: 0
+        property real wheel: 0
         onClicked: m => {
             if (m.button === Qt.RightButton)
-                Ui.toggle("calendar");
+                root.rightClicked(m);
             else if (m.button === Qt.MiddleButton)
                 Media.toggle();
             else
-                Ui.toggle("island");
+                root.clicked(m);
         }
         onWheel: w => {
             // with Shift held, Qt reports a vertical wheel as a horizontal one
-            rest += w.angleDelta.y || w.angleDelta.x;
-            if (Math.abs(rest) < 60)
+            wheel += w.angleDelta.y || w.angleDelta.x;
+            if (Math.abs(wheel) < 60)
                 return;
-            const d = rest > 0 ? 0.05 : -0.05;
-            rest = 0;
+            const d = wheel > 0 ? 0.05 : -0.05;
+            wheel = 0;
             if (w.modifiers & Qt.ShiftModifier)
                 Bright.step(d);
             else

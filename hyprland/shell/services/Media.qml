@@ -7,19 +7,19 @@ import Quickshell.Services.Mpris
 
 Singleton {
     id: root
-    property var chosen: null
-
     function real(p) {
         return p && p.trackTitle && !(p.lengthSupported && p.length > 0 && p.length < 25);
     }
-    readonly property var player: {
-        const list = Mpris.players.values;
-        const playing = list.filter(p => p.isPlaying && real(p));
-        if (chosen && list.indexOf(chosen) >= 0 && (chosen.isPlaying || playing.length === 0) && real(chosen))
-            return chosen;
-        return playing[0] || list.find(p => real(p)) || null;
+    readonly property var candidates: Mpris.players.values.filter(p => real(p)).map(p => ({ player: p, playing: p.isPlaying }))
+    property var player: null
+    // Stay with the current player until another one plays while it doesn't
+    onCandidatesChanged: {
+        const now = candidates.find(c => c.player === player);
+        const playing = candidates.find(c => c.playing);
+        if (now && (now.playing || !playing))
+            return;
+        player = (playing || candidates[0] || { player: null }).player;
     }
-    onPlayerChanged: if (player) chosen = player
     readonly property bool active: !!player
     readonly property bool playing: active && player.isPlaying
     readonly property string title: active ? player.trackTitle : ""

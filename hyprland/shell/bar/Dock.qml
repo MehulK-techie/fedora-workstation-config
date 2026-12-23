@@ -147,7 +147,7 @@ PanelWindow {
             cls: it.cls
             // grows upward from a fixed place: the hit area never moves, so it can't jitter
             transformOrigin: Item.Bottom
-            scale: over.pressed ? 1.12 : over.containsMouse ? 1.24 : 1
+            scale: over.pressed ? 1.12 : over.containsMouse && (Ui.open === "" || Ui.open === "menu") ? 1.24 : 1
             Behavior on scale {
                 NumberAnimation {
                     duration: Theme.fast

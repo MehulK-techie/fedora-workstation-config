@@ -51,12 +51,12 @@ BIN = os.path.expanduser("~/.local/bin")
 ACTIONS = [
     ("Lock", "⏻", "loginctl lock-session"),
     ("Area snip", "▣", f"{BIN}/mk-hypr-shot area"),
-    ("Apps", "⊞", "hyprlauncher"),
+    ("Apps", "⊞", f"{BIN}/mk-hypr-shell open launcher"),
     ("Terminal", "›_", "kitty"),
     ("Files", "▤", "nautilus --new-window"),
     ("Settings", "⚙", "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center"),
-    ("Do Not Disturb", "◐", "swaync-client -d -sw"),
-    ("Clipboard", "≡", f"{BIN}/mk-hypr-clip"),
+    ("Do Not Disturb", "◐", f"{BIN}/mk-hypr-shell dnd"),
+    ("Clipboard", "≡", f"{BIN}/mk-hypr-shell open clipboard"),
 ]
 
 SIZE = 360            # px, the whole wheel
@@ -333,7 +333,7 @@ class Wheel(Gtk.ApplicationWindow):
         cr.set_source_rgba(1, 1, 1, 0.10 * alpha)
         cr.stroke()
         self.text(cr, ACTIONS[self.selected][0], 0, -6, 14, 0.95 * alpha, bold=True)
-        self.text(cr, "Enter to run · Esc", 0, 14, 10, 0.5 * alpha)
+        self.text(cr, "Click or Enter", 0, 14, 10, 0.5 * alpha)
         cr.restore()
 
     @staticmethod

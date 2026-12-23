@@ -146,6 +146,8 @@ hl = setmetatable({
             if not FLAGS[k] then err("hl.bind %s: unknown flag '%s'", keys, k) end
         end
         local norm = keys:upper():gsub("%s+", "")
+        -- a transparent bind (the switcher's "modifier let go") runs beside a normal one
+        if (flags or {}).transparent then norm = norm .. "#transparent" end
         if binds[norm] then err("hl.bind: '%s' is bound twice", keys) end
         binds[norm] = { action = action, flags = flags or {}, keys = keys }
         return { set_enabled = function() end }
@@ -172,13 +174,89 @@ for _, fn in ipairs(start_handlers) do
     local ok2, e2 = pcall(fn)
     if not ok2 then errors[#errors + 1] = "hyprland.start handler: " .. tostring(e2) end
 end
-for _, b in pairs(binds) do
-    if type(b.action) == "function" then
-        local before = #dispatched
-        local ok3, e3 = pcall(b.action)
-        if not ok3 then errors[#errors + 1] = "bind " .. b.keys .. ": " .. tostring(e3) end
-        if #dispatched == before then errors[#errors + 1] = "bind " .. b.keys .. ": function dispatches nothing" end
+-- Function binds, twice: with the MK shell running and without it (the ready file decides).
+local real_open = io.open
+local ready = false
+io.open = function(path, ...)
+    if tostring(path):find("mk%-shell/ready$") then
+        return ready and { close = function() end } or nil
     end
+    return real_open(path, ...)
+end
+local function press(norm)
+    local b = binds[norm]
+    local before = #dispatched
+    local ok3, e3 = pcall(b.action)
+    if not ok3 then errors[#errors + 1] = "bind " .. b.keys .. ": " .. tostring(e3) end
+    return dispatched[#dispatched], #dispatched - before
+end
+local globals = {}
+for _, state in ipairs({ true, false }) do
+    ready = state
+    for norm, b in pairs(binds) do
+        if type(b.action) == "function" then
+            local d, n = press(norm)
+            if n == 0 and not b.flags.transparent then errors[#errors + 1] = "bind " .. b.keys .. ": function dispatches nothing" end
+            if n > 0 and d.dsp == "global" then
+                globals[d.args[1]] = b.keys
+                if not state then errors[#errors + 1] = "bind " .. b.keys .. ": goes to the shell while the shell isn't running" end
+            end
+        end
+    end
+    -- leave the switcher closed before the next round
+    press("SUPER+SUPER_L#transparent")
+end
+
+-- The switcher owns the arrows only between the first Tab and the modifier's release.
+ready = true
+local function expect(norm, want, what)
+    local d, n = press(norm)
+    local got = n > 0 and (d.dsp == "global" and d.args[1] or d.dsp) or "nothing"
+    if got ~= want then errors[#errors + 1] = what .. ": expected " .. want .. ", got " .. got end
+end
+expect("SUPER+DOWN", "focus", "Super+Down with no switcher")
+expect("SUPER+TAB", "mk:switcher-next", "Super+Tab")
+expect("SUPER+DOWN", "mk:switcher-down", "Super+Down in the switcher")
+expect("SUPER+ESCAPE", "mk:switcher-cancel", "Super+Esc in the switcher")
+expect("SUPER+SUPER_L#transparent", "mk:switcher-commit", "letting go of Super")
+expect("SUPER+DOWN", "focus", "Super+Down after the switcher")
+expect("SUPER+SUPER_L#transparent", "nothing", "a plain Super release")
+
+-- Every name sent to the shell must be one shell.qml registers, or the key is dead.
+local shell_file = real_open(here .. "../shell/shell.qml")
+local shell_src = shell_file and shell_file:read("a") or ""
+if shell_file then shell_file:close() end
+for name, keys in pairs(globals) do
+    if not shell_src:find('"' .. name:gsub("^mk:", ""):gsub("%-", "%%-") .. '"') then
+        errors[#errors + 1] = keys .. ": shell.qml has no shortcut called " .. name
+    end
+end
+-- Every MK program a key or the autostart runs must be in hyprland/bin or bin/, and everything
+-- else must be a program mk-hypr-doctor or setup-hyprland.sh knows.
+local known = set({ "gtk-launch", "loginctl", "kitty", "nautilus", "wpctl", "brightnessctl", "playerctl", "hyprshutdown", "hyprctl" })
+local function check_cmd(cmd, where)
+    local program = tostring(cmd):match("^%s*(%S+)") or ""
+    local own = program:match("/%.local/bin/([%w%-]+)$")
+    if own then
+        local f = real_open(here .. "../bin/" .. own) or real_open(here .. "../../bin/" .. own)
+        if f then f:close() else errors[#errors + 1] = where .. ": there is no " .. own .. " in bin/ or hyprland/bin/" end
+    elseif not known[program] then
+        errors[#errors + 1] = where .. ": runs " .. program .. ", which this check doesn't know"
+    end
+    for name in tostring(cmd):gmatch("mk%-hypr%-[%w%-]+") do
+        local f = real_open(here .. "../bin/" .. name)
+        if f then f:close() else errors[#errors + 1] = where .. ": there is no hyprland/bin/" .. name end
+    end
+end
+for _, b in pairs(binds) do
+    if type(b.action) == "table" and b.action.dsp == "exec_cmd" then check_cmd(b.action.args[1], b.keys) end
+    if not b.flags.transparent and not b.keys:find("mouse_") and not (b.flags.description or ""):find("^[%a ]+ | %S") then
+        errors[#errors + 1] = b.keys .. ": needs a 'Group | What it does' description, or Super+/ can't list it"
+    end
+end
+for _, cmd in ipairs(exec_log) do check_cmd(cmd, "autostart") end
+for _, d in ipairs(dispatched) do
+    if d.dsp == "exec_cmd" then check_cmd(d.args[1], "a key") end
 end
 
 -- MK's own rules
@@ -192,7 +270,9 @@ for norm, b in pairs(binds) do
         errors[#errors + 1] = b.keys .. " must not repeat (one press = one track)"
     end
 end
-for _, need in ipairs({ "PRINT", "ALT+PRINT", "SUPER+SHIFT+S", "SUPER+SHIFT+T", "SUPER+GRAVE", "SUPER+V", "SUPER+TAB" }) do
+for _, need in ipairs({ "PRINT", "ALT+PRINT", "SUPER+SHIFT+S", "SUPER+SHIFT+T", "SUPER+GRAVE", "SUPER+V", "SUPER+TAB",
+    "ALT+TAB", "SUPER+SPACE", "SUPER+A", "SUPER+L", "SUPER+I", "SUPER+BACKSPACE", "SUPER+PERIOD", "SUPER+Z", "SUPER+SLASH",
+    "SUPER+RETURN", "SUPER+T", "SUPER+E", "SUPER+Q", "ALT+F4", "SUPER+F", "SUPER+M", "SUPER+SHIFT+F", "SUPER+SUPER_L" }) do
     if not binds[need] then errors[#errors + 1] = "missing bind " .. need end
 end
 

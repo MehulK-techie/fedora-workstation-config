@@ -13,7 +13,8 @@
 # Why this COPR: Fedora 44/45 don't ship Hyprland. ashbuk/Hyprland-Fedora builds the current
 # release (0.57.x) with its hypr* libraries vendored under /usr/libexec/hyprland/vendor, so a
 # Fedora update can never leave hyprutils/hyprlang at a mismatched ABI. hyprlock, hypridle,
-# hyprlauncher, hyprshutdown and hyprpaper are subpackages of the same build.
+# hyprlauncher, hyprshutdown and hyprpaper are subpackages of the same build. Quickshell, which
+# draws the MK shell (hyprland/shell), comes from Fedora itself, built against Fedora's own Qt.
 #
 # What it never does:
 #   - write /etc/environment, ~/.profile, ~/.bash_profile or anything else GNOME reads: every
@@ -36,11 +37,11 @@ MARKER="MK Workstation"   # first line of every generated file
 HYPR_PACKAGES=(hyprland hyprlock hypridle hyprlauncher hyprshutdown hyprpaper hyprland-guiutils
     xdg-desktop-portal-hyprland)
 # The rest of the session, all from Fedora itself
-SESSION_PACKAGES=(xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
+SESSION_PACKAGES=(quickshell qt6-qtsvg qt6-qtimageformats gammastep xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
     grim slurp wl-clipboard cliphist tesseract tesseract-langpack-eng
     pavucontrol playerctl brightnessctl network-manager-applet blueman mate-polkit git
     gtk4-layer-shell python3-gobject gtk4 libnotify libcanberra-gtk3 sound-theme-freedesktop
-    google-noto-sans-symbols-2-fonts xdg-user-dirs)
+    google-noto-sans-symbols-2-fonts google-noto-color-emoji-fonts adwaita-sans-fonts xdg-user-dirs)
 # The dock: nwg-dock-hyprland 0.4.10+ speaks Hyprland 0.57's Lua dispatch (older ones' clicks do
 # nothing). Fedora 44/45 don't package it, so it is built from its release tag when missing.
 DOCK_TAG="v0.4.11"
@@ -48,7 +49,7 @@ DOCK_MIN="0.4.10"
 DOCK_BUILD_DEPS=(golang gcc git gtk3-devel gtk-layer-shell-devel gobject-introspection-devel
     cairo-gobject-devel gdk-pixbuf2-devel)
 # What --remove takes away again (shared tools such as kitty or grim stay)
-REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" waybar SwayNotificationCenter cliphist fuzzel)
+REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" quickshell waybar SwayNotificationCenter cliphist fuzzel)
 
 MODE=install
 for arg in "$@"; do
@@ -57,7 +58,7 @@ for arg in "$@"; do
         --check) MODE=check ;;
         --remove) MODE=remove ;;
         --dry-run) DRY_RUN=1 ;;
-        -h | --help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -109,7 +110,7 @@ install_packages() {
 
     if (( !DRY_RUN )); then
         local pkg
-        for pkg in hyprland hyprlock hypridle waybar SwayNotificationCenter; do
+        for pkg in hyprland hyprlock hypridle quickshell waybar SwayNotificationCenter; do
             rpm -q "$pkg" &> /dev/null || mk_warn "$pkg did not install: the session will be incomplete"
         done
     fi
@@ -255,6 +256,31 @@ release_old_waybar_dir() {
     done
 }
 
+# The MK shell (Quickshell) is MK's own directory: copied beside the old one, then swapped in, so
+# a shell that restarts meanwhile never reads half a copy.
+SHELL_CHANGED=0
+install_shell() {
+    local dest=$1
+    if diff -rq "$SRC/shell" "$dest" &> /dev/null; then return 0; fi
+    SHELL_CHANGED=1
+    if (( DRY_RUN )); then
+        printf '    [dry-run] copy hyprland/shell to %s\n' "$dest"
+        return 0
+    fi
+    rm -rf "$dest.new"
+    mkdir -p "$(dirname "$dest")"
+    cp -rL "$SRC/shell" "$dest.new"
+    rm -rf "$dest"
+    mv "$dest.new" "$dest"
+    mk_log "${dest/#$HOME/\~} (the MK shell)"
+}
+
+# hyprlock offers the fingerprint only when there is a reader and you enrolled a finger
+fingerprint_ready() {
+    command -v fprintd-list > /dev/null || return 1
+    LC_ALL=C timeout 5 fprintd-list "$(id -un)" 2> /dev/null | grep -qE '^ *- #[0-9]+:'
+}
+
 configure_user() {
     if [[ $EUID -eq 0 ]] && (( !DRY_RUN )); then
         echo "--configure writes your own config: run it without sudo" >&2
@@ -275,6 +301,15 @@ return {
 }"
     install_file "$cfg/hypr/mk-colors.conf" "# $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour
 \$accent = rgb($accent)"
+    install_file "$cfg/mk-hyprland/theme.json" "$(python3 -c 'import json, sys; print(json.dumps({"accent": "#" + sys.argv[1], "wallpaper": sys.argv[2]}))' "$accent" "$wall")"
+    local fingerprint=false
+    if fingerprint_ready; then fingerprint=true; fi
+    install_file "$cfg/hypr/mk-lock.conf" "# $MARKER: written by setup-hyprland.sh --configure
+auth {
+    fingerprint {
+        enabled = $fingerprint
+    }
+}"
     local css="/* $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour */
 @define-color accent #$accent;"
     install_file "$cfg/mk-hyprland/waybar/mk-colors.css" "$css"
@@ -292,8 +327,9 @@ url_color #$accent"
     else
         mk_warn "No wallpaper picture found: hyprpaper will show a plain background"
     fi
-    # Waybar lives in MK's own directory (mk-hypr-bar starts it with -c/-s), so ~/.config/waybar
-    # stays whatever your other setups put there.
+    install_shell "$cfg/mk-hyprland/shell"
+    # The simple desktop, used when the MK shell can't run. Waybar lives in MK's own
+    # directory (mk-hypr-bar starts it with -c/-s), so ~/.config/waybar stays whatever your other setups put there.
     install_file "$cfg/mk-hyprland/waybar/config.jsonc" "$(cat "$SRC/waybar/config.jsonc")"
     install_file "$cfg/mk-hyprland/waybar/style.css" "$(cat "$SRC/waybar/style.css")"
     release_old_waybar_dir "$cfg"
@@ -337,9 +373,10 @@ url_color #$accent"
     # Running in Hyprland right now? Reload what can reload.
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( !DRY_RUN )); then
         hyprctl reload > /dev/null 2>&1 || true
-        "$bin/mk-hypr-bar" || true
-        "$bin/mk-hypr-dock" || true
-        swaync-client -R -rs > /dev/null 2>&1 || true
+        case "$("$bin/mk-hypr-shell" status)" in
+            simple | stopped) "$bin/mk-hypr-shell" restart || true ;;
+            ready) if (( SHELL_CHANGED )); then "$bin/mk-hypr-shell" restart || true; fi ;;
+        esac
     fi
     echo "✔ Configured. Log out, click the gear on the login screen and pick Hyprland."
     echo "  (Pick \"Hyprland\", not \"Hyprland (uwsm-managed)\".) GNOME is still there and still the default."

@@ -11,6 +11,14 @@ setup *ARGS:
 sync:
     ./sync.sh
 
+# Hyprland session: copy its config, shell and helpers into your home and reload (no sudo, GNOME untouched)
+hypr-sync *ARGS:
+    ./scripts/sync-hyprland.sh {{ARGS}}
+
+# Hyprland session: what is installed and running, and the fix for what isn't (changes nothing)
+hypr-doctor:
+    ./hyprland/bin/mk-hypr-doctor
+
 # Health check: what works, what doesn't, and the fix for each (changes nothing)
 doctor *ARGS:
     ./bin/mk-doctor {{ARGS}}

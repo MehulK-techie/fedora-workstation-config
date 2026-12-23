@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# mk-hypr-doctor: is the MK Hyprland session complete, and is it healthy right now? Read-only.
+#   mk-hypr-doctor            the whole report
+#   mk-hypr-doctor --quiet    only what needs a look
+# Outside Hyprland it checks what is installed; inside, also what is running.
+set -uo pipefail
+QUIET=0
+[[ "${1:-}" == --quiet ]] && QUIET=1
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+BIN="$HOME/.local/bin"
+WARN=0
+ok() { (( QUIET )) || printf '  \e[32m✔\e[0m %s\n' "$1"; }
+warn() { printf '  \e[33m⚠\e[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '      → %s\n' "$2"; WARN=$((WARN + 1)); }
+section() { (( QUIET )) || printf '\n\e[1m%s\e[0m\n' "$1"; }
+
+# need COMMAND PACKAGE WHAT-FOR
+need() {
+    if command -v "$1" > /dev/null; then ok "$1"; else warn "$1 is missing: $3" "sudo dnf install $2"; fi
+}
+
+section "Programs"
+if command -v Hyprland > /dev/null; then
+    version=$(Hyprland --version 2> /dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1)
+    if [[ "$(printf '%s\n0.55\n' "${version:-0}" | sort -V | head -n 1)" == 0.55 ]]; then
+        ok "Hyprland $version"
+    else
+        warn "Hyprland ${version:-?} is too old for the Lua config" "sudo dnf upgrade hyprland"
+    fi
+else
+    warn "Hyprland isn't installed" "sudo ./scripts/setup-hyprland.sh"
+fi
+QS=$(command -v qs || command -v quickshell)
+if [[ -n "$QS" ]]; then
+    ok "$("$QS" --version 2> /dev/null | head -n 1)"
+else
+    warn "Quickshell is missing: you get the simple desktop (Waybar) instead of the MK shell" "sudo dnf install quickshell"
+fi
+need hyprlock hyprlock "Super+L can't lock"
+need hypridle hypridle "the screen never locks or turns off by itself"
+need hyprpaper hyprpaper "no wallpaper"
+need kitty kitty "Super+Enter"
+need nautilus nautilus "Super+E"
+need cliphist cliphist "clipboard history"
+need wl-copy wl-clipboard "clipboard"
+need grim grim "screenshots"
+need slurp slurp "area screenshots"
+need tesseract tesseract "copy text from the screen"
+need wpctl wireplumber "volume keys"
+need brightnessctl brightnessctl "brightness"
+need playerctl playerctl "media keys"
+need nmcli NetworkManager "Wi-Fi"
+need bluetoothctl bluez "Bluetooth"
+need rfkill util-linux "Airplane mode"
+need notify-send libnotify "messages from MK's helpers"
+need waybar waybar "the simple desktop"
+need swaync SwayNotificationCenter "the simple desktop"
+if command -v hyprsunset > /dev/null || command -v gammastep > /dev/null || command -v wlsunset > /dev/null; then
+    ok "Night Light"
+else
+    warn "Night Light has nothing to run" "sudo dnf install gammastep"
+fi
+for agent in /usr/libexec/hyprpolkitagent /usr/libexec/polkit-mate-authentication-agent-1 \
+    /usr/libexec/polkit-gnome-authentication-agent-1 /usr/libexec/xfce-polkit ""; do
+    [[ -n "$agent" && -x "$agent" ]] && { ok "Password prompts: $(basename "$agent")"; break; }
+done
+[[ -n "$agent" ]] || warn "No polkit agent: apps can't ask for your password" "sudo dnf install mate-polkit"
+
+section "Config"
+missing=()
+for f in hypr/hyprland.lua hypr/hyprlock.conf hypr/hypridle.conf hypr/mk-colors.conf hypr/mk-lock.conf mk-hyprland/shell/shell.qml mk-hyprland/theme.json; do
+    [[ -f "$CFG/$f" ]] || missing+=("$f")
+done
+for f in clip doctor pulse radio session shell shot wheel; do
+    [[ -x "$BIN/mk-hypr-$f" ]] || missing+=(".local/bin/mk-hypr-$f")
+done
+if (( ${#missing[@]} )); then
+    warn "Not synced: ${missing[*]}" "./scripts/sync-hyprland.sh"
+else
+    ok "Config, shell and helpers are in place"
+fi
+if [[ -f "$CFG/hypr/hyprland.conf" ]]; then
+    ok "hyprland.conf from another setup is there; Hyprland 0.55+ reads hyprland.lua first"
+fi
+mapfile -t sessions < <(grep -lE '^Exec=.*(gnome-session|gnome-shell)' /usr/share/wayland-sessions/*.desktop 2> /dev/null)
+if (( ${#sessions[@]} )); then ok "GNOME is still on the login screen"; else warn "No GNOME session on the login screen" "sudo dnf install gnome-session-wayland-session"; fi
+
+section "Running now"
+if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    (( QUIET )) || echo "  - not in Hyprland: log in to it and run this again for the live checks"
+else
+    errors=$(hyprctl configerrors 2> /dev/null | grep -v '^[[:space:]]*$')
+    if [[ -z "$errors" || "$errors" == "no errors" ]]; then ok "hyprctl configerrors: none"; else warn "Config errors: $errors" "fix them, or remove your lines from ~/.config/hypr/user.lua"; fi
+    case "$("$BIN/mk-hypr-shell" status 2> /dev/null)" in
+        ready) ok "MK shell is up" ;;
+        simple) warn "You are on the simple desktop" "mk-hypr-shell restart; mk-hypr-shell log shows why it stopped" ;;
+        *) warn "The MK shell isn't running" "mk-hypr-shell restart" ;;
+    esac
+    owner=$(busctl --user --no-pager call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.Notifications 2> /dev/null | awk '{ print $2 }')
+    if [[ -n "$owner" ]]; then
+        ok "Notifications: $(cat "/proc/$owner/comm" 2> /dev/null)"
+    else
+        warn "Nothing shows notifications" "mk-hypr-shell restart"
+    fi
+    for name in waybar swaync dunst mako; do
+        if pgrep -u "$UID" -x "$name" > /dev/null && [[ -e "${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-shell/ready" ]]; then
+            warn "$name runs beside the MK shell" "pkill -x $name, and stop whatever starts it"
+        fi
+    done
+    for name in hypridle hyprpaper; do
+        n=$(pgrep -u "$UID" -xc "$name")
+        case "$n" in
+            1) ok "$name" ;;
+            0) warn "$name isn't running" "mk-hypr-session start" ;;
+            *) warn "$name runs $n times" "pkill -x $name; mk-hypr-session start" ;;
+        esac
+    done
+    if (( $(pgrep -u "$UID" -fc '^wl-paste .*--watch cliphist') >= 2 )); then ok "Clipboard history: text and images"; else warn "Clipboard history isn't recording" "mk-hypr-session start"; fi
+    if busctl --user status org.freedesktop.portal.Desktop > /dev/null 2>&1; then ok "Desktop portal"; else warn "No desktop portal: no file pickers or screen sharing in Flatpaks" "systemctl --user restart xdg-desktop-portal"; fi
+    if pgrep -u "$UID" -f 'polkit.*(authentication-agent|agent-1)|hyprpolkitagent' > /dev/null; then ok "Password prompts"; else warn "No polkit agent is running" "mk-hypr-session start"; fi
+fi
+
+if (( WARN )); then
+    printf '\n%d thing(s) need a look.\n' "$WARN"
+else
+    printf '\n\e[32m✔\e[0m The Hyprland session looks good.\n'
+fi
+exit 0

@@ -54,20 +54,20 @@
         {
           "label": "Wi-Fi",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then nmcli radio wifi on; else nmcli radio wifi off; fi'",
-          "update-command": "sh -c '[ \"$(nmcli radio wifi)\" = enabled ] && echo true || echo false'"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio wifi on; else @BIN@/mk-hypr-radio wifi off; fi'",
+          "update-command": "@BIN@/mk-hypr-radio is wifi"
         },
         {
           "label": "Bluetooth",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then rfkill unblock bluetooth; else rfkill block bluetooth; fi'",
-          "update-command": "sh -c 'rfkill list bluetooth | grep -q \"Soft blocked: no\" && echo true || echo false'"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio bluetooth on; else @BIN@/mk-hypr-radio bluetooth off; fi'",
+          "update-command": "@BIN@/mk-hypr-radio is bluetooth"
         },
         {
           "label": "Airplane",
           "type": "toggle",
-          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then rfkill block all; else rfkill unblock all; fi'",
-          "update-command": "sh -c 'rfkill list | grep -q \"Soft blocked: no\" && echo false || echo true'"
+          "command": "sh -c 'if [ \"$SWAYNC_TOGGLE_STATE\" = true ]; then @BIN@/mk-hypr-radio airplane on; else @BIN@/mk-hypr-radio airplane off; fi'",
+          "update-command": "@BIN@/mk-hypr-radio is airplane"
         },
         {
           "label": "Power mode",

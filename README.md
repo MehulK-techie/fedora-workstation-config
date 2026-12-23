@@ -166,8 +166,9 @@ browser/zen/   Zen Browser's look           hyprland/      an optional Hyprland 
 | :--- | :--- |
 | Using it | [Guide](docs/GUIDE.md) · [Features](docs/FEATURES.md) · [Keys](docs/KEYBINDINGS.md) · [Notes](docs/NOTES.md) · [Extensions](docs/EXTENSIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | Your computer | [Hardware](docs/HARDWARE.md) · [Dual boot](docs/DUAL-BOOT.md) · [Face unlock](docs/FACE-UNLOCK.md) · [Brightness](docs/BRIGHTNESS.md) · [Security](docs/SECURITY.md) |
+| Another desktop | [Hyprland session](docs/HYPRLAND.md): the same bar, dock, launcher and island beside GNOME, optional |
 | Changing it | [Customizing](docs/CUSTOMIZING.md) · [Architecture](docs/ARCHITECTURE.md) · [Reference](docs/REFERENCE.md) · [Contributing](CONTRIBUTING.md) · [Regression checklist](docs/REGRESSION-CHECKLIST.md) · [Releasing](docs/RELEASING.md) |
-| Background | [Changelog](CHANGELOG.md) · [First audit](docs/BUGS.md) · [Windows port](docs/WINDOWS.md) · [Hyprland](hyprland/README.md) · [Overview (PDF)](docs/MK-Workstation-Overview.pdf) · [Slides](docs/MK-Workstation-Overview.pptx) |
+| Background | [Changelog](CHANGELOG.md) · [First audit](docs/BUGS.md) · [Windows port](docs/WINDOWS.md) · [Hyprland internals](hyprland/README.md) · [Overview (PDF)](docs/MK-Workstation-Overview.pdf) · [Slides](docs/MK-Workstation-Overview.pptx) |
 
 Found a security problem? Please report it [privately](SECURITY.md).
 

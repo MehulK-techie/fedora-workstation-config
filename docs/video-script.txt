@@ -1,0 +1,35 @@
+GOA BUILDATHON 2027: EXPLAINER VIDEO SCRIPT
+Video: goa-buildathon-pitch.mp4 (75 seconds, silent, captions on screen)
+
+How to record: play the video and read each line when its caption appears.
+Read slowly. Every line leaves time to breathe. The words match the captions,
+except the last line, which is the closing title on screen.
+
+SCENE 1. TITLE (0:00 to 0:08)
+0:01  Goa Buildathon is a 36-hour event where small teams build something new.
+0:05  This is what we want to build there.
+
+SCENE 2. THE PROBLEM (0:08 to 0:20)
+0:08  Linux is a free alternative to Windows.
+0:12  Setting it up usually means copying random commands from the internet.
+0:16  One mistake, and your setup breaks.
+
+SCENE 3. WHAT WE WANT TO BUILD (0:20 to 0:32)
+0:20  Instead of guessing commands, you pick what you want,
+0:25  preview every change first,
+0:28  and run it safely, with a way back.
+
+SCENE 4. WALKTHROUGH, CONCEPT PREVIEW (0:32 to 0:50)
+0:32  Say you want your laptop ready for coding. You just pick that.
+0:36  It shows you the plan first. Nothing on the laptop has changed yet.
+0:41  Then it saves a backup and runs each step, one at a time.
+0:46  Don't like the result? Undo it.
+
+SCENE 5. JUDGING CHECKS (0:50 to 1:06)
+0:50  Judges score five things. This is our plan for each one.
+0:55  We will write our code during the 36 hours,
+1:00  and show it running live on a freshly set up laptop.
+
+SCENE 6. PLAN AND CLOSE (1:06 to 1:15)
+1:06  Three stages, for a team of two to four.
+1:10  Built fresh in 36 hours. Goa, January 2027.

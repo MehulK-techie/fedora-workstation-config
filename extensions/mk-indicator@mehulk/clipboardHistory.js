@@ -171,7 +171,10 @@ export class ClipboardHistory {
         try {
             const [ok, bytes] = GLib.file_get_contents(STORE);
             const items = ok ? JSON.parse(new TextDecoder().decode(bytes)) : [];
-            return Array.isArray(items) ? items : [];
+            // (an entry that isn't whole is dropped: one of them kept the whole deck from opening)
+            const seen = new Set();
+            return (Array.isArray(items) ? items : []).filter(i => i && typeof i.id === 'string' && !seen.has(i.id) &&
+                (typeof i.image === 'string' || (typeof i.text === 'string' && i.text !== '')) && seen.add(i.id));
         } catch (e) {
             return [];
         }
@@ -242,11 +245,20 @@ export class ClipboardHistory {
             const view = ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
             const item = this._items.find(match);
             if (item && view.selected === item.id && Date.now() - (view.selected_at ?? 0) < PICK_GRACE_MS) {
-                this._selected = item.id;
+                this._markSelected(item);
                 return true;
             }
         } catch {}
         return false;
+    }
+
+    // ITEM is the one on the clipboard: its card gets the badge and the last one's loses it
+    _markSelected(item) {
+        const was = this._selected ?? this._view.selected;
+        this._selected = this._view.selected = item.id;
+        for (const i of this._items.filter(x => x.id === item.id || x.id === was))
+            this._forget(i);
+        this._warm();
     }
 
     _toTop(match, make) {
@@ -392,6 +404,17 @@ export class ClipboardHistory {
     // no Close bar): built once and kept, so opening again only shows it (and builds cards for new
     // entries). It sits just under the top bar, centred on the window you came from. Esc, a click
     // outside, or picking an entry closes it, and the keyboard grab is released on every path.
+    // The key works with the deck up (it closes it) and with a top-bar menu open (the menu closes
+    // first); over any other overlay it does nothing.
+    toggle() {
+        if (!this._shown) {
+            this._closeMenus();
+            if (Main.modalCount > 0)
+                return;
+        }
+        this.open();
+    }
+
     open() {
         if (this._root && this._shown) {
             this._hide();
@@ -563,8 +586,11 @@ export class ClipboardHistory {
         this._root.add_child(this._panel);
         Main.uiGroup.add_child(this._root);
         this._root.connect('button-press-event', (_a, event) => {
-            if (event.get_source() === this._root)
-                this._hide();
+            // (St.Button clicks are gestures now: a press stopped here, on its way up from a
+            // button, cancels the click. Only a press on the backdrop itself is ours to stop.)
+            if (global.stage.get_event_actor(event) !== this._root)
+                return Clutter.EVENT_PROPAGATE;
+            this._hide();
             return Clutter.EVENT_STOP;
         });
         this._root.connect('captured-event', () => {
@@ -1005,7 +1031,7 @@ export class ClipboardHistory {
 
     _copy(item, paste = false) {
         // the pick first, so the copy it causes keeps the entry where it is
-        this._view.selected = item.id;
+        this._markSelected(item);            // (no reordering: the badge moves instead)
         this._view.selected_at = Date.now();
         this._saveView();
         if (item.image) {
@@ -1019,7 +1045,6 @@ export class ClipboardHistory {
         } else {
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
         }
-        this._selected = item.id;            // (no reordering: the badge moves instead)
         this._hide();
         if (paste)
             this._pasteInto(this._target);
@@ -1070,10 +1095,10 @@ export class ClipboardHistory {
 
 export function bindClipboardHistory(extension, history) {
     addKey('clipboard-history', extension.getSettings(), Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => {
+        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP, () => {
             // the key can never take the desktop down: any failure lets go of the grab at once
             try {
-                history.open();
+                history.toggle();
             } catch (e) {
                 console.error(`mk-indicator: clipboard key: ${e.message}\n${e.stack}`);
                 history._abort();

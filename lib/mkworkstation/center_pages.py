@@ -27,6 +27,8 @@ MODULES = [
     ("dock", "Dock", "Magnifying dock with intellihide"),
     ("quickSettings", "Quick Settings", "The bento grid and its glass"),
     ("dynamicIsland", "Dynamic Island", "Volume, brightness, power and track notices in the clock"),
+    ("nowPlaying", "Now playing", "The song and its buttons beside the time"),
+    ("overviewBlur", "Overview wallpaper", "The wallpaper, blurred and dimmed, behind the Overview"),
     ("brightnessSync", "Brightness sync", "The brightness slider follows changes made outside the shell"),
     ("calendar", "Calendar", "Glass calendar cards and day reminders"),
     ("notificationCentre", "Notification centre", "Grouped notifications"),
@@ -490,7 +492,7 @@ class ModulesPage:
             group.add(row)
         apps = Adw.PreferencesGroup(title="Apps in the app grid", description="Hidden apps stay installed; "
                                     "the change shows after the next sync")
-        names = {"notes": "MK Notes", "controlCenter": "MK Control Center", "photoBooth": "Photo Booth",
+        names = {"notes": "MK Notes and Notes Studio", "controlCenter": "MK Control Center", "photoBooth": "Photo Booth",
                  "focusTimer": "Focus Timer", "vault": "Vault", "speedtest": "Speedtest", "screensaver": "Screensaver",
                  "shortcuts": "Keyboard Shortcuts", "companion": "Companion", "ocr": "Copy Text from Screen",
                  "tour": "MK Workstation Tour"}

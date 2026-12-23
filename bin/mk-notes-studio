@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MK Notes Studio (was MK Notes v6): the free-form canvas, ink, stickies, tables and mind map.
+"""Notes Studio (was MK Notes v6): the free-form canvas, ink, stickies, tables and mind map.
 
 Upgrades in v6:
 1. Native Fedora Desktop App (Zero Localhost / Next.js):
@@ -3408,7 +3408,7 @@ class SimpleNotePicker(Adw.Dialog):
 class NotesWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         # Fits a 1366 x 768 laptop screen with the top bar and dock.
-        super().__init__(application=app, title="MK Notes", default_width=1100, default_height=680)
+        super().__init__(application=app, title="Notes Studio", default_width=1100, default_height=680)
         self.set_size_request(720, 560)
         self.vault = nv.Vault()
         self.rel = None
@@ -3724,6 +3724,9 @@ class NotesWindow(Adw.ApplicationWindow):
         sec2.append("Open Notes Vault in Files", "win.open-folder")
         sec2.append("Keyboard Shortcuts", "win.shortcuts")
         menu.append_section(None, sec2)
+        plain = Gio.Menu()
+        plain.append("Open in MK Notes", "win.mk-notes")
+        menu.append_section("Pages to draw on. For plain writing:", plain)
         self.top_bar.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
 
         full_btn = Gtk.Button(icon_name="view-fullscreen-symbolic", tooltip_text="Full screen (F11)",
@@ -8045,6 +8048,16 @@ class NotesWindow(Adw.ApplicationWindow):
             self.server = None
         self.sync_label.set_text(f"Phone Sync Active\n{self.server.url}" if self.server else "")
 
+    def open_mk_notes(self):
+        """The same note in MK Notes, the everyday app (saved first: it reads the file)."""
+        self._save_now()
+        beside = Path(__file__).resolve().parent / "mk-notes"
+        try:
+            GLib.spawn_async([str(beside if beside.exists() else shutil.which("mk-notes") or "mk-notes")]
+                             + ([self.rel] if self.rel else []), flags=GLib.SpawnFlags.SEARCH_PATH)
+        except GLib.Error:
+            self.toast.add_toast(Adw.Toast(title="MK Notes isn't installed (mk sync installs it)", timeout=3))
+
     def show_phone_dialog(self):
         dlg = Adw.Dialog(title="Phone Wi-Fi Sync", content_width=460, content_height=280)
         page = Adw.PreferencesPage()
@@ -8082,6 +8095,7 @@ class NotesWindow(Adw.ApplicationWindow):
             ("history", self.show_history, []),
             ("template", self.insert_starter_template, ["<Control>t"]),
             ("phone", self.show_phone_dialog, []),
+            ("mk-notes", self.open_mk_notes, []),
             ("open-folder", lambda: Gio.AppInfo.launch_default_for_uri(self.vault.root.as_uri(), None), []),
             ("delete", lambda: self.confirm_delete_note(self.rel), []),
             ("toggle-list", lambda: self.list_toggle.set_active(not self.list_toggle.get_active()), ["F8"]),

@@ -19,6 +19,7 @@ them live and lets you change any of them. Your changes go to
 | Tile right | Super+Right |
 | Maximize | Super+Up · Super+K |
 | Restore | Super+Down · Super+J |
+| Minimize | Super+Shift+H |
 | Snap layouts (1-5 tiles) | Super+Z |
 | Coder desktop (editor, terminal, localhost) | Super+Shift+Z |
 | Always on top | Super+Ctrl+T |
@@ -68,6 +69,7 @@ them live and lets you change any of them. Your changes go to
 
 | Action | Keys |
 | :--- | :--- |
+| Lock the screen | Super+L |
 | Search / overview | Super+S |
 | App grid | Super+A |
 | Quick settings | Super+Shift+A |
@@ -89,12 +91,12 @@ them live and lets you change any of them. Your changes go to
 | Action | Keys |
 | :--- | :--- |
 | Shortcuts (this window) | Super+/ |
-| Companion: notes, tasks, timer | Super+Shift+N |
+| Companion: reminders, tasks, timer | Super+Shift+N |
 | Scratchpad (the Companion, drop-down) | Super+` |
 | Terminal | Ctrl+Alt+T |
 | Terminal (Hyprland key) | Super+Enter |
 | Web browser | Super+B |
-| MK Notes | Super+N |
+| MK Notes (your notes) | Super+N |
 | MK Notes: today's note | Super+Alt+N |
 | MK Notes: quick note | Super+Ctrl+N |
 | Spidey AI co-worker (its own repo: ./install.sh there first) | Super+Shift+J |

@@ -25,12 +25,14 @@
 //                                island notices for your own tools (Spidey)
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
+//   modules/nowPlaying.js        what's playing, inside the centre capsule (its state from mk-indicator)
 //   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
 //   modules/workspaceFlow.js     workspace switches glide (260 ms, EASE_OUT_EXPO) with a little depth
 //   modules/presetMenu.js        the top-bar preset pill: MacGlass, HyprMinimal, FedoraClean in one click
 //   modules/radialWheel.js       Super+O: a ring of eight quick actions around the pointer (needle, arrows, scroll)
+//   modules/overviewBlur.js      the Overview over the blurred wallpaper
 //   modules/gaps.js              inner / outer window gaps for tiled windows (window-gap-inner / -outer)
 //   modules/base.js              the Module base class new and reworked modules build on (AGENTS.md)
 // Each module has an id (config.json "modules.<id>"); ids listed in the disabled-modules key don't
@@ -65,6 +67,8 @@ import { ControlCenter } from './modules/controlCenter.js';
 import { UNIFIED, isActive, watch } from './modules/conflicts.js';
 import { PresetMenu } from './modules/presetMenu.js';
 import { RadialWheel } from './modules/radialWheel.js';
+import { NowPlaying } from './modules/nowPlaying.js';
+import { OverviewBlur } from './modules/overviewBlur.js';
 import { OverviewStrip } from './modules/overviewStrip.js';
 import { StartupDesktop } from './modules/startupDesktop.js';
 import Clutter from 'gi://Clutter';
@@ -185,6 +189,7 @@ export default class MKShellEngine extends Extension {
         this._start('windowAnimations', 'window animations', () => new WindowAnimations());
         this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
         this._start('dynamicIsland', 'dynamic island', () => new Island());
+        this._start('nowPlaying', 'now playing', () => new NowPlaying());
         this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
@@ -201,6 +206,7 @@ export default class MKShellEngine extends Extension {
         this._start('screenshotActions', 'screenshot actions', () => new ScreenshotActions());
         this._start('presetMenu', 'preset menu', () => new PresetMenu(this._settings));
         this._start('radialWheel', 'quick-action wheel', () => new RadialWheel(this._settings));
+        this._start('overviewBlur', 'overview blur', () => new OverviewBlur());
         this._start('overviewStrip', 'overview strip', () => new OverviewStrip());
         this._start('startupDesktop', 'startup desktop', () => new StartupDesktop());
         // one line in the journal that says it all (journalctl --user -b | grep mk-shell-engine)

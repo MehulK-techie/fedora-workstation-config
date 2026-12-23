@@ -73,12 +73,14 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 
 /* The Super+Tab app switcher (modules/appSwitcher.js) */
-.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
-.mk-appsw-card { padding: 16px 10px 12px; spacing: 8px; border-radius: 14px; }
-.mk-appsw-title { color: #f2f6ff; font-weight: 700; font-size: 13pt; }
-.mk-appsw-tag { color: rgba(242, 246, 255, 0.7); font-size: 0.75em; font-weight: 700; padding: 1px 8px;
-  border-radius: 8px; background-color: rgba(255, 255, 255, 0.09); }
+.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-appsw-ring { border-width: 1.5px; border-style: solid; border-radius: 12px; }
+.mk-appsw-title { color: #f2f6ff; font-weight: 600; font-size: 10pt; }
+.mk-appsw-caption { color: rgba(242, 246, 255, 0.72); font-size: 10pt; }
+.mk-appsw-more { border-radius: 999px; background-color: rgba(255, 255, 255, 0.12); color: rgba(242, 246, 255, 0.85); spacing: 2px; }
+.mk-appsw-count { font-size: 8.5pt; font-weight: 700; font-feature-settings: "tnum"; }
+.mk-appsw-thumb { border-radius: 9px; background-color: rgba(255, 255, 255, 0.05); }
+.mk-appsw-window { color: rgba(242, 246, 255, 0.88); font-size: 9.5pt; }
 
 /* The top bar (modules/panel.js): three floating glass islands, or one seamless glass bar */
 /* the bar itself paints nothing: each island is its own pane of glass */
@@ -206,6 +208,8 @@
 /* the notification column's cards match the calendar's (GNOME's media player card too) */
 .mk-cal .message-list-section-list .message, .mk-cal #calendarArea .message, .mk-cal .message {
   background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }
+/* (a folded stack of notifications: the front card is solid, or the text of those behind it reads through) */
+.mk-cal #calendarArea .message-notification-group .message { background-color: rgb(36, 37, 43); }
 .mk-cal .message-list-clear-button { border-radius: 99px; padding: 4px 14px; font-weight: 700;
   background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); }
 .mk-cal .message-list-clear-button:hover { background-color: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.5); }
@@ -285,13 +289,17 @@
 .mk-clip-shelf { spacing: 6px; padding: 8px 4px 2px; }
 .mk-clip-shelf-title { font-size: 0.8em; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
 .mk-clip-shelf-row { spacing: 6px; }
-.mk-clip-shelf-item { height: 54px; border-radius: 10px; padding: 0; background-color: rgba(255, 255, 255, 0.06);
+.mk-clip-shelf-item { height: 66px; border-radius: 10px; padding: 0; transition-duration: 120ms; background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08); }
-.mk-clip-shelf-item:hover { background-color: rgba(255, 255, 255, 0.12); }
+.mk-clip-shelf-item:hover, .mk-clip-shelf-item:focus { background-color: rgba(255, 255, 255, 0.14);
+  border-color: st-transparentize(-st-accent-color, 0.3); }
+.mk-clip-shelf-item:active { background-color: st-transparentize(-st-accent-color, 0.6); }
 .mk-clip-shelf-selected { background-color: st-transparentize(-st-accent-color, 0.84); border: 1px solid st-transparentize(-st-accent-color, 0.5);
   border-left: 3px solid -st-accent-color; box-shadow: 0 0 10px st-transparentize(-st-accent-color, 0.6); }
-.mk-clip-shelf-pic { border-radius: 10px; background-size: cover; background-position: center; min-height: 54px; }
-.mk-clip-shelf-text { font-size: 0.74em; padding: 6px 8px; color: rgba(255, 255, 255, 0.86); }
+.mk-clip-shelf-pic { border-radius: 7px; margin: 3px; }
+.mk-clip-shelf-fill { background-size: cover; }
+.mk-clip-shelf-whole { background-size: contain; background-color: rgba(0, 0, 0, 0.35); }
+.mk-clip-shelf-text { font-size: 0.78em; padding: 6px 8px; color: rgba(255, 255, 255, 0.86); }
 .mk-clip-selected-badge { font-size: 0.66em; font-weight: 800; color: white; padding: 1px 7px; margin: 3px;
   border-radius: 999px; background-color: -st-accent-color; }
 
@@ -374,11 +382,9 @@
 .mk-wall-empty { color: rgba(255, 255, 255, 0.5); padding: 30px; }
 
 
-/* the centre capsule's now-playing (modules/panel.js Clock) */
-.mk-clock-media { spacing: 6px; margin-right: 8px; }
+/* the bars that stand in for a cover (modules/nowPlaying.js) */
 .mk-eq { spacing: 2px; height: 12px; }
 .mk-eq-bar { width: 3px; border-radius: 2px; background-color: -st-accent-color; }
-.mk-clock-track { font-size: 9.5pt; color: rgba(255, 255, 255, 0.78); }
 
 /* the calendar's math bar (calendarDeck.js, calc.js) */
 .mk-cal-math { spacing: 6px; margin-top: 8px; }
@@ -463,15 +469,19 @@
 #panel.mk-islands .panel-button { padding: 0 6px; }
 #panel .mk-ws-anchor .workspace-dot { transition-duration: 160ms; }
 /* every live number holds its width */
-#panel .mk-monitor-text, #panel .mk-clock, #panel .mk-clock-track, #panel .power-status StLabel { font-feature-settings: "tnum"; }
+#panel .mk-monitor-text, #panel .mk-clock, #panel .power-status StLabel { font-feature-settings: "tnum"; }
 
-/* the centre capsule as a Dynamic Island: idle it is the time alone; playing, it widens to take the
-   cover, the title and three small controls (modules/panel.js Clock) */
-.mk-clock-art { width: 20px; height: 20px; border-radius: 6px; background-size: cover; background-position: center;
-  background-color: rgba(255, 255, 255, 0.08); }
-.mk-clock-controls { spacing: 2px; margin-left: 4px; }
-.mk-clock-control { padding: 3px; border-radius: 999px; color: rgba(255, 255, 255, 0.8); transition-duration: 130ms; }
-.mk-clock-control:hover, .mk-clock-control:focus { background-color: rgba(255, 255, 255, 0.14); color: #ffffff; }
+/* what's playing, in the centre capsule left of the time (modules/nowPlaying.js) */
+.mk-np-pill { spacing: 6px; padding-left: 2px; }
+.mk-np-face { padding: 0 4px; border-radius: 999px; }
+.mk-np-row { spacing: 7px; }
+.mk-np-art { width: 18px; height: 18px; border-radius: 5px; background-size: cover; background-color: rgba(255, 255, 255, 0.08); }
+.mk-np-title { max-width: 190px; font-weight: 600; font-size: 0.94em; color: #f2f6ff; }
+.mk-np-face:hover .mk-np-title, .mk-np-face:focus .mk-np-title { color: #ffffff; }
+.mk-np-controls { spacing: 2px; }
+.mk-np-control { padding: 3px 5px; border-radius: 999px; color: rgba(255, 255, 255, 0.82); transition-duration: 130ms; }
+.mk-np-control:hover, .mk-np-control:focus { background-color: rgba(255, 255, 255, 0.16); color: #ffffff; }
+.mk-np-divider { margin: 0; }
 
 /* ===== Obsidian pass: no stock GNOME blue, no pale panels =====================================
    One muted slate-indigo accent for the shell chrome (Quick Settings, bar buttons, calendar, the

@@ -93,37 +93,18 @@ if [[ "$(gsettings get org.gnome.shell.window-switcher current-workspace-only 2>
 else
     warn "Alt+Tab only shows the current workspace" "Run: mk sync"
 fi
-# Every binding across GNOME's shortcut lists, so two actions on one key show up.
-all_bindings() {
-    local schema key val path
-    for schema in org.gnome.desktop.wm.keybindings org.gnome.shell.keybindings \
-        org.gnome.mutter.keybindings org.gnome.mutter.wayland.keybindings \
-        org.gnome.settings-daemon.plugins.media-keys; do
-        gsettings list-recursively "$schema" 2>/dev/null | while read -r _ key val; do
-            [[ "$key" == *-static ]] && continue   # hardware-key duplicates by design
-            grep -oE "'[^']+'" <<< "$val" | tr -d "'" | grep -v '^$' | sed "s|\$| $key|" || true
-        done
-    done
-    # Tiling Assistant's keys live in its own schema; count them only while it runs.
-    local ta="tiling-assistant@leleat-on-github" ta_dir
-    if [[ "$(gnome-extensions info "$ta" 2>/dev/null | awk '/State:/ { print $2 }')" == "ACTIVE" ]]; then
-        ta_dir=$(gnome-extensions info "$ta" | awk '/Path:/ { print $2 }')/schemas
-        gsettings --schemadir "$ta_dir" list-recursively org.gnome.shell.extensions.tiling-assistant 2>/dev/null \
-            | while read -r _ key val; do
-                [[ "$val" == \[* ]] || continue
-                grep -oE "'[^']+'" <<< "$val" | tr -d "'" | grep -v '^$' | sed "s|\$| tiling:$key|" || true
-            done
-    fi
-    for path in $(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -oE "'[^']+'" | tr -d "'"); do
-        val=$(gsettings get "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$path" binding 2>/dev/null | tr -d "'")
-        [[ -n "$val" ]] && echo "$val custom:$(basename "$path")"
-    done
-}
-mapfile -t clashes < <(all_bindings | awk '{ k = tolower($1); n[k]++; who[k] = who[k] " " $2 } END { for (k in n) if (n[k] > 1) print k ":" who[k] }' | sort)
+# Every key held by two actions (the same check the Shortcuts window shows).
+MK_LIB="$HOME/.local/share/mk-workstation/lib"
+clash_list=$(PYTHONPATH="$MK_LIB" python3 -m mkworkstation check-shortcuts 2>/dev/null)
+clash_code=$?
+clashes=()
+[[ -z "$clash_list" ]] || mapfile -t clashes <<< "$clash_list"
 if (( ${#clashes[@]} )); then
     for clash in "${clashes[@]}"; do
-        warn "Two actions share ${clash%%:*}:${clash#*:}" "Change one in Settings › Keyboard › View and Customize Shortcuts, or run: mk sync"
+        warn "Two actions share $clash" "Change one in Settings › Keyboard › View and Customize Shortcuts, or run: mk sync"
     done
+elif (( clash_code )); then
+    warn "Couldn't check the shortcuts for clashes" "Run: mk sync"
 else
     ok "No shortcut conflicts"
 fi

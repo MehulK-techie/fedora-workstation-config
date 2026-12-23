@@ -148,6 +148,8 @@ class Apply(unittest.TestCase):
         from mkcommon import apply, config
         cfg = config.merge(config.defaults(), {"apps": {"tour": False}})
         self.assertEqual(apply.hidden_apps(cfg), ["io.github.mehulk.MkTour"])
+        cfg = config.merge(config.defaults(), {"apps": {"notes": False}})
+        self.assertEqual(apply.hidden_apps(cfg), ["io.github.mehulk.MkNotes", "io.github.mehulk.MkNotesStudio"])
 
 
 if __name__ == "__main__":

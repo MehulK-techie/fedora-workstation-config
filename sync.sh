@@ -302,7 +302,7 @@ APP_DIR="$HOME/.local/share/applications"
 CUSTOM_ICONS="$HOME/.config/mk-workstation/icons"
 mkdir -p "$ICON_DIR/scalable/apps" "$ICON_DIR/256x256/apps" "$APP_DIR"
 declare -A ICON_NAMES=([companion]=MkCompanion [timer]=MkTimer [shortcuts]=MkShortcuts
-                       [camera]=MkCamera [ocr]=MkOcr [notes]=MkNotes [screensaver]=MkScreensaver
+                       [camera]=MkCamera [ocr]=MkOcr [notes]=MkNotes [notes-studio]=MkNotesStudio [screensaver]=MkScreensaver
                        [tour]=MkTour [vault]=MkVault [speedtest]=MkSpeedtest
                        [center]=MkCenter)
 # Every launcher in assets/applications is installed (a new one needs no line here); the
@@ -1184,15 +1184,6 @@ else
     PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation apply-shortcuts --only-new "$SHORTCUTS_LEDGER"
 fi
 
-# Super+L locks the screen. For a while MK also put "tile right" on it, and only one
-# action can have a key, so the lock could lose it. Taken off again once (unless you chose it yourself).
-if first_time "super-l-locks"; then
-    if ! grep -qs "toggle-tiled-right" "$HOME/.config/mk-workstation/shortcuts.conf"; then
-        gsettings_remove org.gnome.mutter.keybindings toggle-tiled-right '<Super>l'
-    fi
-    echo "super-l-locks" >> "$APPLIED"
-fi
-
 # Two switchers, two keys, one owner each: Alt+Tab is the WINDOW switcher (mk-indicator's grid) and
 # Super+Tab the APP switcher (MK Shell Engine's gliding highlight). GNOME's defaults put Alt+Tab on
 # the app switcher too, which is how both keys ended up showing the same old strip; set on every
@@ -1218,6 +1209,10 @@ fi
 if ! grep -qs "toggle-message-tray" "$HOME/.config/mk-workstation/shortcuts.conf"; then
     gsettings set org.gnome.shell.keybindings toggle-message-tray "['<Super>m']"
 fi
+
+# The last word on keys, on every sync: each one has a single action, so none is swallowed. Your
+# shortcuts.conf wins, then Super+L's lock, then config/shortcuts.conf; your own command shortcuts stay.
+PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation fix-shortcuts || echo "    [!] Couldn't check the shortcuts for clashes"
 
 # --gestures windows: the Windows 11 touchpad layout, written key by key to Touchpad Gesture
 # Customization (the only gesture extension MK runs; Gesturify is kept off because two of them fight

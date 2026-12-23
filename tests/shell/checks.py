@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """MK's extensions in a real, private GNOME Shell: scripts/verify.sh --shell (or: checks.py [NAME ...]).
 Each check gets a shell of its own; NAMEs are the functions below without "check_"."""
+import base64
+import hashlib
+import json
 import os
 import sys
 import time
@@ -183,6 +186,73 @@ def check_super_tab():
         quiet(s)
 
 
+def check_alt_tab_click():
+    with Shell() as s:
+        for app in ("Alpha", "Beta", "Gamma"):
+            s.window(app)
+        s.hold("Alt_L")
+        s.key("tab")
+        s.wait("Main.modalCount === 1", 3)
+        grid = "global.stage.get_first_child().get_children().map(c => c._mkGrid).find(Boolean)"
+        s.point(*middle(s, f"{grid}._cards[2]"), click=1)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'org.mktest.Alpha'", 3)
+        s.hold("Alt_L", False)
+        quiet(s)
+
+
+def check_super_tab_windows():
+    """An app with several windows: Down opens them, the arrows pick one, letting go goes to it; Up and Esc close the row."""
+    grid = "global.stage.get_first_child().get_children().map(c => c._mkAppGrid).find(Boolean)"
+    opened = f"!!{grid}?.expanded"
+    with Shell() as s:
+        for app, title in (("Alpha", "One"), ("Alpha", "Two"), ("Alpha", "Three"), ("Beta", "Alone")):
+            s.window(app, title)
+        s.hold("Super_L")
+        s.key("tab")                                      # (Beta is in front: Alpha is the next app)
+        s.wait("Main.modalCount === 1", 3)
+        ok(s.js(f"{grid}._cards.map(c => c._more.visible)") == [False, True], "the chevron isn't on the app with three windows only")
+        s.key("down")
+        s.run("await sleep(300);")
+        ok(s.js(opened) and s.js(f"{grid}._thumbs.length") == 3, "Down didn't open the windows")
+        s.key("up")
+        s.run("await sleep(300);")
+        ok(not s.js(opened) and s.js("Main.modalCount") == 1, "Up didn't close the row only")
+        s.key("down")
+        s.run("await sleep(120);")
+        s.key("esc")
+        s.run("await sleep(300);")
+        ok(not s.js(opened) and s.js("Main.modalCount") == 1, "Esc didn't close the row only")
+        s.key("down")
+        s.run("await sleep(120);")
+        for _ in range(2):                                # (Three, Two, One: the latest used first)
+            s.key("right")
+            s.run("await sleep(120);")
+        s.hold("Super_L", False)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'One'", 3)
+        # the chevron and a window, with the pointer; and a window that closes while the row is open
+        s.hold("Super_L")
+        s.key("tab")
+        s.wait("Main.modalCount === 1", 3)
+        alpha = f"{grid}._cards.find(c => c._item.cachedWindows.length === 3)"
+        s.point(*middle(s, f"{alpha}._more"), click=1)
+        s.run("await sleep(300);")
+        ok(s.js(opened), "a click on the chevron didn't open the windows")
+        s.run("global.get_window_actors().map(a => a.meta_window).find(w => w.title === 'Three').delete(global.get_current_time());")
+        s.wait(f"{grid}._thumbs.length === 2", 3)
+        s.point(*middle(s, f"{grid}._thumbs[1]"), click=1)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'Two'", 3)
+        s.hold("Super_L", False)
+        # Tab held: one highlight, on the picked app when it settles
+        s.hold("Super_L")
+        for _ in range(9):
+            s.key("tab")
+        s.run("await sleep(300);")
+        ok(s.js(f"(g => g._ring.x === g._cards[g._popup._selectedIndex].x)({grid})"), "the highlight isn't on the picked app")
+        s.hold("Super_L", False)
+        s.wait("Main.modalCount === 0", 3)
+        quiet(s)
+
+
 def check_quick_settings():
     """Opened and closed faster than it animates, it ends as the last call says, fully drawn."""
     with Shell() as s:
@@ -201,27 +271,76 @@ def check_quick_settings():
         quiet(s)
 
 
+TILE = f"(b => b.visible && b.width > 0 && b.opacity > 0)(Main.extensionManager.lookup('{INDICATOR}').stateObj._media._button.container)"
+
+
 def check_media():
-    """A player's tile comes and goes with it: stopped, quit or killed, nothing of it stays; none on the lock screen."""
-    tile = f"(b => b.visible && b.width > 0 && b.opacity > 0)(Main.extensionManager.lookup('{INDICATOR}').stateObj._media._button.container)"
-    with Shell() as s:
-        ok(not s.js(tile), "a media tile without a player")
+    """Without the engine a player's tile comes and goes with it: stopped, quit or killed, nothing of it stays."""
+    with Shell(extensions=(INDICATOR,)) as s:
+        ok(not s.js(TILE), "a media tile without a player")
         first = s.player()
-        s.wait(tile)
+        s.wait(TILE)
         first.stdin.write("Stopped\n")
-        s.wait(f"!{tile}", 3)
+        s.wait(f"!{TILE}", 3)
         first.stdin.write("Playing\n")
-        s.wait(tile, 3)
+        s.wait(TILE, 3)
         first.kill()                                    # (it can't say goodbye: only its name leaves the bus)
-        s.wait(f"!{tile}", 3)
+        s.wait(f"!{TILE}", 3)
         s.player("vlc", "Another song")
-        s.wait(tile)
+        s.wait(TILE)
+        quiet(s)
+
+
+def check_now_playing():
+    """With the engine the song is in the centre capsule, never on the right too: it opens under the pointer, its buttons
+    work, and paused, stopped, quit or killed the capsule is the clock again. None on the lock screen."""
+    np = "Main.panel._mkNowPlaying"
+    capsule = "Main.panel._centerBox.width"
+    shown = f"({np}.actor.visible && {np}._pill.width > 40 && {np}.actor.get_parent() === Main.panel._centerBox)"
+    with Shell() as s:
+        s.run("await sleep(500);")
+        clock = s.js(capsule)
+        clean = f"(!{np}.actor.visible && {capsule} === {clock} && !{TILE})"
+        ok(s.js(clean), "something plays without a player")
+        first = s.player(title="After Dark")
+        s.wait(shown)
+        s.run("await sleep(400);")
+        ok(s.js(f"{np}._title.text") == "After Dark" and not s.js(TILE), "not the title in the capsule alone")
+        middle_of = "(([x, w]) => Math.abs(x + w / 2 - 960))([Main.panel._centerBox.get_transformed_position()[0], Main.panel._centerBox.width])"
+        ok(s.js(middle_of) < 4, "the capsule isn't in the middle")
+        s.point(*middle(s, f"{np}._pill"))
+        s.run("await sleep(400);")
+        ok(s.js(f"{np}._controls.visible && {np}._controls.width > 40"), "no buttons under the pointer")
+        s.point(*middle(s, f"{np}._controls.get_children()[2]"), click=1)
+        s.wait(f"{np}._title.text === 'After Dark+' && {shown}", 3)
+        s.point(*middle(s, f"{np}._face"), click=1)     # (the full player hangs from the capsule)
+        s.wait("Main.modalCount === 1", 3)
+        s.key("esc")
+        s.wait("Main.modalCount === 0", 3)
+        s.run("await sleep(1200);")
+        s.point(*middle(s, f"{np}._pill"))
+        s.point(*middle(s, f"{np}._play"), click=1)
+        s.wait(clean, 3)                                # (paused)
+        s.point(300, 600)
+        first.stdin.write("Playing\n")
+        s.wait(shown, 3)
+        s.run(f"{ISLAND}.show({{text: 'Volume', level: 0.5}}); await sleep(2600);")
+        ok(s.js(f"{np}.actor.opacity") == 255 and s.js(shown), "a notice in the island took the song away")
+        first.kill()
+        s.wait(clean, 3)
+        s.player("vlc", "Another song")
+        s.wait(shown)
+        s.disable(ENGINE)                               # (its capsule goes: the tile takes over, and back)
+        s.wait(TILE, 4)
+        s.enable(ENGINE)
+        s.wait(f"{shown} && !{TILE}", 6)
         if os.path.isdir("/run/systemd/seats"):
             s.run("Main.screenShield.lock(false); await sleep(900);", 30)
-            ok(not s.js(f"{tile} && Main.panel.visible && Main.panel.mapped && Main.panel.get_paint_opacity() > 0"),
+            ok(not s.js(f"{TILE} && Main.panel.visible && Main.panel.mapped && Main.panel.get_paint_opacity() > 0"),
                "the media tile is on the lock screen")
+            ok(s.js("Main.panel._centerBox.get_children().every(c => !c.has_style_class_name?.('mk-np'))"), "the song is on the lock screen")
             s.run("Main.screenShield.deactivate(false); await sleep(1200);", 30)
-            s.wait(tile, 3)
+            s.wait(shown, 3)
         quiet(s)
 
 
@@ -276,6 +395,107 @@ def check_clipboard():
         s.run(f"const c = {CLIP}; const before = global.display.focus_window; c.open(); await sleep(200);"
               "c._list.get_first_child()._mkMain.emit('clicked', 1); await sleep(300);")
         ok(s.js("Main.modalCount") == 0, "picking an entry kept the grab")
+        quiet(s)
+
+
+def middle(s, actor):
+    """The middle of ACTOR on screen, once it has stopped moving."""
+    s.run("await sleep(250);")
+    return s.js(f"(a => {{ const [x, y] = a.get_transformed_position(), [w, h] = a.get_transformed_size(); return [x + w / 2, y + h / 2]; }})({actor})")
+
+
+COPIED = "return await new Promise(r => St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_c, t) => r(t)));"
+
+
+def a_history(home):
+    """Two texts and a picture, and an entry with nothing in it (one of those once kept the deck from opening)."""
+    folder = home / ".cache/mk-workstation/clipboard"
+    folder.mkdir(parents=True)
+    picture = folder / "p.png"
+    picture.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    (folder / "history.json").write_text(json.dumps([
+        {"id": "a", "text": "first words", "time": 1}, {"id": "nothing", "time": 1},
+        {"id": "p", "image": str(picture), "sum": hashlib.sha256(picture.read_bytes()).hexdigest(), "w": 1, "h": 1, "time": 1},
+        {"id": "b", "text": "second words", "time": 1}]))
+
+
+def check_clipboard_clicks():
+    """A real pointer: a click on a card or on the calendar's shelf copies, closes and gives the window its focus back."""
+    with Shell(setup=a_history) as s:
+        s.window("Alpha")
+        s.run("await sleep(500);")
+        for item, text in ((2, "second words"), (0, "first words")):
+            s.key("super+v")
+            s.point(*middle(s, f"{CLIP}._list.get_children()[{item}]._mkMain"), click=1)
+            s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)
+            ok(s.run(COPIED) == text, "a click on a card didn't copy it")
+        ok(s.js(f"{CLIP}._items.map(i => i.id).join()") == "a,p,b", "picking an entry moved it, or a broken entry stayed")
+        s.key("super+v")
+        s.point(*middle(s, f"{CLIP}._tabButtons[2][1]"), click=1)
+        ok(s.js(f"{CLIP}._tab") == "images", "a click on a tab did nothing")
+        s.key("super+v")
+        s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (the key closes it too)
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.point(300, 900, click=1)
+        s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (and a click outside)
+        date = "Main.panel.statusArea.dateMenu"
+        shelf = ("(f => f(f, Main.panel.statusArea.dateMenu.menu.actor))((f, a) => a.has_style_class_name?.('mk-clip-shelf-item') ? [a]"
+                 " : a.get_children().flatMap(c => f(f, c)))")
+        for item, kind in ((2, "text/plain"), (1, "image/png"), (0, "text/plain")):
+            s.run(f"{date}.menu.open();")
+            s.point(*middle(s, f"{shelf}[{item}]"), click=1)
+            s.wait(f"!{date}.menu.isOpen && Main.modalCount === 0", 3)
+            s.wait("St.Clipboard.get_default().get_mimetypes(St.ClipboardType.CLIPBOARD).some(t => "
+                   f"t.startsWith('{kind}'))", 3)
+        ok(s.run(COPIED) == "first words", "a click on the shelf didn't copy it")
+        s.run(f"{date}.menu.open(); await sleep(400);")
+        s.key("super+v")                                            # (over the open calendar: that closes, the deck opens)
+        s.wait(f"{CLIP}._shown && !{date}.menu.isOpen", 3)
+        s.key("esc")
+        s.wait("Main.modalCount === 0 && global.display.focus_window?.title === 'org.mktest.Alpha'", 3)
+        quiet(s)
+
+
+def check_wallpaper_clicks():
+    """Super+W's buttons take a click."""
+    with Shell() as s:
+        s.key("super+w")
+        s.wait("Main.modalCount === 1", 5)
+        find = "(f => f(f, Main.uiGroup))((f, a) => a.has_style_class_name?.('mk-wall-rotate-btn') ? [a] : a.get_children().flatMap(c => f(f, c)))"
+        s.point(*middle(s, f"{find}[1]"), click=1)
+        s.run("await sleep(200);")
+        ok(s.js(f"{find}[1].checked"), "a click on a button did nothing")
+        s.key("esc")
+        s.wait("Main.modalCount === 0", 3)
+        quiet(s)
+
+
+def check_overview_blur():
+    """The wallpaper, blurred, behind the Overview on every monitor: as the wallpaper and the monitors change, and gone when off."""
+    panes = "Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur')"
+    blur = f"{panes}.every(p => p.get_effect('mk-overview-blur').enabled)"
+    with Shell() as s:
+        s.window("Alpha")
+        time.sleep(1)
+        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length && Main.layoutManager.overviewGroup.get_first_child() === {panes}[0]"),
+           "not one pane a monitor, at the bottom of the Overview")
+        ok(not s.js(blur), "the blur runs with the Overview closed")
+        for _ in range(2):
+            s.run("Main.overview.show(); await sleep(700);")
+            ok(s.js(f"{blur} && {panes}.every(p => p.mapped && p.get_first_child()?.content)"), "no blurred wallpaper behind the Overview")
+            s.key("super+right")
+            s.run("Main.overview.hide(); await sleep(700);")
+        s.run(f"""const s = new Gio.Settings({{schema_id: 'org.gnome.desktop.background'}});
+            s.set_string('picture-uri', 'file://{HERE.parents[1]}/assets/wallpapers/{sorted(p.name for p in (HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))[0]}');
+            await sleep(2500);""")
+        ok(s.js(f"{panes}[0].get_n_children()") == 1, "the old wallpaper stayed")
+        s.run("for (let i = 0; i < 3; i++) Main.layoutManager.emit('monitors-changed'); await sleep(500);")
+        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        s.disable(ENGINE)
+        s.run("await sleep(400);")
+        ok(s.js(f"{panes}.length") == 0, "a pane was left behind")
         quiet(s)
 
 

@@ -24,18 +24,31 @@ def get(_c, _s, _p, _i, prop):
 
 
 def command(channel, _condition):
-    global status
     line = channel.readline()
-    if not line:
-        return False
-    status = line.strip()
+    if line:
+        become(line.strip())
+    return bool(line)
+
+
+def call(_c, _s, _p, _i, method, _args, invocation):
+    global title
+    invocation.return_value(None)
+    if method == "PlayPause":
+        become("Paused" if status == "Playing" else "Playing")
+    elif method == "Next":
+        title += "+"
+        become(status)
+
+
+def become(new):
+    global status
+    status = new
     bus.emit_signal(None, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                     GLib.Variant("(sa{sv}as)", (PLAYER, {"PlaybackStatus": GLib.Variant("s", status)}, [])))
-    return True
 
 
 for iface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
-    bus.register_object("/org/mpris/MediaPlayer2", iface, lambda *a: a[-1].return_value(None), get, None)
+    bus.register_object("/org/mpris/MediaPlayer2", iface, call, get, None)
 Gio.bus_own_name_on_connection(bus, f"org.mpris.MediaPlayer2.{name}", Gio.BusNameOwnerFlags.NONE, None, None)
 GLib.io_add_watch(sys.stdin, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, command)
 GLib.MainLoop().run()

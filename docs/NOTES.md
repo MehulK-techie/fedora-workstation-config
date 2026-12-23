@@ -24,11 +24,12 @@ Open it with **Super+N**, from the app grid, or with `mk notes`.
 - **Trash:** deleting moves a note to `.trash/` with an Undo; the Trash view
   restores it or deletes it forever.
 
-**Notes Studio** (`mk-notes-studio`, `mk notes studio`, or the menu in MK
+**Notes Studio** (its own purple icon in the app grid, `mk-notes-studio`, `mk notes studio`, or the menu in MK
 Notes) is the earlier MK Notes. It keeps the free-form features: A4 pages,
 ink and shapes, sticky notes, real tables, pictures you can move around,
 the mind map, locks and Word export. Both apps open the same vault, so you
-can switch between them at any time. The rest of this page describes
+can switch between them at any time (each has "Open in ..." for the other in
+its menu). The rest of this page describes
 features from Notes Studio unless it says otherwise.
 
 ## Your notes are files

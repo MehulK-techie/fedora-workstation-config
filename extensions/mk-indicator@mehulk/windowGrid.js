@@ -45,8 +45,14 @@ export class WindowGrid {
         this._paintRing();
         this.actor.add_child(this._ring);
         this._layout();
-        // (connected last: a card that failed to build leaves no stage-wide handler behind)
-        this._eventId = global.stage.connect('captured-event', (_s, event) => this._onEvent(event));
+        // (connected last: a card that failed to build leaves no handler behind)
+        // (on the popup, which holds the grab: the stage above it no longer sees its events)
+        // (GNOME's own strip is still there, unseen, and so is its "a press outside ends it": both took the
+        // clicks meant for this card. Clicks are answered here, inside and out.)
+        popup._isActorOutside = () => false;
+        for (const item of popup._switcherList._items ?? [])
+            item.reactive = false;
+        this._eventId = popup.connect('captured-event', (_s, event) => this._onEvent(event));
 
         // Follow the popup's own visibility (the swipe shows it a moment later).
         this._opacityId = popup.connect('notify::opacity', () => this._sync());
@@ -141,7 +147,7 @@ export class WindowGrid {
     }
 
     _onEvent(event) {
-        // Safety: this handler sits on the whole stage. If the card is no longer on screen (its
+        // Safety: this handler sees every event while the popup is up. If the card is no longer on screen (its
         // popup went without telling us, the Overview came up), it lets every event through and
         // takes itself down, so it can never swallow clicks meant for anything else.
         if (this._cards && (!this.actor?.mapped || Main.overview.visible)) {
@@ -235,7 +241,7 @@ export class WindowGrid {
         if (!this.actor)
             return;
         if (this._eventId)
-            global.stage.disconnect(this._eventId);
+            this._popup.disconnect(this._eventId);
         this._eventId = 0;
         if (this._opacityId) {
             try {

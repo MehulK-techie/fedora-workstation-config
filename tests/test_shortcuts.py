@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 # GNOME's own keys that MK leaves alone, and keys other programs need
-RESERVED = {"<super>l": "lock the screen", "<super>o": "the wheel", "<alt><super>f": "Deep Focus",
+RESERVED = {"<super>o": "the wheel", "<alt><super>f": "Deep Focus",
             "<shift><super>q": "close this workspace's windows", "<alt><control>left": "Zen's workspaces", "<alt><control>right": "Zen's workspaces"}
 
 
@@ -31,6 +31,9 @@ class Shortcuts(unittest.TestCase):
 
     def test_reserved_keys_are_free(self):
         self.assertEqual({k: RESERVED[k] for k in bindings() if k in RESERVED}, {})
+
+    def test_super_l_only_locks(self):
+        self.assertEqual(bindings()["<super>l"], ["org.gnome.settings-daemon.plugins.media-keys screensaver"])
 
     def test_the_page_matches(self):
         done = subprocess.run([sys.executable, REPO / "scripts/make-keybindings.py", "--check"], capture_output=True, text=True)

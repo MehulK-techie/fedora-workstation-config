@@ -62,7 +62,9 @@ def gvariant(value):
 
 def hidden_apps(cfg=None):
     cfg = cfg or config.load()
-    return [APP_IDS[k] for k, on in cfg.get("apps", {}).items() if on is False and k in APP_IDS]
+    ids = [APP_IDS[k] for k, on in cfg.get("apps", {}).items() if on is False and k in APP_IDS]
+    # Notes Studio is MK Notes' second window: one switch for both
+    return ids + [f"{APP_IDS['notes']}Studio"] * (APP_IDS["notes"] in ids)
 
 
 def _settings():

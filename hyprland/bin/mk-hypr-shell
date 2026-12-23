@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# mk-hypr-shell: start and watch the MK desktop shell (Quickshell) in the Hyprland session.
+#
+#   mk-hypr-shell start         run it, restart it if it dies, and after three quick crashes
+#                               switch to the simple desktop (Waybar, swaync, nwg-dock) so you
+#                               always have a bar, a launcher and notifications
+#   mk-hypr-shell restart       reload it (after a sync, or to leave the simple desktop)
+#   mk-hypr-shell stop          stop it and stay stopped
+#   mk-hypr-shell simple        use the simple desktop now
+#   mk-hypr-shell open NAME     open a panel: launcher, overview, island, quick, calendar, pulse,
+#                               clipboard, emoji, snap, shortcuts, power
+#   mk-hypr-shell status        ready, simple or stopped
+#   mk-hypr-shell log           its messages since it last started
+#
+# While it is up, $XDG_RUNTIME_DIR/mk-shell/ready exists: hyprland.lua looks at that to decide
+# whether a key opens the shell's panel or the plain program that does the same job.
+set -uo pipefail
+RUN="${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-shell"
+DIR="${MK_SHELL_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mk-hyprland/shell}"
+BIN="$HOME/.local/bin"
+mkdir -p "$RUN"
+
+QS=$(command -v qs || command -v quickshell || true)
+ipc() { [[ -n "$QS" ]] && timeout 3 "$QS" -p "$DIR" ipc call mk "$@" 2> /dev/null; }
+detached() { setsid -f "$@" > /dev/null 2>&1 9>&-; }
+running() { pgrep -u "$UID" -x "$1" > /dev/null; }
+
+# One notification service at a time. The others can be started by D-Bus the moment something
+# sends a notification, so they're masked for this login only (--runtime), and never touched
+# in a way GNOME could notice: there GNOME Shell owns the name.
+quiet_others() {
+    systemctl --user mask --runtime --now swaync.service dunst.service mako.service > /dev/null 2>&1
+    pkill -u "$UID" -x 'swaync|dunst|mako|waybar|nwg-dock-hyprla|nm-applet' 2> /dev/null
+    return 0
+}
+
+simple() {
+    rm -f "$RUN/ready"
+    : > "$RUN/simple"
+    systemctl --user unmask --runtime swaync.service dunst.service mako.service > /dev/null 2>&1
+    command -v swaync > /dev/null && ! running swaync && detached swaync
+    "$BIN/mk-hypr-bar"
+    "$BIN/mk-hypr-dock"
+    running nm-applet || detached nm-applet --indicator
+    command -v hyprlauncher > /dev/null && ! running hyprlauncher && detached hyprlauncher -d
+    return 0
+}
+
+say_simple() {
+    command -v notify-send > /dev/null || return 0
+    (sleep 2; notify-send -a "MK" -u critical "Using the simple desktop" \
+        "$1 Run mk-hypr-shell restart to try the MK shell again; mk-hypr-shell log shows why.") > /dev/null 2>&1 9>&- &
+}
+
+stop_shell() {
+    local pid
+    pid=$(cat "$RUN/qs.pid" 2> /dev/null) || return 0
+    # only ever the process this script started
+    if [[ -n "$pid" ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null | grep -qF -- "$DIR"; then
+        kill "$pid" 2> /dev/null
+        for _ in {1..30}; do
+            kill -0 "$pid" 2> /dev/null || return 0
+            sleep 0.1
+        done
+        kill -9 "$pid" 2> /dev/null
+    fi
+    return 0
+}
+
+start() {
+    exec 9> "$RUN/lock"
+    flock -n 9 || { echo "already running" >&2; return 0; }
+    rm -f "$RUN/simple" "$RUN/stop" "$RUN/ready"
+    if [[ -z "$QS" || ! -f "$DIR/shell.qml" ]]; then
+        simple
+        say_simple "Quickshell isn't installed yet (sudo dnf install quickshell)."
+        return 0
+    fi
+    quiet_others
+    # Qt finds app icons through the icon theme you chose in GNOME
+    local theme
+    theme=$(gsettings get org.gnome.desktop.interface icon-theme 2> /dev/null | tr -d "'")
+    export QS_ICON_THEME="${theme:-Adwaita}"
+
+    local quick=0 began pid
+    while :; do
+        began=$SECONDS
+        "$QS" -p "$DIR" > "$RUN/log" 2>&1 9>&- &
+        pid=$!
+        echo "$pid" > "$RUN/qs.pid"
+        # shell.qml writes "ready" once everything has loaded; one that never does (a config error
+        # leaves Quickshell running with nothing on screen) is as good as crashed
+        (
+            for (( i = 0; i < ${MK_SHELL_TIMEOUT:-20} * 5; i++ )); do
+                [[ -e "$RUN/ready" ]] && exit
+                kill -0 "$pid" 2> /dev/null || exit
+                sleep 0.2
+            done
+            kill "$pid" 2> /dev/null
+        ) 9>&- &
+        local waiter=$!
+        wait "$pid"
+        kill "$waiter" 2> /dev/null
+        rm -f "$RUN/ready" "$RUN/qs.pid"
+        # leaving the session, stopped by you, or switched to the simple desktop
+        [[ -e "$RUN/stop" ]] && { rm -f "$RUN/stop"; return 0; }
+        hyprctl version > /dev/null 2>&1 || return 0
+        if [[ -e "$RUN/restart" ]]; then
+            rm -f "$RUN/restart"
+            quick=0
+            continue
+        fi
+        if (( SECONDS - began < 30 )); then quick=$((quick + 1)); else quick=1; fi
+        cp -f "$RUN/log" "$RUN/crash.log" 2> /dev/null
+        if (( quick >= 3 )); then
+            simple
+            say_simple "The MK shell stopped three times in a row."
+            return 0
+        fi
+        sleep 0.5
+    done
+}
+
+restart() {
+    if [[ -e "$RUN/qs.pid" ]]; then
+        : > "$RUN/restart"
+        stop_shell
+    else
+        detached "$0" start
+    fi
+}
+
+open_panel() {
+    if [[ -e "$RUN/ready" ]]; then
+        ipc toggle "$1"
+        return
+    fi
+    # the simple desktop's version of the same thing
+    case "$1" in
+        launcher | overview) exec hyprlauncher ;;
+        quick | calendar | island) exec swaync-client -t -sw ;;
+        clipboard) exec "$BIN/mk-hypr-clip" menu ;;
+        pulse) exec "$BIN/mk-hypr-pulse" --open ;;
+        power) exec hyprshutdown ;;
+        *) notify-send -a "MK" -e "Not available" "The simple desktop has no $1 panel." ;;
+    esac
+}
+
+case "${1:-}" in
+    start) start ;;
+    restart) restart ;;
+    stop)
+        : > "$RUN/stop"
+        stop_shell
+        ;;
+    simple)
+        : > "$RUN/stop"
+        stop_shell
+        simple
+        ;;
+    open) open_panel "${2:?which panel?}" ;;
+    status) if [[ -e "$RUN/ready" ]]; then echo ready; elif [[ -e "$RUN/simple" ]]; then echo simple; else echo stopped; fi ;;
+    log) cat "$RUN/log" 2> /dev/null; [[ -e "$RUN/crash.log" ]] && { echo "--- last crash"; cat "$RUN/crash.log"; } ;;
+    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

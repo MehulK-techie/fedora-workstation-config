@@ -9,8 +9,9 @@
 #   json      Waybar and swaync configs parse; swaync placeholders all filled by --configure
 #   css       Waybar and dock CSS in GTK 3, swaync CSS in GTK 4 (check-css.py)
 #   fuzzel    fuzzel.ini parses (if fuzzel is installed)
-#   python    the quick-action wheel and mk-hypr-radio compile; mk-hypr-radio against fake radios
-#   shell-ui  hyprland/shell: panels, icons, helpers exist, QML syntax (qmlformat), launcher functions (node)
+#   python    every Python helper compiles
+#   noctalia  mk.toml and the palette parse; every key a panel shows works (check-plugin.py); with
+#             Noctalia installed, its own config check and plugin lint too
 set -uo pipefail
 # UTF-8 output (the check marks) even where the locale is plain C
 export LC_ALL=${LC_ALL:-C.UTF-8}
@@ -28,7 +29,7 @@ for py in python3 python3.14 python3.13 python3.12; do
 done
 
 echo "==> shell"
-mapfile -t SHELL_FILES < <(cd "$REPO" && { echo scripts/setup-hyprland.sh; echo scripts/sync-hyprland.sh; echo hyprland/tests/validate.sh; echo hyprland/tests/shell-load.sh; echo hyprland/tests/fedora.sh;
+mapfile -t SHELL_FILES < <(cd "$REPO" && { echo scripts/setup-hyprland.sh; echo scripts/sync-hyprland.sh; echo hyprland/tests/validate.sh; echo hyprland/tests/noctalia-load.sh; echo hyprland/tests/fedora.sh;
     grep -l '^#!/usr/bin/env bash' hyprland/bin/*; })
 for f in "${SHELL_FILES[@]}"; do
     bash -n "$REPO/$f" || fail "bash -n $f"
@@ -106,48 +107,36 @@ else
 fi
 
 echo "==> python"
-if [[ -n "$PYGI" ]]; then
-    "$PYGI" - "$SRC/bin/mk-hypr-wheel" << 'PY' || fail "mk-hypr-wheel"
+mapfile -t PY_FILES < <(grep -l '^#!/usr/bin/env python3\|^#!/usr/bin/python3' "$SRC"/bin/* "$HERE"/*.py "$REPO/bin/mk-wallpaper")
+if python3 - "${PY_FILES[@]}" << 'PY'; then echo "  ✓ ${#PY_FILES[@]} Python files compile"; else fail "Python"; fi
 import sys
-compile(open(sys.argv[1]).read(), sys.argv[1], "exec")
-print("  ✓ mk-hypr-wheel compiles")
+for path in sys.argv[1:]:
+    compile(open(path).read(), path, "exec")
 PY
-else
-    if python3 -c "import sys; compile(open(sys.argv[1]).read(), sys.argv[1], 'exec')" "$SRC/bin/mk-hypr-wheel"; then
-        echo "  ✓ mk-hypr-wheel compiles"
-    else
-        fail "mk-hypr-wheel"
-    fi
-fi
 
-if python3 -c "import sys; compile(open(sys.argv[1]).read(), sys.argv[1], 'exec')" "$SRC/bin/mk-hypr-radio" &&
-    out=$(python3 "$HERE/test_radio.py" 2>&1); then
-    echo "  ✓ mk-hypr-radio: Wi-Fi, Bluetooth, Airplane mode and passwords, with fake radios"
+echo "==> noctalia"
+python3 "$HERE/check-plugin.py" "$SRC" || fail "Noctalia plugin"
+tmp=$(mktemp -d)
+mkdir -p "$tmp/config/noctalia/palettes"
+sed 's/@ACCENT@/3584e4/g' "$SRC/noctalia/palettes/MK-Obsidian.json.in" > "$tmp/config/noctalia/palettes/MK-Obsidian.json"
+sed 's|@BIN@|/x|g; s|@PINNED@|"kitty"|; s|@WALLPAPER@|/x.jpg|' "$SRC/noctalia/mk.toml.in" > "$tmp/config/noctalia/mk.toml"
+if python3 - "$tmp/config/noctalia" << 'PY'; then echo "  ✓ mk.toml and the palette parse, no placeholder left"; else fail "mk.toml or the palette"; fi
+import json, pathlib, re, sys, tomllib
+cfg = pathlib.Path(sys.argv[1])
+toml, palette = (cfg / "mk.toml").read_text(), (cfg / "palettes/MK-Obsidian.json").read_text()
+tomllib.loads(toml)
+json.loads(palette)
+left = re.findall(r"@[A-Z]+@", toml + palette)
+assert not left, f"placeholders nobody fills: {left}"
+PY
+if command -v noctalia > /dev/null; then
+    if out=$(HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state" noctalia config validate 2>&1); then echo "  ✓ noctalia config validate"; else fail "noctalia config validate: $out"; fi
+    out=$(HOME="$tmp" noctalia plugins lint "$SRC/noctalia/plugin" 2>&1)
+    if grep -q '^0 errors, 0 warnings' <<< "$out"; then echo "  ✓ noctalia plugins lint"; else fail "noctalia plugins lint: $out"; fi
 else
-    echo "${out:-}" >&2
-    fail "mk-hypr-radio"
+    skip "noctalia not installed"
 fi
-
-echo "==> shell-ui"
-python3 "$HERE/check-shell.py" "$SRC" || fail "hyprland/shell"
-QMLFORMAT=""
-for q in qmlformat /usr/lib64/qt6/bin/qmlformat /usr/lib/qt6/bin/qmlformat; do
-    command -v "$q" > /dev/null && { QMLFORMAT=$q; break; }
-done
-if [[ -n "$QMLFORMAT" ]]; then
-    bad=0
-    while IFS= read -r -d '' f; do
-        "$QMLFORMAT" "$f" > /dev/null || { fail "QML syntax: ${f#"$SRC"/}"; bad=1; }
-    done < <(find "$SRC/shell" -name '*.qml' -print0)
-    (( bad )) || echo "  ✓ every QML file parses"
-else
-    skip "no qmlformat (dnf install qt6-qtdeclarative-devel)"
-fi
-if command -v node > /dev/null; then
-    node "$HERE/shell-lib.test.js" || fail "shell/lib/apps.js"
-else
-    skip "node not installed"
-fi
+rm -rf "$tmp"
 
 if (( FAIL )); then
     echo "✗ Hyprland session: problems above" >&2

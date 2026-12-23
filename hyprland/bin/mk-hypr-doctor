@@ -29,15 +29,13 @@ if command -v Hyprland > /dev/null; then
 else
     warn "Hyprland isn't installed" "sudo ./scripts/setup-hyprland.sh"
 fi
-QS=$(command -v qs || command -v quickshell)
-if [[ -n "$QS" ]]; then
-    ok "$("$QS" --version 2> /dev/null | head -n 1)"
+if command -v noctalia > /dev/null; then
+    ok "Noctalia $(noctalia --version 2> /dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)"
 else
-    warn "Quickshell is missing: you get the simple desktop (Waybar) instead of the MK shell" "sudo dnf install quickshell"
+    warn "Noctalia is missing: you get the simple desktop (Waybar) instead" "sudo dnf install noctalia"
 fi
 need hyprlock hyprlock "Super+L can't lock"
 need hypridle hypridle "the screen never locks or turns off by itself"
-need hyprpaper hyprpaper "no wallpaper"
 need kitty kitty "Super+Enter"
 need nautilus nautilus "Super+E"
 need cliphist cliphist "clipboard history"
@@ -50,33 +48,35 @@ need brightnessctl brightnessctl "brightness"
 need playerctl playerctl "media keys"
 need nmcli NetworkManager "Wi-Fi"
 need bluetoothctl bluez "Bluetooth"
-need rfkill util-linux "Airplane mode"
 need notify-send libnotify "messages from MK's helpers"
 need waybar waybar "the simple desktop"
 need swaync SwayNotificationCenter "the simple desktop"
-if command -v hyprsunset > /dev/null || command -v gammastep > /dev/null || command -v wlsunset > /dev/null; then
-    ok "Night Light"
-else
-    warn "Night Light has nothing to run" "sudo dnf install gammastep"
-fi
+need hyprpaper hyprpaper "the simple desktop's wallpaper"
+if python3 -c 'import cv2' 2> /dev/null; then ok "python3-opencv"; else warn "python3-opencv is missing: screenshots stay large, copied pictures have no thumbnail" "sudo dnf install python3-opencv"; fi
+if command -v wayfreeze > /dev/null || command -v hyprpicker > /dev/null; then ok "The screen stands still while you pick an area"; elif (( !QUIET )); then echo "  - optional: with hyprpicker or wayfreeze the screen stands still while you pick an area"; fi
 for agent in /usr/libexec/hyprpolkitagent /usr/libexec/polkit-mate-authentication-agent-1 \
     /usr/libexec/polkit-gnome-authentication-agent-1 /usr/libexec/xfce-polkit ""; do
-    [[ -n "$agent" && -x "$agent" ]] && { ok "Password prompts: $(basename "$agent")"; break; }
+    [[ -n "$agent" && -x "$agent" ]] && { ok "Password prompts on the simple desktop: $(basename "$agent")"; break; }
 done
-[[ -n "$agent" ]] || warn "No polkit agent: apps can't ask for your password" "sudo dnf install mate-polkit"
+[[ -n "$agent" ]] || warn "No polkit agent for the simple desktop: there apps can't ask for your password" "sudo dnf install mate-polkit"
 
 section "Config"
 missing=()
-for f in hypr/hyprland.lua hypr/hyprlock.conf hypr/hypridle.conf hypr/mk-colors.conf hypr/mk-lock.conf mk-hyprland/shell/shell.qml mk-hyprland/theme.json; do
+for f in hypr/hyprland.lua hypr/hyprlock.conf hypr/hypridle.conf hypr/mk-colors.conf hypr/mk-lock.conf noctalia/mk.toml noctalia/palettes/MK-Obsidian.json; do
     [[ -f "$CFG/$f" ]] || missing+=("$f")
 done
-for f in clip doctor pulse radio session shell shot wheel; do
+for f in apps clip doctor pulse session shell shot state wallpaper wheel window; do
     [[ -x "$BIN/mk-hypr-$f" ]] || missing+=(".local/bin/mk-hypr-$f")
 done
+[[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/mk-edition/plugin.toml" ]] || missing+=("MK's Noctalia plugin")
+[[ -x "$BIN/mk-wallpaper" ]] || missing+=(".local/bin/mk-wallpaper")
 if (( ${#missing[@]} )); then
     warn "Not synced: ${missing[*]}" "./scripts/sync-hyprland.sh"
 else
     ok "Config, shell and helpers are in place"
+fi
+if command -v noctalia > /dev/null && [[ -f "$CFG/noctalia/mk.toml" ]]; then
+    if out=$(noctalia config validate 2>&1); then ok "Noctalia accepts its config"; else warn "Noctalia config: $(tail -n 3 <<< "$out")" "noctalia config validate"; fi
 fi
 if [[ -f "$CFG/hypr/hyprland.conf" ]]; then
     ok "hyprland.conf from another setup is there; Hyprland 0.55+ reads hyprland.lua first"
@@ -91,9 +91,9 @@ else
     errors=$(hyprctl configerrors 2> /dev/null | grep -v '^[[:space:]]*$')
     if [[ -z "$errors" || "$errors" == "no errors" ]]; then ok "hyprctl configerrors: none"; else warn "Config errors: $errors" "fix them, or remove your lines from ~/.config/hypr/user.lua"; fi
     case "$("$BIN/mk-hypr-shell" status 2> /dev/null)" in
-        ready) ok "MK shell is up" ;;
+        ready) ok "Noctalia is up" ;;
         simple) warn "You are on the simple desktop" "mk-hypr-shell restart; mk-hypr-shell log shows why it stopped" ;;
-        *) warn "The MK shell isn't running" "mk-hypr-shell restart" ;;
+        *) warn "Noctalia isn't running" "mk-hypr-shell restart" ;;
     esac
     owner=$(busctl --user --no-pager call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.Notifications 2> /dev/null | awk '{ print $2 }')
     if [[ -n "$owner" ]]; then
@@ -103,20 +103,22 @@ else
     fi
     for name in waybar swaync dunst mako; do
         if pgrep -u "$UID" -x "$name" > /dev/null && [[ -e "${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-shell/ready" ]]; then
-            warn "$name runs beside the MK shell" "pkill -x $name, and stop whatever starts it"
+            warn "$name runs beside Noctalia" "pkill -x $name, and stop whatever starts it"
         fi
     done
-    for name in hypridle hyprpaper; do
-        n=$(pgrep -u "$UID" -xc "$name")
-        case "$n" in
-            1) ok "$name" ;;
-            0) warn "$name isn't running" "mk-hypr-session start" ;;
-            *) warn "$name runs $n times" "pkill -x $name; mk-hypr-session start" ;;
-        esac
-    done
-    if (( $(pgrep -u "$UID" -fc '^wl-paste .*--watch cliphist') >= 2 )); then ok "Clipboard history: text and images"; else warn "Clipboard history isn't recording" "mk-hypr-session start"; fi
+    n=$(pgrep -u "$UID" -xc noctalia)
+    (( n <= 1 )) || warn "Noctalia runs $n times" "pkill -x noctalia; mk-hypr-shell restart"
+    n=$(pgrep -u "$UID" -xc hypridle)
+    case "$n" in
+        1) ok "hypridle" ;;
+        0) warn "hypridle isn't running: the screen won't lock by itself" "mk-hypr-session start" ;;
+        *) warn "hypridle runs $n times" "pkill -x hypridle; mk-hypr-session start" ;;
+    esac
+    if (( $(pgrep -u "$UID" -fc '^wl-paste --type (text|image) --watch') >= 2 )); then ok "Clipboard history: text and images"; else warn "Clipboard history isn't recording" "mk-hypr-session start"; fi
     if busctl --user status org.freedesktop.portal.Desktop > /dev/null 2>&1; then ok "Desktop portal"; else warn "No desktop portal: no file pickers or screen sharing in Flatpaks" "systemctl --user restart xdg-desktop-portal"; fi
-    if pgrep -u "$UID" -f 'polkit.*(authentication-agent|agent-1)|hyprpolkitagent' > /dev/null; then ok "Password prompts"; else warn "No polkit agent is running" "mk-hypr-session start"; fi
+    if [[ -e "${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-shell/ready" ]]; then
+        ok "Password prompts: Noctalia"
+    elif pgrep -u "$UID" -f 'polkit.*(authentication-agent|agent-1)|hyprpolkitagent' > /dev/null; then ok "Password prompts"; else warn "No polkit agent is running" "mk-hypr-shell restart"; fi
 fi
 
 if (( WARN )); then

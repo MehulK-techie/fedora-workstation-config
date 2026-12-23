@@ -13,8 +13,8 @@
 # Why this COPR: Fedora 44/45 don't ship Hyprland. ashbuk/Hyprland-Fedora builds the current
 # release (0.57.x) with its hypr* libraries vendored under /usr/libexec/hyprland/vendor, so a
 # Fedora update can never leave hyprutils/hyprlang at a mismatched ABI. hyprlock, hypridle,
-# hyprlauncher, hyprshutdown and hyprpaper are subpackages of the same build. Quickshell, which
-# draws the MK shell (hyprland/shell), comes from Fedora itself, built against Fedora's own Qt.
+# hyprlauncher, hyprshutdown and hyprpaper are subpackages of the same build. The desktop shell is
+# Noctalia, from Fedora itself; hyprland/noctalia holds MK's palette, config and plugin for it.
 #
 # What it never does:
 #   - write /etc/environment, ~/.profile, ~/.bash_profile or anything else GNOME reads: every
@@ -37,19 +37,22 @@ MARKER="MK Workstation"   # first line of every generated file
 HYPR_PACKAGES=(hyprland hyprlock hypridle hyprlauncher hyprshutdown hyprpaper hyprland-guiutils
     xdg-desktop-portal-hyprland)
 # The rest of the session, all from Fedora itself
-SESSION_PACKAGES=(quickshell qt6-qtsvg qt6-qtimageformats gammastep xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
+SESSION_PACKAGES=(noctalia xdg-desktop-portal-gtk waybar SwayNotificationCenter kitty fuzzel
     grim slurp wl-clipboard cliphist tesseract tesseract-langpack-eng
     pavucontrol playerctl brightnessctl network-manager-applet blueman mate-polkit git
-    gtk4-layer-shell python3-gobject gtk4 libnotify libcanberra-gtk3 sound-theme-freedesktop
+    python3-opencv gtk4-layer-shell python3-gobject gtk4 libnotify libcanberra-gtk3 sound-theme-freedesktop
     google-noto-sans-symbols-2-fonts google-noto-color-emoji-fonts adwaita-sans-fonts xdg-user-dirs)
-# The dock: nwg-dock-hyprland 0.4.10+ speaks Hyprland 0.57's Lua dispatch (older ones' clicks do
-# nothing). Fedora 44/45 don't package it, so it is built from its release tag when missing.
+# Nice to have, and not in every Fedora or COPR: with one of these the screen stands still while you
+# pick an area for a screenshot
+OPTIONAL_PACKAGES=(hyprpicker wayfreeze)
+# The simple desktop's dock (Noctalia has its own): nwg-dock-hyprland 0.4.10+ speaks Hyprland 0.57's
+# Lua dispatch (older ones' clicks do nothing). Fedora 44/45 don't package it, so it is built from its release tag when missing.
 DOCK_TAG="v0.4.11"
 DOCK_MIN="0.4.10"
 DOCK_BUILD_DEPS=(golang gcc git gtk3-devel gtk-layer-shell-devel gobject-introspection-devel
     cairo-gobject-devel gdk-pixbuf2-devel)
 # What --remove takes away again (shared tools such as kitty or grim stay)
-REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" quickshell waybar SwayNotificationCenter cliphist fuzzel)
+REMOVE_PACKAGES=("${HYPR_PACKAGES[@]}" noctalia waybar SwayNotificationCenter cliphist fuzzel)
 
 MODE=install
 for arg in "$@"; do
@@ -103,14 +106,15 @@ install_packages() {
 
     echo "==> Hyprland and its tools"
     ensure_pkgs "${HYPR_PACKAGES[@]}" || true
-    echo "==> Bar, notifications, terminal, clipboard, screenshots, OCR, applets"
+    echo "==> Noctalia, terminal, clipboard, screenshots, OCR, and the simple desktop"
     ensure_pkgs "${SESSION_PACKAGES[@]}" || true
+    ensure_pkgs "${OPTIONAL_PACKAGES[@]}" || true
 
     install_dock
 
     if (( !DRY_RUN )); then
         local pkg
-        for pkg in hyprland hyprlock hypridle quickshell waybar SwayNotificationCenter; do
+        for pkg in hyprland hyprlock hypridle noctalia waybar SwayNotificationCenter; do
             rpm -q "$pkg" &> /dev/null || mk_warn "$pkg did not install: the session will be incomplete"
         done
     fi
@@ -199,7 +203,7 @@ wallpaper_path() {
             return
         fi
     done
-    for path in "$HOME"/Pictures/Wallpapers/* /usr/share/backgrounds/fedora-workstation/* /usr/share/backgrounds/*; do
+    for path in "$HOME"/Pictures/Wallpapers/* "$HOME"/.local/share/mk-workstation/assets/wallpapers/* /usr/share/backgrounds/fedora-workstation/* /usr/share/backgrounds/*; do
         if [[ -f "$path" && "$path" =~ \.(png|jpe?g|webp|jxl)$ ]]; then
             echo "$path"
             return
@@ -256,23 +260,45 @@ release_old_waybar_dir() {
     done
 }
 
-# The MK shell (Quickshell) is MK's own directory: copied beside the old one, then swapped in, so
-# a shell that restarts meanwhile never reads half a copy.
+# The dock's apps: the ones pinned in GNOME, so both desktops have the same (as TOML strings)
+pinned_apps() {
+    gsettings get org.gnome.shell favorite-apps 2> /dev/null | python3 -c '
+import ast, json, sys
+try:
+    apps = ast.literal_eval(sys.stdin.read().strip().removeprefix("@as "))
+except (SyntaxError, ValueError):
+    apps = []
+apps = apps or ["org.gnome.Nautilus.desktop", "kitty.desktop"]
+print(", ".join(json.dumps(a.removesuffix(".desktop")) for a in apps))'
+}
+
+# MK's Noctalia plugin is a directory of its own: copied beside the old one, then swapped in, so a
+# shell that reads it meanwhile never sees half a copy.
 SHELL_CHANGED=0
-install_shell() {
+install_plugin() {
     local dest=$1
-    if diff -rq "$SRC/shell" "$dest" &> /dev/null; then return 0; fi
+    if diff -rq -x __pycache__ "$SRC/noctalia/plugin" "$dest" &> /dev/null; then return 0; fi
     SHELL_CHANGED=1
     if (( DRY_RUN )); then
-        printf '    [dry-run] copy hyprland/shell to %s\n' "$dest"
+        printf '    [dry-run] copy hyprland/noctalia/plugin to %s\n' "$dest"
         return 0
     fi
     rm -rf "$dest.new"
     mkdir -p "$(dirname "$dest")"
-    cp -rL "$SRC/shell" "$dest.new"
+    cp -rL "$SRC/noctalia/plugin" "$dest.new"
+    rm -rf "$dest.new/__pycache__"
     rm -rf "$dest"
     mv "$dest.new" "$dest"
-    mk_log "${dest/#$HOME/\~} (the MK shell)"
+    mk_log "${dest/#$HOME/\~} (MK's Noctalia plugin)"
+}
+
+# The Quickshell desktop before Noctalia: MK's own files, nothing of yours
+remove_old_shell() {
+    local cfg=$1
+    [[ -f "$cfg/mk-hyprland/shell/shell.qml" ]] && run rm -rf "$cfg/mk-hyprland/shell" && mk_log "removed the old MK shell (Noctalia replaces it)"
+    [[ -f "$cfg/mk-hyprland/theme.json" ]] && run rm -f "$cfg/mk-hyprland/theme.json"
+    [[ -f "$HOME/.local/bin/mk-hypr-radio" ]] && run rm -f "$HOME/.local/bin/mk-hypr-radio"
+    return 0
 }
 
 # hyprlock offers the fingerprint only when there is a reader and you enrolled a finger
@@ -287,6 +313,12 @@ configure_user() {
         exit 1
     fi
     local cfg="${XDG_CONFIG_HOME:-$HOME/.config}" accent wall backlight bin="$HOME/.local/bin"
+    # MK's own pictures (sync.sh installs the same ones): the wallpaper strip's, and the fallback
+    local walls="$HOME/.local/share/mk-workstation/assets/wallpapers"
+    if [[ ! -d "$walls" ]]; then
+        run mkdir -p "$walls"
+        run cp "$SCRIPT_DIR"/assets/wallpapers/*.jpg "$walls/"
+    fi
     accent=$(accent_hex)
     wall=$(wallpaper_path)
     backlight=$(backlight_device)
@@ -301,7 +333,6 @@ return {
 }"
     install_file "$cfg/hypr/mk-colors.conf" "# $MARKER: written by setup-hyprland.sh --configure from GNOME's accent colour
 \$accent = rgb($accent)"
-    install_file "$cfg/mk-hyprland/theme.json" "$(python3 -c 'import json, sys; print(json.dumps({"accent": "#" + sys.argv[1], "wallpaper": sys.argv[2]}))' "$accent" "$wall")"
     local fingerprint=false
     if fingerprint_ready; then fingerprint=true; fi
     install_file "$cfg/hypr/mk-lock.conf" "# $MARKER: written by setup-hyprland.sh --configure
@@ -327,9 +358,22 @@ url_color #$accent"
     else
         mk_warn "No wallpaper picture found: hyprpaper will show a plain background"
     fi
-    install_shell "$cfg/mk-hyprland/shell"
-    # The simple desktop, used when the MK shell can't run. Waybar lives in MK's own
-    # directory (mk-hypr-bar starts it with -c/-s), so ~/.config/waybar stays whatever your other setups put there.
+    # Noctalia. Yours: any other .toml file in the same directory, or its Settings window.
+    local toml="$cfg/noctalia/mk.toml" was
+    was=$(cat "$toml" 2> /dev/null || true)
+    install_file "$toml" "$(BIN=$bin WALL=$wall PINS=$(pinned_apps) python3 -c '
+import json, os, sys
+text = sys.stdin.read().replace("@BIN@", os.environ["BIN"]).replace("@PINNED@", os.environ["PINS"])
+print(text.replace("\"@WALLPAPER@\"", json.dumps(os.environ["WALL"], ensure_ascii=False)))' < "$SRC/noctalia/mk.toml.in")"
+    [[ "$was" == "$(cat "$toml" 2> /dev/null || true)" ]] || SHELL_CHANGED=1
+    install_file "$cfg/noctalia/palettes/MK-Obsidian.json" "$(sed "s|@ACCENT@|$accent|g" "$SRC/noctalia/palettes/MK-Obsidian.json.in")"
+    install_plugin "${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/mk-edition"
+    remove_old_shell "$cfg"
+    if (( !DRY_RUN )) && command -v noctalia > /dev/null; then
+        noctalia config validate > /dev/null 2>&1 || mk_warn "Noctalia doesn't accept its config: noctalia config validate"
+    fi
+    # The simple desktop, used when Noctalia can't run. Waybar lives in MK's own directory
+    # (mk-hypr-bar starts it with -c/-s), so ~/.config/waybar stays whatever your other setups put there.
     install_file "$cfg/mk-hyprland/waybar/config.jsonc" "$(cat "$SRC/waybar/config.jsonc")"
     install_file "$cfg/mk-hyprland/waybar/style.css" "$(cat "$SRC/waybar/style.css")"
     release_old_waybar_dir "$cfg"
@@ -359,6 +403,11 @@ url_color #$accent"
         fi
     done
 
+    # The wallpaper strip's chooser (sync.sh installs the same one)
+    if put "$bin/mk-wallpaper" "$(cat "$SCRIPT_DIR/bin/mk-wallpaper")"; then
+        run chmod +x "$bin/mk-wallpaper"
+        mk_log "$bin/mk-wallpaper"
+    fi
     run mkdir -p "$HOME/Pictures/Screenshots"
 
     # Fedora 45's Secret Service. Enabled for your user so it is there in every session.

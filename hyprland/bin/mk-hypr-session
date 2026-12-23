@@ -3,12 +3,13 @@
 #
 #   mk-hypr-session start         run once by hyprland.lua at login: hand the session's
 #                                 environment to systemd and D-Bus, restart the portals so they
-#                                 see it, start the Secret Service (oo7) and a polkit agent
+#                                 see it, start the Secret Service (oo7), the clipboard
+#                                 history and the idle watcher (the shell draws the wallpaper and
+#                                 asks for passwords)
 #   mk-hypr-session stop          run by hyprland.lua at logout: take that environment back out, so
 #                                 a GNOME login right afterwards never sees it
 #   mk-hypr-session logout        close the apps and leave the session
 #   mk-hypr-session power-cycle   power-saver -> balanced -> performance -> power-saver
-#   mk-hypr-session night-light [K]   warm the screen until this is killed (4300 K by default)
 set -uo pipefail
 
 notify() { command -v notify-send > /dev/null && notify-send -a "MK" -e -t 1600 -h string:x-canonical-private-synchronous:mk-session "$@"; }
@@ -51,24 +52,9 @@ start_session() {
         systemctl --user start oo7-daemon.service 2> /dev/null || true
     fi
 
-    # 4. A polkit agent, so "Authenticate" prompts (Software, disks, power) appear at all.
-    if ! pgrep -u "$UID" -f 'polkit.*(authentication-agent|agent-1)|hyprpolkitagent' > /dev/null; then
-        local agent
-        for agent in /usr/libexec/hyprpolkitagent \
-            /usr/libexec/polkit-mate-authentication-agent-1 \
-            /usr/libexec/polkit-gnome-authentication-agent-1 \
-            /usr/libexec/xfce-polkit; do
-            if [[ -x "$agent" ]]; then
-                setsid -f "$agent" > /dev/null 2>&1
-                break
-            fi
-        done
-    fi
-
-    # 5. Clipboard history, text and images. cliphist drops exact repeats itself.
+    # 4. Clipboard history, text and images. cliphist drops exact repeats itself.
     once '^wl-paste --type text --watch' wl-paste --type text --watch cliphist store
-    once '^wl-paste --type image --watch' wl-paste --type image --watch cliphist store
-    once '^hyprpaper' hyprpaper
+    once '^wl-paste --type image --watch' wl-paste --type image --watch "$HOME/.local/bin/mk-hypr-clip" store
     once '^hypridle' hypridle
 }
 
@@ -77,6 +63,7 @@ stop_session() {
     systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-hyprland.service \
         xdg-desktop-portal-gtk.service 2> /dev/null || true
     systemctl --user unset-environment "${SESSION_ENV[@]}" 2> /dev/null || true
+    systemctl --user stop mk-caffeine.service 2> /dev/null || true
     systemctl --user unmask --runtime swaync.service dunst.service mako.service > /dev/null 2>&1 || true
 }
 
@@ -84,19 +71,6 @@ logout_session() {
     # hyprshutdown asks each app to close first, so nothing unsaved is lost
     if command -v hyprshutdown > /dev/null; then exec hyprshutdown; fi
     hyprctl dispatch 'hl.dsp.exit()' > /dev/null
-}
-
-night_light() {
-    local kelvin=${1:-4300}
-    [[ "$kelvin" =~ ^[0-9]{4}$ ]] || kelvin=4300
-    if command -v hyprsunset > /dev/null; then exec hyprsunset -t "$kelvin"; fi
-    if command -v gammastep > /dev/null; then exec gammastep -P -O "$kelvin"; fi
-    if command -v wlsunset > /dev/null; then
-        # one temperature all day: a "night" that covers everything but a minute
-        exec wlsunset -T "$((kelvin + 1))" -t "$kelvin" -S 23:59 -s 00:00
-    fi
-    notify "Night Light" "Install gammastep first: sudo dnf install gammastep"
-    exit 3
 }
 
 power_cycle() {
@@ -123,7 +97,6 @@ case "${1:-}" in
     start) start_session ;;
     stop) stop_session ;;
     logout) logout_session ;;
-    night-light) night_light "${2:-}" ;;
     power-cycle) power_cycle ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

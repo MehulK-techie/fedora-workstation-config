@@ -9,7 +9,8 @@
 #   json      Waybar and swaync configs parse; swaync placeholders all filled by --configure
 #   css       Waybar and dock CSS in GTK 3, swaync CSS in GTK 4 (check-css.py)
 #   fuzzel    fuzzel.ini parses (if fuzzel is installed)
-#   python    the quick-action wheel compiles
+#   python    the quick-action wheel and mk-hypr-radio compile; mk-hypr-radio against fake radios
+#   shell-ui  hyprland/shell: panels, icons, helpers exist, QML syntax (qmlformat), launcher functions (node)
 set -uo pipefail
 # UTF-8 output (the check marks) even where the locale is plain C
 export LC_ALL=${LC_ALL:-C.UTF-8}
@@ -20,14 +21,14 @@ FAIL=0
 fail() { echo "  ✗ $*" >&2; FAIL=1; }
 skip() { echo "  - skipped: $*"; }
 
-# A Python that has PyGObject (Fedora's python3 does; some distros only have it for one version)
+# A Python that has PyGObject and GTK (Fedora's python3 does; some distros only have it for one version)
 PYGI=""
 for py in python3 python3.14 python3.13 python3.12; do
-    if command -v "$py" > /dev/null && "$py" -c 'import gi' 2> /dev/null; then PYGI=$py; break; fi
+    if command -v "$py" > /dev/null && "$py" -c 'import gi; gi.require_version("Gtk", "4.0")' 2> /dev/null; then PYGI=$py; break; fi
 done
 
 echo "==> shell"
-mapfile -t SHELL_FILES < <(cd "$REPO" && { echo scripts/setup-hyprland.sh; echo hyprland/tests/validate.sh;
+mapfile -t SHELL_FILES < <(cd "$REPO" && { echo scripts/setup-hyprland.sh; echo scripts/sync-hyprland.sh; echo hyprland/tests/validate.sh; echo hyprland/tests/shell-load.sh; echo hyprland/tests/fedora.sh;
     grep -l '^#!/usr/bin/env bash' hyprland/bin/*; })
 for f in "${SHELL_FILES[@]}"; do
     bash -n "$REPO/$f" || fail "bash -n $f"
@@ -89,7 +90,7 @@ if [[ -n "$PYGI" ]]; then
     "$PYGI" "$HERE/check-css.py" gtk4 "$SRC/swaync/style.css" || fail "swaync css"
     "$PYGI" "$HERE/check-css.py" gtk3 "$SRC/dock/mk-dock.css" || fail "dock css"
 else
-    skip "no Python with PyGObject"
+    skip "no Python with PyGObject and GTK"
 fi
 
 echo "==> fuzzel"
@@ -117,6 +118,35 @@ else
     else
         fail "mk-hypr-wheel"
     fi
+fi
+
+if python3 -c "import sys; compile(open(sys.argv[1]).read(), sys.argv[1], 'exec')" "$SRC/bin/mk-hypr-radio" &&
+    out=$(python3 "$HERE/test_radio.py" 2>&1); then
+    echo "  ✓ mk-hypr-radio: Wi-Fi, Bluetooth, Airplane mode and passwords, with fake radios"
+else
+    echo "${out:-}" >&2
+    fail "mk-hypr-radio"
+fi
+
+echo "==> shell-ui"
+python3 "$HERE/check-shell.py" "$SRC" || fail "hyprland/shell"
+QMLFORMAT=""
+for q in qmlformat /usr/lib64/qt6/bin/qmlformat /usr/lib/qt6/bin/qmlformat; do
+    command -v "$q" > /dev/null && { QMLFORMAT=$q; break; }
+done
+if [[ -n "$QMLFORMAT" ]]; then
+    bad=0
+    while IFS= read -r -d '' f; do
+        "$QMLFORMAT" "$f" > /dev/null || { fail "QML syntax: ${f#"$SRC"/}"; bad=1; }
+    done < <(find "$SRC/shell" -name '*.qml' -print0)
+    (( bad )) || echo "  ✓ every QML file parses"
+else
+    skip "no qmlformat (dnf install qt6-qtdeclarative-devel)"
+fi
+if command -v node > /dev/null; then
+    node "$HERE/shell-lib.test.js" || fail "shell/lib/apps.js"
+else
+    skip "node not installed"
 fi
 
 if (( FAIL )); then

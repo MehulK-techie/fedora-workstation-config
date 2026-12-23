@@ -50,3 +50,14 @@ jobs:
         run: |
           mkdir -p /run/systemd/seats
           ./scripts/verify.sh --only --shell
+
+  # The optional Hyprland session: its packages exist in Fedora 45 and the COPR, the real Hyprland
+  # accepts the config, sync-hyprland.sh is idempotent, and every panel of the shell opens.
+  hyprland:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hyprland session
+        run: ./hyprland/tests/fedora.sh

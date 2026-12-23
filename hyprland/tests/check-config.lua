@@ -231,8 +231,18 @@ for name, keys in pairs(globals) do
         errors[#errors + 1] = keys .. ": shell.qml has no shortcut called " .. name
     end
 end
--- Every mk-hypr-* helper a key or the autostart runs must be in hyprland/bin.
+-- Every MK program a key or the autostart runs must be in hyprland/bin or bin/, and everything
+-- else must be a program mk-hypr-doctor or setup-hyprland.sh knows.
+local known = set({ "gtk-launch", "loginctl", "kitty", "nautilus", "wpctl", "brightnessctl", "playerctl", "hyprshutdown", "hyprctl" })
 local function check_cmd(cmd, where)
+    local program = tostring(cmd):match("^%s*(%S+)") or ""
+    local own = program:match("/%.local/bin/([%w%-]+)$")
+    if own then
+        local f = real_open(here .. "../bin/" .. own) or real_open(here .. "../../bin/" .. own)
+        if f then f:close() else errors[#errors + 1] = where .. ": there is no " .. own .. " in bin/ or hyprland/bin/" end
+    elseif not known[program] then
+        errors[#errors + 1] = where .. ": runs " .. program .. ", which this check doesn't know"
+    end
     for name in tostring(cmd):gmatch("mk%-hypr%-[%w%-]+") do
         local f = real_open(here .. "../bin/" .. name)
         if f then f:close() else errors[#errors + 1] = where .. ": there is no hyprland/bin/" .. name end

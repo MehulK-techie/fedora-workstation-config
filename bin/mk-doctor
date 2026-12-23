@@ -208,6 +208,32 @@ else
     warn "The engine's status isn't reachable (locked, an older engine, or not running)" "Run: mk sync, then log out and in"
 fi
 
+# MK's own apps and helpers: one of each, and none that keeps eating memory. (A program's own child
+# processes don't count: only those whose parent runs something else.)
+mk_procs=$(ps -u "$(id -u)" -o pid=,ppid=,rss=,args= 2>/dev/null | python3 -c '
+import re, sys
+found = {}
+for line in sys.stdin:
+    pid, ppid, rss, args = line.split(None, 3)
+    m = re.match(r"\S*python3?\S* (?:-\S+ )*\S*/\.local/bin/(mk-\S+|camera-controls|show-shortcuts)( watch)?", args)
+    if m:
+        found[pid] = (ppid, int(rss) // 1024, m.group(1) + (m.group(2) or ""))
+names = [name for ppid, _, name in found.values() if ppid not in found]
+for name in sorted(set(names)):
+    if names.count(name) > 1:
+        print(f"twice {name}")
+for _, mb, name in found.values():
+    if mb > 700:
+        print(f"big {name} {mb}")
+' 2>/dev/null)
+if [[ -z "$mk_procs" ]]; then ok "MK's apps run once each, at a normal size"; fi
+while read -r what name mb; do
+    case "$what" in
+        twice) warn "$name is running twice" "Close it, or: pkill -f '/$name'" ;;
+        big) warn "${name} is using ${mb} MB" "Save your work, close it and open it again; if it comes back, report it" ;;
+    esac
+done <<< "$mk_procs"
+
 section "Screen and graphics"
 if compgen -G "/sys/class/backlight/*" > /dev/null; then
     # the panel's own backlight, never nvidia_* (it would wake the dGPU)

@@ -89,6 +89,8 @@ class Shell:
                 "org/gnome/desktop/wm/keybindings": {"switch-windows": "['<Alt>Tab']", "switch-applications": "['<Super>Tab']",
                                                      "switch-input-source": "@as []", "switch-input-source-backward": "@as []",
                                                      "switch-applications-backward": "['<Shift><Super>Tab']"},
+                # (the virtual pointer starts at 0, 0: its first move would open the Overview)
+                "org/gnome/desktop/interface": {"enable-hot-corners": "false"},
                 "org/gnome/desktop/background": {"picture-uri": f"'{WALLPAPER.as_uri()}'", "picture-uri-dark": f"'{WALLPAPER.as_uri()}'"}}
         for group, values in self.settings.items():
             keys.setdefault(group, {}).update(values)

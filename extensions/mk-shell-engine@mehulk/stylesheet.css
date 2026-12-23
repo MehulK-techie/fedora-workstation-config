@@ -380,11 +380,9 @@
 .mk-wall-empty { color: rgba(255, 255, 255, 0.5); padding: 30px; }
 
 
-/* the centre capsule's now-playing (modules/panel.js Clock) */
-.mk-clock-media { spacing: 6px; margin-right: 8px; }
+/* the bars that stand in for a cover (modules/nowPlaying.js) */
 .mk-eq { spacing: 2px; height: 12px; }
 .mk-eq-bar { width: 3px; border-radius: 2px; background-color: -st-accent-color; }
-.mk-clock-track { font-size: 9.5pt; color: rgba(255, 255, 255, 0.78); }
 
 /* the calendar's math bar (calendarDeck.js, calc.js) */
 .mk-cal-math { spacing: 6px; margin-top: 8px; }
@@ -469,15 +467,19 @@
 #panel.mk-islands .panel-button { padding: 0 6px; }
 #panel .mk-ws-anchor .workspace-dot { transition-duration: 160ms; }
 /* every live number holds its width */
-#panel .mk-monitor-text, #panel .mk-clock, #panel .mk-clock-track, #panel .power-status StLabel { font-feature-settings: "tnum"; }
+#panel .mk-monitor-text, #panel .mk-clock, #panel .power-status StLabel { font-feature-settings: "tnum"; }
 
-/* the centre capsule as a Dynamic Island: idle it is the time alone; playing, it widens to take the
-   cover, the title and three small controls (modules/panel.js Clock) */
-.mk-clock-art { width: 20px; height: 20px; border-radius: 6px; background-size: cover; background-position: center;
-  background-color: rgba(255, 255, 255, 0.08); }
-.mk-clock-controls { spacing: 2px; margin-left: 4px; }
-.mk-clock-control { padding: 3px; border-radius: 999px; color: rgba(255, 255, 255, 0.8); transition-duration: 130ms; }
-.mk-clock-control:hover, .mk-clock-control:focus { background-color: rgba(255, 255, 255, 0.14); color: #ffffff; }
+/* what's playing, in the centre capsule left of the time (modules/nowPlaying.js) */
+.mk-np-pill { spacing: 6px; padding-left: 2px; }
+.mk-np-face { padding: 0 4px; border-radius: 999px; }
+.mk-np-row { spacing: 7px; }
+.mk-np-art { width: 18px; height: 18px; border-radius: 5px; background-size: cover; background-color: rgba(255, 255, 255, 0.08); }
+.mk-np-title { max-width: 190px; font-weight: 600; font-size: 0.94em; color: #f2f6ff; }
+.mk-np-face:hover .mk-np-title, .mk-np-face:focus .mk-np-title { color: #ffffff; }
+.mk-np-controls { spacing: 2px; }
+.mk-np-control { padding: 3px 5px; border-radius: 999px; color: rgba(255, 255, 255, 0.82); transition-duration: 130ms; }
+.mk-np-control:hover, .mk-np-control:focus { background-color: rgba(255, 255, 255, 0.16); color: #ffffff; }
+.mk-np-divider { margin: 0; }
 
 /* ===== Obsidian pass: no stock GNOME blue, no pale panels =====================================
    One muted slate-indigo accent for the shell chrome (Quick Settings, bar buttons, calendar, the

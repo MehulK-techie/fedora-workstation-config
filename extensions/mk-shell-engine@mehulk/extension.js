@@ -25,6 +25,7 @@
 //                                island notices for your own tools (Spidey)
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
+//   modules/nowPlaying.js        what's playing, inside the centre capsule (its state from mk-indicator)
 //   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
@@ -66,6 +67,7 @@ import { ControlCenter } from './modules/controlCenter.js';
 import { UNIFIED, isActive, watch } from './modules/conflicts.js';
 import { PresetMenu } from './modules/presetMenu.js';
 import { RadialWheel } from './modules/radialWheel.js';
+import { NowPlaying } from './modules/nowPlaying.js';
 import { OverviewBlur } from './modules/overviewBlur.js';
 import { OverviewStrip } from './modules/overviewStrip.js';
 import { StartupDesktop } from './modules/startupDesktop.js';
@@ -187,6 +189,7 @@ export default class MKShellEngine extends Extension {
         this._start('windowAnimations', 'window animations', () => new WindowAnimations());
         this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
         this._start('dynamicIsland', 'dynamic island', () => new Island());
+        this._start('nowPlaying', 'now playing', () => new NowPlaying());
         this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,

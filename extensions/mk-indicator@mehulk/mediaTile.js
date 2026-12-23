@@ -3,6 +3,9 @@
 // song title (cut short with "…", never scrolling). Its menu has the art with a
 // glow in the art's own colour, title and artist, a seek bar, controls, and
 // More: album, player, which speakers or headphones to use, Open player.
+// With MK Shell Engine running, the bar shows none of that on the right: the song sits in the centre
+// capsule (its nowPlaying.js), and a click there opens this same menu under it.
+//
 // The tile fades out when playback stops (or stays paused for 20 s, or the
 // player quits) and fades back in when it starts. The record turns once every
 // 3.2 s while it plays; on pause it coasts on 45 degrees and stops (like a
@@ -105,6 +108,7 @@ const SPIN_MS = 3200, SPIN_UP_MS = 450, COAST_MS = 600, COAST_DEG = 45;
 // tab or app left paused in the background isn't "playing" any more).
 // screen recordings, screenshots, throwaway page blobs and temporary previews: never in the bar
 const EPHEMERAL = /screencast|screen recording|^recording\b|screenshot|^blob:|^file:\/\/\/(tmp|var\/tmp)\/|\/Screencasts\//i;
+const SKIP_GAP_MS = 1200;           // players stop for a moment between songs: not a pause
 const PAUSED_LINGER_MS = 8000;      // a paused player's tile stays this long, then fades away
 const BROWSERS = /chrom|firefox|brave|edge|opera|vivaldi|zen|librewolf|epiphany|falkon|qutebrowser|plasma-browser/i;
 
@@ -197,6 +201,7 @@ export class MediaTile {
                 this._dropPill();
         });
 
+        Main.panel._mkMediaSource = this;
         this._nameId = this._bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus',
             'NameOwnerChanged', '/org/freedesktop/DBus', null, Gio.DBusSignalFlags.NONE,
             (_c, _s, _p, _i, _sig, params) => {
@@ -294,6 +299,10 @@ export class MediaTile {
             } else if (!open && this._posId) {
                 GLib.source_remove(this._posId);
                 this._posId = 0;
+            }
+            if (!open) {
+                menu.sourceActor = this._button;
+                this.publish();
             }
         });
     }
@@ -409,7 +418,8 @@ export class MediaTile {
 
     _noPlayer() {
         this._current = null;
-        this._showTile(false);
+        this._button.menu.close();
+        this.publish();
         this._spinStop();
     }
 
@@ -511,8 +521,8 @@ export class MediaTile {
         const title = meta['xesam:title'] || '';
         const artist = (meta['xesam:artist'] ?? []).join(', ');
         this._meta = {title, artist, length: meta['mpris:length'] ?? 0, track: meta['mpris:trackid'],
+            volume: typeof props.Volume === 'number' ? props.Volume : undefined,
             art: meta['mpris:artUrl'] || youtubeThumb(meta['xesam:url']), album: meta['xesam:album'] || ''};
-        this._showTile(this._status !== 'Stopped' && Boolean(title));
         const key = `${this._current}|${title}|${artist}`;
         if (key !== this._trackKey) {
             // Not for the first song seen, nor when the menu shows it anyway.
@@ -531,6 +541,43 @@ export class MediaTile {
         else
             this._spinPause();
         this._loadArt(this._meta.art);
+        this.publish();
+    }
+
+    // Where the song shows: in the centre capsule while MK Shell Engine offers it (only while it plays,
+    // or while its menu is open), otherwise in this tile on the right. Never both.
+    publish() {
+        if (!this._button)
+            return;
+        const known = Boolean(this._current) && Boolean(this._meta.title) && !this._locked;
+        const view = Main.panel._mkNowPlaying;
+        const playing = this._status === 'Playing';
+        const gap = SKIP_GAP_MS - (GLib.get_monotonic_time() / 1000 -
+            Math.max(this._skipAt ?? -Infinity, Main.panel._mkMediaSkipAt ?? -Infinity));
+        if (view && known && !playing && gap > 0 && !this._gapId) {
+            this._gapId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(gap) + 20, () => {
+                this._gapId = 0;
+                this.publish();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+        const keep = playing || this._button.menu.isOpen || gap > 0;
+        view?.update(known && keep ? {title: this._meta.title, artist: this._meta.artist, art: this._hasArt ? this._artStyle : '',
+            playing, busName: this._current, lengthUs: this._meta.length, volume: this._meta.volume} : null);
+        this._showTile(!view && known && this._status !== 'Stopped');
+    }
+
+    // the capsule's buttons, and a click on it: the full player, hanging from ACTOR
+    control(method) {
+        this._call(method);
+    }
+
+    openPlayer(actor) {
+        const menu = this._button?.menu;
+        if (!menu || !this._current || this._locked)
+            return;
+        menu.sourceActor = actor;
+        menu.toggle();
     }
 
     // Fade in when something plays, fade out when playback stops or the
@@ -588,6 +635,7 @@ export class MediaTile {
         if (url === this._artUrl)
             return;
         this._artUrl = url;
+        this._hasArt = false;                    // (never the last song's cover beside this one's title)
         if (url.startsWith('file://')) {
             this._setArt(Gio.File.new_for_uri(url).get_path());
             return;
@@ -661,13 +709,15 @@ export class MediaTile {
         const fill = (actor, size, radius) => {
             actor.destroy_all_children();
             actor.style = `background-color: rgba(255,255,255,0.10); border-radius: ${radius}px;`;
-            actor.layout_manager ??= new Clutter.BinLayout();
+            if (!(actor.layout_manager instanceof Clutter.BinLayout))
+                actor.layout_manager = new Clutter.BinLayout();      // (the icon in the middle)
             actor.add_child(new St.Icon({gicon, icon_size: size, style: '-st-icon-style: requested;',
                 x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, x_expand: true, y_expand: true}));
         };
         fill(this._disc, 16, 10);
         fill(this._art, 96, 18);
         this._artStyle = 'background-color: rgba(255,255,255,0.10);';
+        this._hasArt = false;
         if (this._pillArt)
             this._pillArt.style = this._artStyle;
     }
@@ -693,8 +743,10 @@ export class MediaTile {
             border: 1px solid rgba(255,255,255,0.22); box-shadow: inset 0 0 0 1px rgba(14,15,20,0.55);`;
         // The art often arrives after the pill showed: fill it in then.
         this._artStyle = `background-image: url("${uri}"); background-size: cover;`;
+        this._hasArt = true;
         if (this._pillArt)
             this._pillArt.style = this._artStyle;
+        this.publish();
     }
 
     // The song changed: a pill under the top bar (art, title, artist) fades
@@ -702,6 +754,8 @@ export class MediaTile {
     _showPill(title, artist) {
         if (this._conf.TRACK_PILL === 'off' || this._locked || this._fullscreen())
             return;
+        if (Main.panel._mkNowPlaying)
+            return;                          // (the capsule shows the song itself)
         // MK Shell Engine's Dynamic Island, when it's there: the clock's capsule says it instead
         const island = Main.panel._mkIsland;
         if (island) {
@@ -776,9 +830,8 @@ export class MediaTile {
             this._button.remove_transition('opacity');
             this._button.opacity = 0;
             this._button.visible = false;
-        } else {
-            this._showTile(this._status !== 'Stopped' && Boolean(this._meta?.title));
         }
+        this.publish();
     }
 
     // PlayPause, Next, Previous. Some players (browsers, older Spotify) refuse
@@ -943,6 +996,9 @@ export class MediaTile {
     }
 
     _teardown() {
+        if (Main.panel._mkMediaSource === this)
+            delete Main.panel._mkMediaSource;
+        Main.panel._mkNowPlaying?.update(null);
         for (const id of ['_nameId', '_propsId']) {
             if (this[id])
                 this._bus.signal_unsubscribe(this[id]);
@@ -951,7 +1007,7 @@ export class MediaTile {
         if (this._fullId)
             global.display.disconnect(this._fullId);
         this._fullId = 0;
-        for (const id of ['_posId', '_recheckId', '_lingerId', '_raiseCheckId', '_pillHideId', '_goneId', '_chooseId']) {
+        for (const id of ['_posId', '_recheckId', '_lingerId', '_raiseCheckId', '_pillHideId', '_goneId', '_chooseId', '_gapId']) {
             if (this[id])
                 GLib.source_remove(this[id]);
             this[id] = 0;

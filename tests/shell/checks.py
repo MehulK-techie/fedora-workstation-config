@@ -271,27 +271,76 @@ def check_quick_settings():
         quiet(s)
 
 
+TILE = f"(b => b.visible && b.width > 0 && b.opacity > 0)(Main.extensionManager.lookup('{INDICATOR}').stateObj._media._button.container)"
+
+
 def check_media():
-    """A player's tile comes and goes with it: stopped, quit or killed, nothing of it stays; none on the lock screen."""
-    tile = f"(b => b.visible && b.width > 0 && b.opacity > 0)(Main.extensionManager.lookup('{INDICATOR}').stateObj._media._button.container)"
-    with Shell() as s:
-        ok(not s.js(tile), "a media tile without a player")
+    """Without the engine a player's tile comes and goes with it: stopped, quit or killed, nothing of it stays."""
+    with Shell(extensions=(INDICATOR,)) as s:
+        ok(not s.js(TILE), "a media tile without a player")
         first = s.player()
-        s.wait(tile)
+        s.wait(TILE)
         first.stdin.write("Stopped\n")
-        s.wait(f"!{tile}", 3)
+        s.wait(f"!{TILE}", 3)
         first.stdin.write("Playing\n")
-        s.wait(tile, 3)
+        s.wait(TILE, 3)
         first.kill()                                    # (it can't say goodbye: only its name leaves the bus)
-        s.wait(f"!{tile}", 3)
+        s.wait(f"!{TILE}", 3)
         s.player("vlc", "Another song")
-        s.wait(tile)
+        s.wait(TILE)
+        quiet(s)
+
+
+def check_now_playing():
+    """With the engine the song is in the centre capsule, never on the right too: it opens under the pointer, its buttons
+    work, and paused, stopped, quit or killed the capsule is the clock again. None on the lock screen."""
+    np = "Main.panel._mkNowPlaying"
+    capsule = "Main.panel._centerBox.width"
+    shown = f"({np}.actor.visible && {np}._pill.width > 40 && {np}.actor.get_parent() === Main.panel._centerBox)"
+    with Shell() as s:
+        s.run("await sleep(500);")
+        clock = s.js(capsule)
+        clean = f"(!{np}.actor.visible && {capsule} === {clock} && !{TILE})"
+        ok(s.js(clean), "something plays without a player")
+        first = s.player(title="After Dark")
+        s.wait(shown)
+        s.run("await sleep(400);")
+        ok(s.js(f"{np}._title.text") == "After Dark" and not s.js(TILE), "not the title in the capsule alone")
+        middle_of = "(([x, w]) => Math.abs(x + w / 2 - 960))([Main.panel._centerBox.get_transformed_position()[0], Main.panel._centerBox.width])"
+        ok(s.js(middle_of) < 4, "the capsule isn't in the middle")
+        s.point(*middle(s, f"{np}._pill"))
+        s.run("await sleep(400);")
+        ok(s.js(f"{np}._controls.visible && {np}._controls.width > 40"), "no buttons under the pointer")
+        s.point(*middle(s, f"{np}._controls.get_children()[2]"), click=1)
+        s.wait(f"{np}._title.text === 'After Dark+' && {shown}", 3)
+        s.point(*middle(s, f"{np}._face"), click=1)     # (the full player hangs from the capsule)
+        s.wait("Main.modalCount === 1", 3)
+        s.key("esc")
+        s.wait("Main.modalCount === 0", 3)
+        s.run("await sleep(1200);")
+        s.point(*middle(s, f"{np}._pill"))
+        s.point(*middle(s, f"{np}._play"), click=1)
+        s.wait(clean, 3)                                # (paused)
+        s.point(300, 600)
+        first.stdin.write("Playing\n")
+        s.wait(shown, 3)
+        s.run(f"{ISLAND}.show({{text: 'Volume', level: 0.5}}); await sleep(2600);")
+        ok(s.js(f"{np}.actor.opacity") == 255 and s.js(shown), "a notice in the island took the song away")
+        first.kill()
+        s.wait(clean, 3)
+        s.player("vlc", "Another song")
+        s.wait(shown)
+        s.disable(ENGINE)                               # (its capsule goes: the tile takes over, and back)
+        s.wait(TILE, 4)
+        s.enable(ENGINE)
+        s.wait(f"{shown} && !{TILE}", 6)
         if os.path.isdir("/run/systemd/seats"):
             s.run("Main.screenShield.lock(false); await sleep(900);", 30)
-            ok(not s.js(f"{tile} && Main.panel.visible && Main.panel.mapped && Main.panel.get_paint_opacity() > 0"),
+            ok(not s.js(f"{TILE} && Main.panel.visible && Main.panel.mapped && Main.panel.get_paint_opacity() > 0"),
                "the media tile is on the lock screen")
+            ok(s.js("Main.panel._centerBox.get_children().every(c => !c.has_style_class_name?.('mk-np'))"), "the song is on the lock screen")
             s.run("Main.screenShield.deactivate(false); await sleep(1200);", 30)
-            s.wait(tile, 3)
+            s.wait(shown, 3)
         quiet(s)
 
 

@@ -26,7 +26,6 @@ import { PANEL_GLASS, addWallpaperGlass, desktopCopy } from './blur.js';
 import { accentRGB } from './colour.js';
 import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
-import { isRealMedia, STEADY_MS } from './mediaFilter.js';
 import * as Actions from './appActions.js';
 import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
@@ -504,7 +503,7 @@ class TrayFold {
 
 // "Thu Nov 5 · 2:25 PM", in place of GNOME's clock text (GNOME's menu, calendar and all stay).
 // The centre capsule as a small Dynamic Island:
-//   while something plays: three little equalizer bars and the track's title beside the time
+//   what's playing sits left of the time (modules/nowPlaying.js)
 //   the calendar deck (calendar, agenda and tasks, Focus timer, media card) morphs out of the
 //   capsule when opened: it grows down from the pill with a spring (280 ms, EASE_OUT_BACK)
 class Clock {
@@ -521,7 +520,6 @@ class Clock {
         this._notif = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this._notifId = this._notif.connect('changed::show-banners', () => this._dotSync());
         this._dotSync();
-        // (no now-playing here: the round album-art pill on the right is the one media control)
         this._morph();
         this._iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._wall = new GnomeDesktop.WallClock();
@@ -540,169 +538,6 @@ class Clock {
     _sync() {
         const h24 = this._iface.get_string('clock-format') === '24h';
         this._label.text = GLib.DateTime.new_now_local().format(h24 ? '%a %b %-e  ·  %H:%M' : '%a %b %-e  ·  %-l:%M %p');
-    }
-
-    // ----- now playing, in the capsule
-    _buildMedia() {
-        this._media = new St.BoxLayout({style_class: 'mk-clock-media', visible: false, y_align: Clutter.ActorAlign.CENTER});
-        this._eq = new St.BoxLayout({style_class: 'mk-eq', y_align: Clutter.ActorAlign.CENTER});
-        this._bars = [0, 1, 2].map(() => {
-            const bar = new St.Widget({style_class: 'mk-eq-bar', y_align: Clutter.ActorAlign.END, height: 4});
-            this._eq.add_child(bar);
-            return bar;
-        });
-        this._track = new St.Label({style_class: 'mk-clock-track', y_align: Clutter.ActorAlign.CENTER});
-        // the Dynamic Island's playing state: cover art, the title, and three small controls
-        this._art = new St.Widget({style_class: 'mk-clock-art', y_align: Clutter.ActorAlign.CENTER, visible: false});
-        this._controls = new St.BoxLayout({style_class: 'mk-clock-controls', y_align: Clutter.ActorAlign.CENTER});
-        for (const [icon, name, method] of [['media-skip-backward-symbolic', 'Previous', 'previous'],
-            ['media-playback-pause-symbolic', 'Pause', 'playPause'], ['media-skip-forward-symbolic', 'Next', 'next']]) {
-            const b = new St.Button({style_class: 'mk-clock-control', can_focus: false, accessible_name: name,
-                child: new St.Icon({icon_name: icon, icon_size: 12})});
-            b.connect('clicked', () => {
-                try {
-                    this._playing?.[method]?.();
-                } catch (e) {
-                    console.warn(`mk-shell-engine: capsule media ${name}: ${e.message}`);
-                }
-                return Clutter.EVENT_STOP;
-            });
-            this._controls.add_child(b);
-        }
-        this._media.clip_to_allocation = true;
-        this._media.add_child(this._art);
-        this._media.add_child(this._eq);
-        this._media.add_child(this._track);
-        this._media.add_child(this._controls);
-        this._label.get_parent().insert_child_below(this._media, this._label);
-        this._players = new Map();
-        this._seen = new Map();
-        // (GNOME's own MPRIS source; if a GNOME version has it differently, the capsule just shows the time)
-        import('resource:///org/gnome/shell/ui/mpris.js').then(Mpris => {
-            if (!this._media)
-                return;
-            this._source = new Mpris.MprisSource();
-            this._source.connectObject('player-added', (_s, p) => this._watchPlayer(p),
-                'player-removed', (_s, p) => this._unwatchPlayer(p), this);
-            for (const p of this._source.players ?? [])
-                this._watchPlayer(p);
-        }).catch(e => console.warn(`mk-shell-engine: capsule media: ${e.message}`));
-    }
-
-    _watchPlayer(player) {
-        if (this._players.has(player) || /LiveLockScreen|mk.?live.?wallpaper/i.test(player._busName ?? ''))
-            return;
-        this._players.set(player, player.connect('changed', () => this._syncMedia()));
-        this._syncMedia();
-    }
-
-    _unwatchPlayer(player) {
-        const id = this._players.get(player);
-        if (id)
-            player.disconnect(id);
-        this._players.delete(player);
-        this._seen?.delete(player);
-        this._syncMedia();
-    }
-
-    // what a player has been doing, and for how long: a browser's preview, reel or ad (muted, short or
-    // just started) never shows (modules/mediaFilter.js)
-    _eligible(player) {
-        const proxy = player._playerProxy;
-        let lengthUs = 0, volume;
-        try {
-            lengthUs = Number(proxy?.Metadata?.['mpris:length']?.deepUnpack?.() ?? proxy?.Metadata?.['mpris:length'] ?? 0);
-            volume = typeof proxy?.Volume === 'number' ? proxy.Volume : undefined;
-        } catch {}
-        const now = GLib.get_monotonic_time() / 1000;
-        const key = `${player.status}\n${player.trackTitle}\n${lengthUs}`;
-        let seen = this._seen.get(player);
-        if (seen?.key !== key) {
-            seen = {key, since: now};
-            this._seen.set(player, seen);
-        }
-        const steadyMs = now - seen.since;
-        const ok = isRealMedia({busName: player._busName, lengthUs, volume, steadyMs});
-        if (!ok && steadyMs < STEADY_MS && !this._recheckId) {
-            this._recheckId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(STEADY_MS - steadyMs) + 80, () => {
-                this._recheckId = 0;
-                if (this._media)
-                    this._syncMedia();
-                return GLib.SOURCE_REMOVE;
-            });
-        }
-        return ok;
-    }
-
-    _syncMedia() {
-        const playing = [...this._players.keys()].find(p => p.status === 'Playing' && p.trackTitle && this._eligible(p));
-        const show = Boolean(playing?.trackTitle);
-        if (show) {
-            const title = playing.trackTitle;
-            this._track.text = title.length > 28 ? `${title.slice(0, 27).trimEnd()}…` : title;
-        }
-        this._playing = show ? playing : null;
-        if (show) {
-            // the cover (a local file only: nothing fetched here), else the dancing bars
-            const url = playing.trackCoverUrl ?? '';
-            const art = /^file:\/\/[^"')]+$/.test(url);
-            this._art.visible = art;
-            this._eq.visible = !art;
-            if (art)
-                this._art.style = `background-image: url("${url}");`;
-        }
-        if (show === this._mediaOpen)
-            return;
-        this._mediaOpen = show;
-        this._morphMedia(show);
-        if (show && !this._eqId && !this._art.visible) {
-            // the bars dance (a new height every 160 ms, eased): only while something plays
-            this._eqId = GLib.timeout_add(GLib.PRIORITY_LOW, 160, () => {
-                for (const bar of this._bars)
-                    bar.ease({height: 3 + Math.round(Math.random() * 9), duration: 150, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-                return GLib.SOURCE_CONTINUE;
-            });
-        } else if (!show && this._eqId) {
-            GLib.source_remove(this._eqId);
-            this._eqId = 0;
-        }
-    }
-
-    // The capsule widens to take the player in, and narrows back to the time alone (200 ms,
-    // EASE_OUT_CUBIC): the width is eased, then released to natural so a longer title never clips.
-    _morphMedia(open) {
-        const media = this._media;
-        if (!media)
-            return;
-        media.remove_all_transitions();
-        if (!St.Settings.get().enable_animations) {
-            media.set_width(-1);
-            media.visible = open;
-            media.opacity = 255;
-            return;
-        }
-        if (open) {
-            media.set_width(-1);
-            const [, natural] = media.get_preferred_width(-1);
-            media.set({visible: true, opacity: 0});
-            media.set_width(media.width > 0 && media.mapped ? media.width : 0);
-            media.ease({width: natural, opacity: 255, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-                onStopped: () => {
-                    if (this._media === media && this._mediaOpen) {
-                        media.set_width(-1);
-                        media.opacity = 255;
-                    }
-                }});
-        } else {
-            media.ease({width: 0, opacity: 0, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-                onStopped: () => {
-                    if (this._media === media && !this._mediaOpen) {
-                        media.visible = false;
-                        media.set_width(-1);
-                        media.opacity = 255;
-                    }
-                }});
-        }
     }
 
     // ----- the deck grows out of the capsule
@@ -735,22 +570,9 @@ class Clock {
         this._wall.disconnect(this._ids[0]);
         this._iface.disconnect(this._ids[1]);
         this._wall.run_dispose?.();
-        if (this._eqId)
-            GLib.source_remove(this._eqId);
-        this._eqId = 0;
-        if (this._recheckId)
-            GLib.source_remove(this._recheckId);
-        this._recheckId = 0;
-        for (const [player, id] of this._players ?? [])
-            player.disconnect(id);
-        this._players?.clear();
-        this._source?.disconnectObject(this);
-        this._source = null;
         if (this._morphId)
             this._menu.disconnect(this._morphId);
         this._menu?.actor?.set_scale(1, 1);
-        this._media?.destroy();
-        this._media = null;
         this._label.destroy();
         this._display.show();
     }

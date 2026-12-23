@@ -191,7 +191,7 @@ export class Dock {
             this._edgeId = 0;
         });
 
-        this._actor.connect('motion-event', (_a, event) => this._magnify(event.get_coords()[0]));
+        this._actor.connect('motion-event', (_a, event) => this._queueMagnify(event.get_coords()[0]));
         this._track.connect('notify::hover', () => {
             if (this._track.hover)
                 return;
@@ -530,6 +530,22 @@ export class Dock {
 
     // ----- growing under the pointer -----
 
+    // A mouse sends up to a thousand movements a second: one look per frame, at the newest place.
+    // (Each one used to restart every icon's spring, which is what made a sweep stutter.)
+    _queueMagnify(pointerX) {
+        this._pointerX = pointerX;
+        if (this._magnifyId)
+            return Clutter.EVENT_PROPAGATE;
+        this._magnifyId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            this._magnifyId = 0;
+            if (this._actor && !this._gone && this._track.hover)
+                this._magnify(this._pointerX);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._actor.queue_redraw();
+        return Clutter.EVENT_PROPAGATE;
+    }
+
     _magnify(pointerX) {
         const items = this._items ?? [];
         // only the icon right under the pointer grows (a quick spring, 120 ms); the rest keep
@@ -553,7 +569,7 @@ export class Dock {
                 const centre = dockX + it.button.x + it.button.width / 2;
                 const k = Math.exp(-(((pointerX - centre) / (it.button.width * reach)) ** 2));
                 const [restScale, restLift] = this._rest(it);
-                scale = Math.round((restScale + (this._hover - 1) * k) * 100) / 100;
+                scale = Math.round((restScale + (this._hover - 1) * k) * 50) / 50;       // (steps of 2 %: fewer new glides)
                 lift = Math.round(Math.max(restLift, LIFT * k));
             }
             const key = `${scale}/${lift}`;
@@ -561,9 +577,8 @@ export class Dock {
                 return;
             it.target = key;
             it.icon.ease({scale_x: scale, scale_y: scale, translation_y: -lift,
-                duration: GLIDE, mode: it === under ? Clutter.AnimationMode.EASE_OUT_BACK : Clutter.AnimationMode.EASE_OUT_CUBIC});
+                duration: GLIDE, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});   // (no overshoot mid-sweep: it read as a wobble)
         });
-        return Clutter.EVENT_PROPAGATE;
     }
 
     // an icon at rest: the focused app's raised (1.15x, 9 px up, on a soft glow), every other at 1x
@@ -845,6 +860,9 @@ export class Dock {
         for (const id of [this._fillId, this._dodgeId, this._edgeId])
             id && GLib.source_remove(id);
         this._fillId = this._dodgeId = this._edgeId = 0;
+        if (this._magnifyId)
+            global.compositor.get_laters().remove(this._magnifyId);
+        this._magnifyId = 0;
         for (const [object, id] of [...this._ids ?? [], ...this._focusIds ?? []])
             object.disconnect(id);
         this._ids = this._focusIds = [];

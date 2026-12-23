@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Notes Studio
+GenericName=Draw on your notes
+Comment=The same notes as pages: ink, sticky notes, tables, pictures and a mind map
+Exec=@BIN@/mk-notes-studio %U
+Icon=io.github.mehulk.MkNotesStudio
+Categories=Office;Graphics;
+Keywords=notes;ink;draw;handwriting;sticky;table;mind map;canvas;mk;
+StartupNotify=true
+StartupWMClass=io.github.mehulk.MkNotesStudio

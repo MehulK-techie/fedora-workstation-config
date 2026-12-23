@@ -10,6 +10,7 @@ sync.sh installs this package and the config folder side by side in
 installed version.
 """
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -38,6 +39,10 @@ KEYBINDING_SCHEMAS = [
     "org.gnome.mutter.wayland.keybindings",
     MEDIA_KEYS,
 ]
+# Command shortcuts for programs MK doesn't install itself. Without the program they are off, not broken:
+# no key is set for them, and the next sync after installing it brings the key.
+OPTIONAL = {"spidey", "taskmgr"}
+LOCK = f"{MEDIA_KEYS} screensaver"
 EXTENSION_DIRS = [Path(GLib.get_user_data_dir()) / "gnome-shell/extensions",
                   Path("/usr/share/gnome-shell/extensions")]
 
@@ -186,13 +191,21 @@ def clear_overrides(keep_added=True):
 
 # ---------------------------------------------------------------- GNOME side
 def resolve_command(command):
-    """Expand ~ and the @terminal / @browser placeholders. '' if unavailable."""
+    """Expand ~ and the @terminal / @browser / @monitor placeholders. '' if unavailable."""
     words = command.split()
     if not words:
         return ""
     if words[0] == "@terminal":
         term = next((t for t in ("ptyxis", "kgx", "gnome-terminal") if shutil.which(t)), "")
         return " ".join([term] + words[1:]) if term else ""
+    if words[0] == "@monitor":
+        for app in ("gnome-system-monitor", "missioncenter", "resources"):
+            if shutil.which(app):
+                return app
+        for app in ("io.missioncenter.MissionCenter", "net.nokyan.Resources"):
+            if command_available(f"flatpak run {app}"):
+                return f"flatpak run {app}"
+        return ""
     if words[0] == "@browser":
         try:
             desktop = subprocess.run(["xdg-settings", "get", "default-web-browser"],
@@ -274,6 +287,10 @@ def apply(shortcut):
     keys = list(shortcut.keys)
     if shortcut.kind == "custom":
         command = resolve_command(shortcut.command)
+        if shortcut.custom_id in OPTIONAL and not command_available(shortcut.command):
+            if settings.props.path in Gio.Settings.new(MEDIA_KEYS).get_strv("custom-keybindings"):
+                remove_custom(shortcut.custom_id)
+            return False
         if not command:
             return False
         settings.set_string("name", shortcut.label)
@@ -338,6 +355,133 @@ def apply_all(verbose=False, only_new=None):
     if verbose and skipped:
         print("    [*] Skipped (app or extension not installed): " + ", ".join(skipped))
     return skipped
+
+
+# ---------------------------------------------------------------- one key, one action
+MODIFIERS = {"control": "ctrl", "primary": "ctrl", "ctl": "ctrl", "mod4": "super", "mod1": "alt", "shft": "shift"}
+
+
+def normalize(accel):
+    """The same value for every spelling of one key press ('<Control><Super>D', '<super><Primary>d'),
+    None for no key. Above_Tab is GNOME's name for the key over Tab: the grave accent's on most layouts."""
+    if not accel or accel == "disabled":
+        return None
+    mods = frozenset(MODIFIERS.get(m, m) for m in re.findall(r"<(\w+)>", accel.lower()))
+    key = accel.rsplit(">", 1)[-1].lower()
+    return (mods, "grave" if key == "above_tab" else key) if key else None
+
+
+class Action:
+    """One thing a key press can do: a GNOME or extension key, or a command."""
+
+    def __init__(self, ident, settings, key, label, path=""):
+        self.ident, self.settings, self.key, self.label, self.path = ident, settings, key, label, path
+
+    @property
+    def owner(self):
+        """What the Shortcuts window calls this action internally."""
+        return self.path or self.ident
+
+    @property
+    def keys(self):
+        value = [self.settings.get_string(self.key)] if self.path else self.settings.get_strv(self.key)
+        return [k for k in value if k]
+
+    @keys.setter
+    def keys(self, value):
+        if self.path:
+            self.settings.set_string(self.key, value[0] if value else "")
+        else:
+            self.settings.set_strv(self.key, value)
+
+
+def actions():
+    """Every action that can hold a key: GNOME's lists, all command shortcuts, and the extension
+    shortcuts of the catalogue whose extension is on. GNOME's *-static keys repeat hardware keys by
+    design and are left out."""
+    found = []
+    source = Gio.SettingsSchemaSource.get_default()
+    for schema_id in KEYBINDING_SCHEMAS:
+        schema = source.lookup(schema_id, True)
+        if schema is None:
+            continue
+        settings = Gio.Settings.new(schema_id)
+        for key in schema.list_keys():
+            if not key.endswith("-static") and key != "custom-keybindings" and \
+                    schema.get_key(key).get_value_type().dup_string() == "as":
+                found.append(Action(f"{schema_id} {key}", settings, key, key))
+    if source.lookup(MEDIA_KEYS, True):
+        for path in Gio.Settings.new(MEDIA_KEYS).get_strv("custom-keybindings"):
+            settings = Gio.Settings.new_with_path(CUSTOM_SCHEMA, path)
+            slot = path.rstrip("/").rsplit("/", 1)[-1]
+            ident = f"custom:{slot[3:]}" if slot.startswith("mk-") else path
+            found.append(Action(ident, settings, "binding", settings.get_string("name") or slot, path))
+    for shortcut in load_shortcuts():
+        if shortcut.kind == "ext" and extension_enabled(shortcut.uuid):
+            settings, key = settings_for(shortcut)
+            if settings is not None:
+                found.append(Action(shortcut.ident, settings, key, shortcut.label))
+    return found
+
+
+def clashes(found=None):
+    """{key press: [the actions that hold it]} for every key held by more than one."""
+    held = {}
+    for action in actions() if found is None else found:
+        for accel in {normalize(k): k for k in action.keys if normalize(k)}:
+            held.setdefault(accel, []).append(action)
+    return {accel: owners for accel, owners in held.items() if len(owners) > 1}
+
+
+def describe_key(accel):
+    mods, key = accel
+    return "+".join([m.capitalize() for m in ("super", "ctrl", "shift", "alt") if m in mods]
+                    + [key.upper() if len(key) == 1 else key.capitalize()])
+
+
+def resolve_clashes():
+    """Leave every key with one action, and say what changed. Who keeps a key: the one you gave it to
+    (your shortcuts.conf), then Super+L's lock, then the one config/shortcuts.conf gives it to. A
+    command shortcut of your own is only touched when its program is gone; two actions MK says nothing
+    about are left as they are. An action that would end up with no key gets its keys from the
+    catalogue back, if they're free. Returns (what was done, the clashes that stay)."""
+    catalogue = {s.ident: s for s in load_shortcuts()}
+    done = []
+
+    def rank(action, accel):
+        entry = catalogue.get(action.ident)
+        listed = entry is not None and accel in map(normalize, entry.keys)
+        if listed and entry.overridden:
+            return 3
+        if action.ident == LOCK and accel == normalize("<Super>l"):
+            return 2
+        return 1 if listed else 0
+
+    found = actions()
+    for accel, owners in clashes(found).items():
+        if any("tiling-assistant" in a.ident for a in owners):
+            continue                      # (it takes GNOME's tiling keys while it runs, and gives them back)
+        ranks = [rank(a, accel) for a in owners]
+        best = max(ranks)
+        if best == 0 or ranks.count(best) > 1:
+            continue
+        winner = owners[ranks.index(best)]
+        for action in owners:
+            if action is winner:
+                continue
+            if action.path and not action.ident.startswith("custom:"):
+                command = action.settings.get_string("command")
+                # (CopyQ was MK's clipboard history before the Clipboard Deck)
+                if command_available(command) and not (command.startswith("copyq") and "clipboard-history" in winner.ident):
+                    continue
+            action.keys = [k for k in action.keys if normalize(k) != accel]
+            done.append(f"{describe_key(accel)}: {winner.label} keeps it, taken off {action.label}")
+            entry = catalogue.get(action.ident)
+            if entry is not None and not action.keys:
+                taken = {normalize(k) for a in found if a is not action for k in a.keys}
+                action.keys = [k for k in entry.keys if normalize(k) not in taken][:1 if action.path else None]
+    Gio.Settings.sync()
+    return done, clashes(found)
 
 
 def verify_hook(app, before=None):

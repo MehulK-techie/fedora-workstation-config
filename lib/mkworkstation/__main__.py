@@ -1,6 +1,8 @@
 """python3 -m mkworkstation <command>
 
   apply-shortcuts           apply config/shortcuts.conf plus your changes
+  fix-shortcuts             leave every key with one action (sync.sh runs it)
+  check-shortcuts           list keys that two actions share (exit 1 if any)
   brand                     print the name and short tag
   note TEXT [WHEN]          add a Companion note (first line is the title)
   task TEXT [WHEN]          add a Companion task
@@ -60,6 +62,14 @@ if __name__ == "__main__":
                 Path(ledger).write_text("\n".join(sorted(s.ident for s in mkworkstation.load_shortcuts())) + "\n")
             else:
                 mkworkstation.apply_all(verbose=True)
+        elif command in ("fix-shortcuts", "check-shortcuts"):
+            done, left = mkworkstation.resolve_clashes() if command == "fix-shortcuts" else ([], mkworkstation.clashes())
+            for line in done:
+                print(f"    [+] {line}")
+            for accel, owners in left.items():
+                print(f"{'    [!] ' if done or command == 'fix-shortcuts' else ''}{mkworkstation.describe_key(accel)}: "
+                      + ", ".join(a.label for a in owners))
+            sys.exit(1 if left and command == "check-shortcuts" else 0)
         elif command == "brand":
             print("\t".join(mkworkstation.brand()))
         elif command in ("note", "task"):

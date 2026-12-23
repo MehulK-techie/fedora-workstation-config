@@ -490,7 +490,7 @@ class ModulesPage:
             group.add(row)
         apps = Adw.PreferencesGroup(title="Apps in the app grid", description="Hidden apps stay installed; "
                                     "the change shows after the next sync")
-        names = {"notes": "MK Notes", "controlCenter": "MK Control Center", "photoBooth": "Photo Booth",
+        names = {"notes": "MK Notes and Notes Studio", "controlCenter": "MK Control Center", "photoBooth": "Photo Booth",
                  "focusTimer": "Focus Timer", "vault": "Vault", "speedtest": "Speedtest", "screensaver": "Screensaver",
                  "shortcuts": "Keyboard Shortcuts", "companion": "Companion", "ocr": "Copy Text from Screen",
                  "tour": "MK Workstation Tour"}

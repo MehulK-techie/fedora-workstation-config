@@ -68,13 +68,6 @@ def key_label(accel):
     return Gtk.accelerator_get_label(key, mods)
 
 
-def normalize(accel):
-    ok, key, mods = Gtk.accelerator_parse(accel)
-    if not ok or not key:
-        return None
-    return Gdk.keyval_to_lower(key), int(mods)
-
-
 def chips(keys):
     box = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
     for accel in keys:
@@ -322,39 +315,28 @@ class ShortcutsWindow(Adw.ApplicationWindow):
     def _scan(self):
         """Every accelerator GNOME knows, and who owns it."""
         self._watch = []
-        owners, labels = {}, {}
-
-        def own(accel, owner):
-            n = normalize(accel)
-            if n:
-                owners.setdefault(n, set()).add(owner)
-
         source = Gio.SettingsSchemaSource.get_default()
         for schema_id in mk.KEYBINDING_SCHEMAS:
-            schema = source.lookup(schema_id, True)
-            if not schema:
-                continue
-            settings = Gio.Settings.new(schema_id)
-            self._watch_settings(settings)
-            for key in schema.list_keys():
-                if settings.get_value(key).get_type_string() == "as":
-                    for accel in settings.get_strv(key):
-                        own(accel, f"{schema_id} {key}")
+            if source.lookup(schema_id, True):
+                self._watch_settings(Gio.Settings.new(schema_id))
+        owners, labels = {}, {}
+        for action in mk.actions():
+            if action.path:
+                labels[action.path] = action.label
+            for accel in action.keys:
+                owners.setdefault(mk.normalize(accel), set()).add(action.owner)
         media = Gio.Settings.new(mk.MEDIA_KEYS)
         others = []
         for path in media.get_strv("custom-keybindings"):
             s = Gio.Settings.new_with_path(mk.CUSTOM_SCHEMA, path)
             self._watch_settings(s)
-            if s.get_string("binding"):
-                own(s.get_string("binding"), path)
-            labels[path] = s.get_string("name") or path.rstrip("/").rsplit("/", 1)[-1]
             if not path.rstrip("/").rsplit("/", 1)[-1].startswith("mk-"):
                 others.append((path, s))
         self._watch_settings(Gio.Settings.new("org.gnome.shell"))
         self.owners, self.labels, self.others = owners, labels, others
 
     def who_uses(self, accel, exclude=None):
-        n = normalize(accel)
+        n = mk.normalize(accel)
         return sorted(self.labels.get(o, o.split()[-1]) for o in self.owners.get(n, ())
                       if o != exclude)
 
@@ -367,6 +349,8 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         if settings is None:
             return "off", "Not installed on this system"
         if sc.kind == "custom" and not mk.command_available(sc.command):
+            if sc.custom_id in mk.OPTIONAL and not sc.user_added:
+                return "off", "Its program isn't installed"
             return "error", "Command not found: " + sc.command
         if not live:
             return "off", "No key set"

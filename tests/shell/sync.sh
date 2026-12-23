@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/shell/sync.sh: the whole of sync.sh, twice, in a throwaway home with its own session bus and
+# tests/shell/sync.sh: the whole of sync.sh, twice (and once more over old keys), in a throwaway home with its own session bus and
 # settings database. Your desktop isn't touched: programs that reach outside the home (systemctl,
 # flatpak, curl, gnome-extensions, xdg-settings) are replaced by stand-ins that fail, as they would with no network and no systemd session.
 #
@@ -89,7 +89,46 @@ for key in "$SHELL_SCHEMA enabled-extensions" "$KEYS custom-keybindings"; do
     check "no duplicates in ${key#* }" no_duplicates $key
 done
 check "no stray staging folders" test -z "$(find .local/share/gnome-shell -maxdepth 1 -name '.mk-staging*')"
-quiet() { ! grep -hE 'line [0-9]+: |Traceback|unbound variable' first.log second.log; }
-check "no errors in either run" quiet
+
+# One key, one action: an install from before, with the keys the way older versions and GNOME left them
+export PYTHONPATH="$HOME/.local/share/mk-workstation/lib"
+WM=org.gnome.desktop.wm.keybindings
+no_clashes() { python3 -m mkworkstation check-shortcuts; }
+no_missing_tools() {      # what the Shortcuts window counts as "broken", for the tools MK installs itself
+    python3 - <<'PY'
+import sys
+import mkworkstation as mk
+bad = [s.label for s in mk.load_shortcuts() if s.kind == "custom" and s.custom_id not in mk.OPTIONAL
+       and s.command.startswith("~/.local/bin/") and not mk.command_available(s.command)]
+print(*bad, sep="\n", end="")
+sys.exit(bool(bad))
+PY
+}
+check "a fresh install has no two actions on one key" no_clashes
+check "every MK tool with a key is there" no_missing_tools
+check "no key is set for a program that isn't there" hasnt $KEYS custom-keybindings "${MINE/custom-mine/mk-spidey}"
+gsettings set org.gnome.mutter.keybindings toggle-tiled-right "['<Super>Right', '<Super>l']"
+gsettings reset $WM minimize
+gsettings reset $WM switch-group
+gsettings reset org.gnome.shell.keybindings toggle-message-tray
+gsettings set $KEYS custom-keybindings "$(gsettings get $KEYS custom-keybindings | sed "s|]|, '${MINE/mine/copyq}']|")"
+gsettings set "$KEYS.custom-keybinding:${MINE/mine/copyq}" binding '<Super>v'
+gsettings set "$KEYS.custom-keybinding:${MINE/mine/copyq}" command 'copyq toggle'
+sed -i '/screensaver$/d; / minimize$/d' .config/mk-workstation/shortcuts-applied
+check "the old keys do clash" eval '! no_clashes > /dev/null'
+check "a sync after that finishes" sync third.log
+check "no two actions on one key after it" no_clashes
+check "Super+L locks" has $KEYS screensaver '<Super>l'
+check "Super+Right still tiles" has org.gnome.mutter.keybindings toggle-tiled-right '<Super>Right'
+check "Super+H tiles left" has org.gnome.mutter.keybindings toggle-tiled-left '<Super>h'
+check "Minimize has its own key" has $WM minimize '<Super><Shift>h'
+check "Alt+\` switches this app's windows" has $WM switch-group '<Alt>Above_Tab'
+check "your own shortcut still stays" has "$KEYS.custom-keybinding:$MINE" binding '<Super>F12'
+
+for id in MkNotes MkNotesStudio; do
+    check "$id has its launcher and icon" test -f ".local/share/applications/io.github.mehulk.$id.desktop" -a -f ".local/share/icons/hicolor/scalable/apps/io.github.mehulk.$id.svg"
+done
+quiet() { ! grep -hE 'line [0-9]+: |Traceback|unbound variable' first.log second.log third.log; }
+check "no errors in any run" quiet
 (( BAD )) || echo "all passed"
 exit "$BAD"

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Notes Studio: a violet canvas with an ink stroke, a sticky note and a brush (MK Notes is the yellow notepad) -->
+  <rect x="10" y="18" width="108" height="98" rx="14" fill="#613583"/>
+  <rect x="10" y="12" width="108" height="98" rx="14" fill="#9141ac"/>
+  <rect x="20" y="22" width="88" height="78" rx="6" fill="#fdfcff"/>
+  <rect x="28" y="30" width="30" height="30" rx="3" fill="#f9f06b"/>
+  <path d="M34 40h18M34 48h12" stroke="#b5a642" stroke-width="3" stroke-linecap="round"/>
+  <path d="M28 86c10-18 16-18 20-6s10 10 18-4" fill="none" stroke="#1c71d8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="rotate(40 88 58)">
+    <rect x="82" y="14" width="12" height="46" rx="6" fill="#e66100"/>
+    <rect x="81" y="56" width="14" height="10" rx="2" fill="#9a9996"/>
+    <path d="M81 66h14c1 10-3 14-7 22-4-8-8-12-7-22z" fill="#1c71d8"/>
+  </g>
+</svg>

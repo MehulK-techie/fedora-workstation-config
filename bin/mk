@@ -472,10 +472,10 @@ case "${1:-help}" in
         ;;
 
     icon)
-        # mk icon [APP IMAGE | APP reset | list]   APP: companion notes timer shortcuts camera ocr
+        # mk icon [APP IMAGE | APP reset | list]   APP: companion notes notes-studio timer shortcuts camera ocr
         shift
         ICONS="$HOME/.config/mk-workstation/icons"
-        apps="companion notes timer shortcuts camera ocr"
+        apps="companion notes notes-studio timer shortcuts camera ocr"
         case "${1:-list}" in
             list)
                 echo "Apps: $apps"

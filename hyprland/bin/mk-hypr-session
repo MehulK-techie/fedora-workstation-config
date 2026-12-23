@@ -4,18 +4,36 @@
 #   mk-hypr-session start         run once by hyprland.lua at login: hand the session's
 #                                 environment to systemd and D-Bus, restart the portals so they
 #                                 see it, start the Secret Service (oo7) and a polkit agent
+#   mk-hypr-session stop          run by hyprland.lua at logout: take that environment back out, so
+#                                 a GNOME login right afterwards never sees it
+#   mk-hypr-session logout        close the apps and leave the session
 #   mk-hypr-session power-cycle   power-saver -> balanced -> performance -> power-saver
+#   mk-hypr-session night-light [K]   warm the screen until this is killed (4300 K by default)
 set -uo pipefail
 
 notify() { command -v notify-send > /dev/null && notify-send -a "MK" -e -t 1600 -h string:x-canonical-private-synchronous:mk-session "$@"; }
 
+# Everything handed over at login, so logout can take back exactly the same list
+SESSION_ENV=(WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP
+    HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM QT_WAYLAND_DISABLE_WINDOWDECORATION
+    ELECTRON_OZONE_PLATFORM_HINT GDK_BACKEND MOZ_ENABLE_WAYLAND XCURSOR_THEME XCURSOR_SIZE
+    KITTY_CONFIG_DIRECTORY)
+
+# once NAME CMD...: start a helper unless one is running already (same user, matched by its
+# command line), so nothing ever runs twice
+once() {
+    local pattern=$1
+    shift
+    command -v "$1" > /dev/null || return 0
+    pgrep -u "$UID" -f -- "$pattern" > /dev/null || setsid -f "$@" > /dev/null 2>&1
+}
+
 start_session() {
     # 1. Environment for D-Bus-activated and systemd user services (portals, oo7, apps that
     #    the launcher starts through D-Bus). Hyprland exports a few itself; these are the rest.
-    dbus-update-activation-environment --systemd \
-        WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP \
-        HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM ELECTRON_OZONE_PLATFORM_HINT \
-        XCURSOR_THEME XCURSOR_SIZE KITTY_CONFIG_DIRECTORY 2> /dev/null || true
+    # PATH and XDG_DATA_DIRS go too: apps started through D-Bus need ~/.local/bin and Flatpak's
+    # launchers as much as ones started from a terminal do.
+    dbus-update-activation-environment --systemd "${SESSION_ENV[@]}" PATH XDG_DATA_DIRS 2> /dev/null || true
 
     # 2. Portals. A portal left over from an earlier session still has the old environment
     #    (no WAYLAND_DISPLAY), which is what breaks screen sharing, file pickers and the dark
@@ -46,6 +64,39 @@ start_session() {
             fi
         done
     fi
+
+    # 5. Clipboard history, text and images. cliphist drops exact repeats itself.
+    once '^wl-paste --type text --watch' wl-paste --type text --watch cliphist store
+    once '^wl-paste --type image --watch' wl-paste --type image --watch cliphist store
+    once '^hyprpaper' hyprpaper
+    once '^hypridle' hypridle
+}
+
+stop_session() {
+    # Portals hold this session's display: stop them, so the next desktop starts its own.
+    systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-hyprland.service \
+        xdg-desktop-portal-gtk.service 2> /dev/null || true
+    systemctl --user unset-environment "${SESSION_ENV[@]}" 2> /dev/null || true
+    systemctl --user unmask --runtime swaync.service dunst.service mako.service > /dev/null 2>&1 || true
+}
+
+logout_session() {
+    # hyprshutdown asks each app to close first, so nothing unsaved is lost
+    if command -v hyprshutdown > /dev/null; then exec hyprshutdown; fi
+    hyprctl dispatch 'hl.dsp.exit()' > /dev/null
+}
+
+night_light() {
+    local kelvin=${1:-4300}
+    [[ "$kelvin" =~ ^[0-9]{4}$ ]] || kelvin=4300
+    if command -v hyprsunset > /dev/null; then exec hyprsunset -t "$kelvin"; fi
+    if command -v gammastep > /dev/null; then exec gammastep -P -O "$kelvin"; fi
+    if command -v wlsunset > /dev/null; then
+        # one temperature all day: a "night" that covers everything but a minute
+        exec wlsunset -T "$((kelvin + 1))" -t "$kelvin" -S 23:59 -s 00:00
+    fi
+    notify "Night Light" "Install gammastep first: sudo dnf install gammastep"
+    exit 3
 }
 
 power_cycle() {
@@ -70,6 +121,9 @@ power_cycle() {
 
 case "${1:-}" in
     start) start_session ;;
+    stop) stop_session ;;
+    logout) logout_session ;;
+    night-light) night_light "${2:-}" ;;
     power-cycle) power_cycle ;;
-    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

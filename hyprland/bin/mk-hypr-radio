@@ -1,0 +1,162 @@
+#!/usr/bin/python3
+"""mk-hypr-radio: Wi-Fi, Bluetooth and Airplane mode for the MK Hyprland session.
+
+  mk-hypr-radio status              one JSON object, read from NetworkManager, rfkill and BlueZ
+  mk-hypr-radio wifi on|off
+  mk-hypr-radio bluetooth on|off
+  mk-hypr-radio airplane on|off     on: every radio off; off: each radio back as it was before
+  mk-hypr-radio join SSID           connect; a password, if needed, is read from stdin
+
+Airplane mode is a mode you turn on, kept in ~/.local/state/mk-hyprland/airplane.json. "Wi-Fi is
+off" never means Airplane mode, and switching any radio back on by hand ends it.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "mk-hyprland/airplane.json"
+RFKILL = Path(os.environ.get("MK_RFKILL_DIR", "/sys/class/rfkill"))
+
+
+def run(*argv, timeout=8, stdin=None):
+    """Output of a command, or '' if it isn't there, fails or hangs."""
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=stdin,
+                           stdin=subprocess.DEVNULL if stdin is None else None,
+                           env={**os.environ, "LC_ALL": "C.UTF-8"})
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+    return p.returncode, p.stdout + (p.stderr if p.returncode else "")
+
+
+def fields(line):
+    """Split one `nmcli -t` line: ':' separates, '\\:' and '\\\\' are literal."""
+    return [re.sub(r"\\(.)", r"\1", f) for f in re.findall(r"(?:^|:)((?:\\.|[^:\\])*)", line)]
+
+
+def rfkill(kind):
+    """(present, blocked) for one kind of radio."""
+    states = []
+    for dev in RFKILL.glob("rfkill*"):
+        try:
+            if (dev / "type").read_text().strip() == kind:
+                states.append((dev / "soft").read_text().strip() == "1" or (dev / "hard").read_text().strip() == "1")
+        except OSError:
+            continue
+    return bool(states), bool(states) and all(states)
+
+
+def wifi_on():
+    return run("nmcli", "-t", "radio", "wifi")[1].strip() == "enabled" and not rfkill("wlan")[1]
+
+
+def bluetooth_on():
+    present, blocked = rfkill("bluetooth")
+    if not present or blocked:
+        return False
+    return "Powered: yes" in run("bluetoothctl", "show", timeout=3)[1]
+
+
+def status():
+    wifi, bt = wifi_on(), bluetooth_on()
+    out = {"wifiPresent": rfkill("wlan")[0], "wifi": wifi, "ssid": "", "signal": 0, "ethernet": False,
+           "btPresent": rfkill("bluetooth")[0], "bluetooth": bt, "airplane": False}
+    for line in run("nmcli", "-t", "-f", "TYPE,STATE", "device")[1].splitlines():
+        f = fields(line)
+        if f[0] == "wifi":
+            out["wifiPresent"] = True
+        if f[0] == "ethernet" and f[-1] == "connected":
+            out["ethernet"] = True
+    if wifi:
+        for line in run("nmcli", "-t", "-f", "IN-USE,SIGNAL,SSID", "device", "wifi", "list", "--rescan", "no")[1].splitlines():
+            f = fields(line)
+            if len(f) >= 3 and f[0] == "*":
+                out["ssid"], out["signal"] = f[2] or "Hidden network", int(f[1] or 0)
+    if STATE.exists():
+        if wifi or bt:
+            STATE.unlink(missing_ok=True)   # a radio came back: that ended it
+        else:
+            out["airplane"] = True
+    return out
+
+
+def set_wifi(on):
+    if on and rfkill("wlan")[1]:
+        run("rfkill", "unblock", "wlan")
+    return run("nmcli", "radio", "wifi", "on" if on else "off")[0]
+
+
+def set_bluetooth(on):
+    # Off is BlueZ's own "powered off", not an rfkill block: with a block, GNOME would show
+    # Airplane mode the next time you log in there with Wi-Fi off.
+    if not on:
+        return run("bluetoothctl", "power", "off", timeout=5)[0]
+    if rfkill("bluetooth")[1]:
+        run("rfkill", "unblock", "bluetooth")
+    code = 1
+    for _ in range(6):   # the adapter takes a moment to come back after an unblock
+        code = run("bluetoothctl", "power", "on", timeout=5)[0]
+        if code == 0:
+            break
+        time.sleep(0.4)
+    return code
+
+
+def set_airplane(on):
+    if on:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        before = {"wifi": wifi_on(), "bluetooth": bluetooth_on()}
+        set_wifi(False)
+        run("nmcli", "radio", "wwan", "off")
+        set_bluetooth(False)
+        run("rfkill", "block", "bluetooth")
+        STATE.write_text(json.dumps(before))
+        return 0
+    try:
+        before = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        before = {"wifi": True, "bluetooth": False}
+    STATE.unlink(missing_ok=True)
+    run("rfkill", "unblock", "bluetooth")
+    run("nmcli", "radio", "wwan", "on")
+    if before.get("wifi", True):
+        set_wifi(True)
+    if before.get("bluetooth"):
+        set_bluetooth(True)
+    else:
+        set_bluetooth(False)   # an unblock can switch it on by itself
+    return 0
+
+
+def join(ssid):
+    password = "" if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+    if password:
+        # --ask reads the password from stdin: it never appears in the process list
+        code, out = run("nmcli", "--ask", "device", "wifi", "connect", ssid, timeout=45, stdin=password + "\n")
+    else:
+        code, out = run("nmcli", "device", "wifi", "connect", ssid, timeout=45)
+    if code:
+        lines = [x for x in out.strip().splitlines() if x.strip()]
+        print(re.sub(r"^Error:\s*", "", lines[-1]) if lines else "Could not connect")
+    return 1 if code else 0
+
+
+def main(argv):
+    if argv == ["status"]:
+        print(json.dumps(status()))
+        return 0
+    if len(argv) == 2 and argv[0] == "join":
+        return join(argv[1])
+    actions = {"wifi": set_wifi, "bluetooth": set_bluetooth, "airplane": set_airplane}
+    if len(argv) == 2 and argv[0] in actions and argv[1] in ("on", "off"):
+        return actions[argv[0]](argv[1] == "on")
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

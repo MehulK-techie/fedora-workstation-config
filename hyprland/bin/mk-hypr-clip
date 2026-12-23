@@ -1,64 +1,171 @@
-#!/usr/bin/env bash
-# mk-hypr-clip: the Super+V clipboard menu for the MK Hyprland session (cliphist + fuzzel).
-#
-#   mk-hypr-clip            pick an entry: it goes back on the clipboard
-#   mk-hypr-clip --delete   pick an entry to remove from the history
-#   mk-hypr-clip --wipe     clear the whole history
-#
-# Type to search. Images show a thumbnail and their size; thumbnails are made once and cached
-# in ~/.cache/mk-hyprland/clip, so the menu opens at once. The list is read once when the menu
-# opens, so nothing moves under the pointer while you choose.
-set -euo pipefail
+#!/usr/bin/python3
+"""mk-hypr-clip: clipboard history for the MK Hyprland session (cliphist, plus pins).
 
-MODE=${1:-pick}
-CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/mk-hyprland/clip"
-mkdir -p "$CACHE"
+  mk-hypr-clip json          every entry as JSON, pins first (the shell's Super+V reads this)
+  mk-hypr-clip copy ID       put an entry back on the clipboard
+  mk-hypr-clip pin ID        keep an entry (pins survive "clear" and a reboot)
+  mk-hypr-clip unpin ID
+  mk-hypr-clip delete ID
+  mk-hypr-clip wipe          clear the history; pins stay
+  mk-hypr-clip menu          a plain fuzzel menu, for when the shell isn't running
 
-if [[ "$MODE" == --wipe ]]; then
-    cliphist wipe
-    rm -f "$CACHE"/*.png
-    notify-send -a "Clipboard" -e -t 1500 "Clipboard history cleared" || true
-    exit 0
-fi
+An ID is a cliphist number, or pin:NAME for a pinned entry.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
 
-# Pressing Super+V while a menu is open closes it (fuzzel only runs for MK's menus here).
-if pkill -u "$UID" -x fuzzel 2> /dev/null; then
-    exit 0
-fi
+PINS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "mk-hyprland/pins"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "mk-hyprland/clip"
+IMAGE = re.compile(r"^\[\[ binary data (.+) (png|jpe?g|webp|bmp|gif) (\d+x\d+) \]\]$")
+LIMIT = 250
 
-mapfile -t ENTRIES < <(cliphist list | head -n 200)
-(( ${#ENTRIES[@]} )) || { notify-send -a "Clipboard" -e -t 1500 "Clipboard history is empty" || true; exit 0; }
 
-menu() {
-    local line id rest thumb
-    for line in "${ENTRIES[@]}"; do
-        id=${line%%$'\t'*}
-        rest=${line#*$'\t'}
-        if [[ "$rest" =~ ^\[\[\ binary\ data\ (.*)\ (png|jpe?g|webp|bmp|gif)\ ([0-9]+x[0-9]+)\ \]\]$ ]]; then
-            thumb="$CACHE/$id.png"
-            if [[ ! -s "$thumb" ]]; then
-                printf '%s\n' "$line" | cliphist decode > "$thumb.tmp" 2> /dev/null && mv -f "$thumb.tmp" "$thumb"
-            fi
-            printf 'Image  %s  ·  %s\0icon\x1f%s\n' "${BASH_REMATCH[3]}" "${BASH_REMATCH[1]}" "$thumb"
-        else
-            # one line of preview, tabs and runs of spaces squeezed
-            printf '%s\n' "$(printf '%s' "$rest" | tr '\t' ' ' | tr -s ' ' | cut -c 1-120)"
-        fi
-    done
-}
+def cliphist(*args, data=None):
+    try:
+        return subprocess.run(["cliphist", *args], input=data, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, check=False).stdout
+    except OSError:
+        return b""
 
-PROMPT="  "
-[[ "$MODE" == --delete ]] && PROMPT="Delete  "
-INDEX=$(menu | fuzzel --dmenu --index --prompt="$PROMPT" --width=48 --lines=10 2> /dev/null) || exit 0
-[[ "$INDEX" =~ ^[0-9]+$ ]] || exit 0
-CHOSEN=${ENTRIES[$INDEX]}
 
-if [[ "$MODE" == --delete ]]; then
-    printf '%s\n' "$CHOSEN" | cliphist delete
-    rm -f "$CACHE/${CHOSEN%%$'\t'*}.png"
-else
-    printf '%s\n' "$CHOSEN" | cliphist decode | wl-copy
-fi
+def history():
+    rows = []
+    for line in cliphist("-preview-width", "300", "list").split(b"\n")[:LIMIT]:
+        num, tab, text = line.partition(b"\t")
+        if tab and num.isdigit():
+            rows.append((num.decode(), text.decode("utf-8", "replace")))
+    return rows
 
-# Thumbnails of entries no longer in the history go.
-find "$CACHE" -name '*.png' -mtime +7 -delete 2> /dev/null || true
+
+def decode(num):
+    return cliphist("decode", data=f"{num}\t".encode())
+
+
+def pin_path(ident):
+    name = ident.removeprefix("pin:")
+    if not re.fullmatch(r"[0-9a-f]{16}\.(txt|png|jpg|jpeg|webp|bmp|gif)", name):
+        raise SystemExit(f"mk-hypr-clip: no such pin: {ident}")
+    return PINS / name
+
+
+def private_dir(path):
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o700)   # what you copy is nobody else's business
+
+
+def entries():
+    out, pinned_text = [], set()
+    if PINS.is_dir():
+        for p in sorted(PINS.iterdir(), key=lambda p: -p.stat().st_mtime):
+            if p.suffix == ".txt":
+                text = p.read_text(errors="replace")
+                pinned_text.add(text.strip())
+                out.append({"id": f"pin:{p.name}", "kind": "text", "text": " ".join(text.split())[:300], "pinned": True})
+            elif re.fullmatch(r"\.(png|jpe?g|webp|bmp|gif)", p.suffix):
+                out.append({"id": f"pin:{p.name}", "kind": "image", "text": "Pinned image", "thumb": str(p), "pinned": True})
+    private_dir(CACHE)
+    keep = set()
+    for num, text in history():
+        m = IMAGE.match(text)
+        if m:
+            thumb = CACHE / f"{num}.{m[2]}"
+            if not thumb.exists():
+                tmp = thumb.with_suffix(".tmp")
+                tmp.write_bytes(decode(num))
+                tmp.replace(thumb)
+            keep.add(thumb.name)
+            out.append({"id": num, "kind": "image", "text": f"{m[3].replace('x', ' × ')}\n{m[1]}", "thumb": str(thumb), "pinned": False})
+        elif text.strip() and text.strip() not in pinned_text:
+            out.append({"id": num, "kind": "text", "text": " ".join(text.split()), "pinned": False})
+    for old in CACHE.iterdir():
+        if old.name not in keep and time.time() - old.stat().st_mtime > 60:
+            old.unlink(missing_ok=True)
+    return out
+
+
+def content(ident):
+    """(bytes, mime type or None) of an entry."""
+    if ident.startswith("pin:"):
+        p = pin_path(ident)
+        data = p.read_bytes()
+        kind = p.suffix[1:]
+        return data, None if kind == "txt" else "image/" + kind.replace("jpg", "jpeg")
+    if not ident.isdigit():
+        raise SystemExit(f"mk-hypr-clip: not an entry: {ident}")
+    text = dict(history()).get(ident)
+    if text is None:
+        raise SystemExit("mk-hypr-clip: that entry is gone")
+    m = IMAGE.match(text)
+    return decode(ident), "image/" + m[2].replace("jpg", "jpeg") if m else None
+
+
+def copy(ident):
+    data, mime = content(ident)
+    # stdout/stderr closed: wl-copy stays running to serve the clipboard and would keep the pipe open
+    return subprocess.run(["wl-copy", *(["--type", mime] if mime else [])], input=data,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode
+
+
+def pin(ident):
+    if ident.startswith("pin:"):
+        return 0
+    data, mime = content(ident)
+    if not data:
+        return 1
+    private_dir(PINS)
+    ext = mime.split("/")[1] if mime else "txt"
+    (PINS / f"{hashlib.sha256(data).hexdigest()[:16]}.{ext}").write_bytes(data)
+    return 0
+
+
+def delete(ident):
+    if ident.startswith("pin:"):
+        pin_path(ident).unlink(missing_ok=True)
+    elif ident.isdigit():
+        cliphist("delete", data=f"{ident}\t".encode())
+    return 0
+
+
+def menu():
+    # Super+V again closes the menu
+    if subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "fuzzel"], check=False).returncode == 0:
+        return 0
+    rows = entries()
+    if not rows:
+        subprocess.run(["notify-send", "-a", "Clipboard", "-e", "-t", "1500", "The clipboard history is empty"], check=False)
+        return 0
+    lines = []
+    for r in rows:
+        text = r["text"].replace("\n", "  ")[:120].replace("\0", "")
+        lines.append(f"Image  {text}\0icon\x1f{r['thumb']}" if r["kind"] == "image" else text)
+    p = subprocess.run(["fuzzel", "--dmenu", "--index", "--width=48", "--lines=10"], input="\n".join(lines),
+                       text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    choice = p.stdout.strip()
+    return copy(rows[int(choice)]["id"]) if choice.isdigit() else 0
+
+
+def main(argv):
+    verb, rest = (argv[0] if argv else "menu"), argv[1:]
+    if verb == "json":
+        print(json.dumps(entries()))
+        return 0
+    if verb == "wipe":
+        cliphist("wipe")
+        return 0
+    if verb == "menu":
+        return menu()
+    actions = {"copy": copy, "pin": pin, "unpin": delete, "delete": delete}
+    if verb in actions and len(rest) == 1:
+        return actions[verb](rest[0])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

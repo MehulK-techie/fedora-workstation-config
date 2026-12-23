@@ -4,6 +4,7 @@
 
 ### Clipboard, Super+Tab, Overview, island, notes, keys
 - **The Clipboard Deck and the calendar's Recent Clipboard take clicks.** The deck stopped the press on its way to its own cards, so only the keyboard worked; one damaged history entry also kept it from opening at all. `Super+V` now closes the deck too, and works while a top-bar menu is open. A pick copies, highlights, closes, gives the window its focus back and says "Copied". The calendar's shelf has four equal tiles with whole pictures. The wallpaper grid and Alt+Tab had the same dead clicks.
+- **A folded stack of notifications** in the calendar no longer shows the text of the ones behind through the front one.
 - **Super+Tab is one pane of glass** with 56 px icons and a single outline that glides. An app with several windows shows how many; Down (or a click on the number) opens live previews of them, Left and Right pick one, Enter or letting go of Super opens it, Up or Esc folds them away.
 - **The Overview shows your wallpaper, blurred and dimmed** (`overviewBlur.js`), on every screen; it follows the wallpaper and the monitors, and is rebuilt after the graphics memory is lost in sleep.
 - **The song is in the centre capsule** (`nowPlaying.js`): cover and title beside the time, Previous / Play / Next under the pointer, the full player on a click. It's no longer repeated on the right, and it goes at once when the player pauses or quits.

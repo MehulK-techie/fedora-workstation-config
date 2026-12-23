@@ -2,6 +2,7 @@
 """mk-hypr-radio: Wi-Fi, Bluetooth and Airplane mode for the MK Hyprland session.
 
   mk-hypr-radio status              one JSON object, read from NetworkManager, rfkill and BlueZ
+  mk-hypr-radio is wifi|bluetooth|airplane     prints true or false
   mk-hypr-radio wifi on|off
   mk-hypr-radio bluetooth on|off
   mk-hypr-radio airplane on|off     on: every radio off; off: each radio back as it was before
@@ -140,6 +141,9 @@ def join(ssid):
     else:
         code, out = run("nmcli", "device", "wifi", "connect", ssid, timeout=45)
     if code:
+        if "ecrets were required" in out or "property is invalid" in out:
+            print("That password didn't work" if password else "This network needs a password")
+            return 1
         lines = [x for x in out.strip().splitlines() if x.strip()]
         print(re.sub(r"^Error:\s*", "", lines[-1]) if lines else "Could not connect")
     return 1 if code else 0
@@ -148,6 +152,9 @@ def join(ssid):
 def main(argv):
     if argv == ["status"]:
         print(json.dumps(status()))
+        return 0
+    if len(argv) == 2 and argv[0] == "is" and argv[1] in ("wifi", "bluetooth", "airplane"):
+        print("true" if status()[argv[1]] else "false")
         return 0
     if len(argv) == 2 and argv[0] == "join":
         return join(argv[1])

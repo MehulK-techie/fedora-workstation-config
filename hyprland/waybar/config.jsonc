@@ -52,7 +52,7 @@
     "format-wifi": "Wi-Fi",
     "format-ethernet": "LAN",
     "format-disconnected": "Offline",
-    "format-disabled": "Airplane",
+    "format-disabled": "Wi-Fi off",
     "tooltip-format-wifi": "{essid}  {signalStrength}%\n{ipaddr}",
     "tooltip-format-ethernet": "{ifname}\n{ipaddr}",
     "on-click": "swaync-client -t -sw",
@@ -72,7 +72,7 @@
     "states": { "warning": 25, "critical": 12 },
     "format": "{capacity}%",
     "format-charging": "+{capacity}%",
-    "format-plugged": "={capacity}%",
+    "format-plugged": "{capacity}%",
     "tooltip-format": "{timeTo}\n{power:.1f} W",
     "on-click": "swaync-client -t -sw"
   }

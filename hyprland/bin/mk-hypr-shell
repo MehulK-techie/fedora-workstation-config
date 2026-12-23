@@ -9,6 +9,7 @@
 #   mk-hypr-shell simple        use the simple desktop now
 #   mk-hypr-shell open NAME     open a panel: launcher, overview, island, quick, calendar, pulse,
 #                               clipboard, emoji, snap, shortcuts, power
+#   mk-hypr-shell dnd         turn Do Not Disturb on or off
 #   mk-hypr-shell status        ready, simple or stopped
 #   mk-hypr-shell log           its messages since it last started
 #
@@ -21,7 +22,7 @@ BIN="$HOME/.local/bin"
 mkdir -p "$RUN"
 
 QS=$(command -v qs || command -v quickshell || true)
-ipc() { [[ -n "$QS" ]] && timeout 3 "$QS" -p "$DIR" ipc call mk "$@" 2> /dev/null; }
+ipc() { [[ -n "$QS" ]] && timeout 5 "$QS" -p "$DIR" ipc --any-display call mk "$@" 2> /dev/null; }
 detached() { setsid -f "$@" > /dev/null 2>&1 9>&-; }
 running() { pgrep -u "$UID" -x "$1" > /dev/null; }
 
@@ -159,7 +160,8 @@ case "${1:-}" in
         simple
         ;;
     open) open_panel "${2:?which panel?}" ;;
+    dnd) if [[ -e "$RUN/ready" ]]; then ipc toggleDnd; else exec swaync-client -d -sw; fi ;;
     status) if [[ -e "$RUN/ready" ]]; then echo ready; elif [[ -e "$RUN/simple" ]]; then echo simple; else echo stopped; fi ;;
     log) cat "$RUN/log" 2> /dev/null; [[ -e "$RUN/crash.log" ]] && { echo "--- last crash"; cat "$RUN/crash.log"; } ;;
-    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

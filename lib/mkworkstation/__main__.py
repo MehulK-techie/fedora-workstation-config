@@ -38,11 +38,11 @@ def _list():
         print(kind.upper())
         for item in data[kind]:
             mark = "[x]" if item.get("done") else ("[ ]" if kind == "tasks" else " - ")
-            pin = "📌 " if item.get("pinned") else ""
+            pin = "(pinned) " if item.get("pinned") else ""
             when = companion.describe(item)
             label = (item.get(field) or item.get("body", "")).strip().splitlines()
             print(f"  {mark} {pin}{label[0][:70] if label else 'Untitled'}"
-                  + (f"   ⏰ {when}" if when else ""))
+                  + (f"   {when}" if when else ""))
 
 
 if __name__ == "__main__":

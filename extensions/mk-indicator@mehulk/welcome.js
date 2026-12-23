@@ -685,18 +685,18 @@ export class Welcome {
         const todo = conf.TASKS !== 'off' ? agenda() : {pinned: [], next: null};
         if (todo.pinned.length) {
             const shown = todo.pinned.slice(0, 2).join(' · ');
-            extra.push(`📌 ${shown}${todo.pinned.length > 2 ? `  +${todo.pinned.length - 2} more` : ''}`);
+            extra.push(`Pinned: ${shown}${todo.pinned.length > 2 ? `  +${todo.pinned.length - 2} more` : ''}`);
         }
         if (todo.next)
-            extra.push(`⏰ ${todo.next.at}  ${todo.next.text}`);
+            extra.push(`Next: ${todo.next.at}  ${todo.next.text}`);
         // The birthday countdown: at the first greeting of the day (and in
         // "Play it now").
         const countdown = conf.BIRTHDAY_COUNTDOWN !== 'off' ? birthdayCountdown(conf) : null;
         if (countdown && (force || firstToday))
-            extra.push(`🎂 ${countdown}`);
+            extra.push(countdown);
         const battery = batteryHint();
         if (battery)
-            extra.push(`🔋 ${battery}`);
+            extra.push(battery);
         const duration = 3600;
         this._light.play({greeting, subtitle: conf.SUBTITLE !== 'off', duration, extra});
         if (voicePath) {
@@ -808,6 +808,8 @@ export class Welcome {
         for (const [source, id] of this._sourceIds ?? [])
             source.disconnect(id);
         this._sourceIds = null;
+        // (GNOME leaves a toggle's menu to the garbage collector, which never frees its items)
+        this._toggle?.menu.destroy();
         this._toggle?.destroy();
         this._toggle = null;
         this._indicator?.destroy();

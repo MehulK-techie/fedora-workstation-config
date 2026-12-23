@@ -207,7 +207,7 @@ def unlock_app(app_id):
         if item_file("app", app_id).exists():
             def check(pw):
                 return item_open("app", app_id, pw) == "mk-lock"
-        return auth.ask(f"Open {name}", check, placeholder="The app's password")[0]
+        return auth.ask(f"Open {name}", check, placeholder="The app's password", slow_check=True)[0]
     if item_file("app", app_id).exists():
         for _attempt in range(3):
             how, pw = ask_password("MK Lock", f"Password for {app_id}")
@@ -268,7 +268,7 @@ def folder_key_gui(auth, path):
             auth.GLib.idle_add(callback, ok, result.stdout if ok else None)
         threading.Thread(target=work, daemon=True).start()
     ok, payload = auth.ask(f"Open {path.name}", check, placeholder="The folder's password",
-                           face=False, fingerprint=False, system=system)
+                           face=False, fingerprint=False, system=system, slow_check=True)
     key = found.get("key") or payload
     if not ok or not key:
         die("Not confirmed; the folder stays closed.")

@@ -7,7 +7,7 @@
 #   1. fingerprint PAM: authselect's with-fingerprint (sudo, polkit, the lock
 #      screen's gdm-fingerprint) and the fprintd service
 #   2. Howdy left behind: when an upgrade removed Howdy (Fedora 45 does), sudo
-#      and polkit still name pam_howdy.so, a module that's gone; those lines
+#      and polkit still name pam_howdy.so (or Howdy 2's pam_python.so), a module that's gone; those lines
 #      are taken out (a backup of each file first) so every prompt stops
 #      logging "PAM adding faulty module". register-face.sh puts them back
 #      once Howdy is installed again.
@@ -27,13 +27,8 @@ fi
 USER_NAME=${SUDO_USER:-}
 WARN=()
 
-# a backup next to FILE, never over an existing one (.bak, then .bak-YYYYmmdd-HHMMSS)
-backup() {
-    local f=$1 b="$1.bak"
-    [[ -e "$b" ]] && b="$1.bak-$(date +%Y%m%d-%H%M%S)"
-    cp -a "$f" "$b"
-    echo "    (backup: $b)"
-}
+# shellcheck source=../core/pam.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/core/pam.sh"
 
 echo "==> 1/3 Fingerprint sign-in"
 if ! authselect current 2> /dev/null | grep -q with-fingerprint; then
@@ -56,16 +51,10 @@ fi
 systemctl try-restart fprintd.service 2> /dev/null || true
 
 echo "==> 2/3 Howdy leftovers"
+pam_howdy_leftovers /etc/pam.d/{sudo,polkit-1,gdm-password,login}
 if [[ -e /usr/lib64/security/pam_howdy.so || -e /usr/lib/security/pam_howdy.so ]]; then
     echo "    [ok] Howdy is installed; its PAM lines stay"
 else
-    for pam in /etc/pam.d/sudo /etc/pam.d/polkit-1 /etc/pam.d/gdm-password /etc/pam.d/login; do
-        if [[ -f "$pam" ]] && grep -qE '^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so' "$pam"; then
-            backup "$pam"
-            sed -i -E '/^[[:space:]]*-?auth[[:space:]].*pam_howdy\.so/d' "$pam"
-            echo "    [+] ${pam##*/}: removed pam_howdy.so (the module is gone)"
-        fi
-    done
     echo "    Howdy isn't installed (Fedora 45 removed it); see docs/FACE-UNLOCK.md"
 fi
 

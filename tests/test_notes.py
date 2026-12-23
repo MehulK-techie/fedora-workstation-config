@@ -119,6 +119,110 @@ class VaultLocation(unittest.TestCase):
         with self.assertRaises(ValueError):
             vault.restore("../../etc/passwd")
 
+    def test_half_a_save_never_reaches_the_note(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        rel = vault.create("", "Plan", "every word")
+        real = os.replace
+        os.replace = lambda *_a: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+        try:
+            with self.assertRaises(OSError):
+                vault.write(rel, "half")
+        finally:
+            os.replace = real
+        self.assertEqual(vault.read(rel), "every word")
+        self.assertEqual([p.name for p in vault.root.glob(".*tmp")], [])
+
+    def test_the_layout_follows_its_note(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        rel = vault.create("", "Trip", "x")
+        vault.write_sidecar(rel, {"images": [1]})
+        moved = vault.rename(rel, new_title="Journey")
+        self.assertEqual(vault.read_sidecar(moved), {"images": [1]})
+        vault.delete(moved)
+        fresh = vault.create("", "Journey", "")
+        self.assertEqual(fresh, moved)
+        self.assertEqual(vault.read_sidecar(fresh), {})          # a new note is never the deleted one
+        self.assertEqual([n["rel"] for n in vault.trashed()], ["Journey.md"])
+        back = vault.restore("Journey.md")
+        self.assertEqual(back, "Journey 2.md")
+        self.assertEqual(vault.read_sidecar(back), {"images": [1]})
+
+    def test_a_deleted_note_stays_deleted(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        rel = vault.create("", "Gone", "x")
+        vault.delete(rel)
+        vault.create("", "Another", "y")
+        self.assertNotIn("Gone.md", [n["rel"] for n in self.nv.Vault(str(self.home / "v")).notes()])
+
+    def test_titles_that_look_alike_keep_their_own_layout(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        self.assertNotEqual(vault.sidecar("a b.md"), vault.sidecar("a_b.md"))
+        self.assertNotEqual(vault.sidecar("\u0928\u094b\u091f.md"), vault.sidecar("\u0918\u0930\u092e.md"))
+
+    def test_an_older_layout_file_is_found(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        old = vault.root / ".mknotes_v3" / "Work_My_plan.md.json"
+        old.parent.mkdir(exist_ok=True)
+        old.write_text('{"tables": [2]}')
+        self.assertEqual(vault.read_sidecar("Work/My plan.md"), {"tables": [2]})
+
+    def test_a_damaged_layout_falls_back_to_the_one_before(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        vault.write_sidecar("A.md", {"n": 1})
+        vault.write_sidecar("A.md", {"n": 2})
+        vault.sidecar("A.md").write_text('{"n": ')
+        self.assertEqual(vault.read_sidecar("A.md"), {"n": 1})
+        vault.write_sidecar("A.md", {"n": 3})                    # (the damaged one didn't become the backup)
+        vault.sidecar("A.md").write_text("")
+        self.assertEqual(vault.read_sidecar("A.md"), {"n": 1})
+
+    def test_pictures_never_overwrite_each_other(self):
+        vault = self.nv.Vault(str(self.home / "v"))
+        a, b = vault.save_attachment(b"1", ".png", "Shot"), vault.save_attachment(b"2", ".png", "Shot")
+        self.assertNotEqual(a, b)
+        self.assertEqual(vault.path(a).read_bytes(), b"1")
+
+    def test_an_untouched_journal_page_is_recognised(self):
+        day = datetime(2026, 12, 22)
+        page = self.nv.journal_text(day)
+        self.assertIn("Tuesday, 22 December 2026", page)
+        self.assertTrue(self.nv.journal_untouched(page, "2026-12-22"))
+        self.assertTrue(self.nv.journal_untouched(ed.plain_checklist(page), "2026-12-22"))
+        self.assertTrue(self.nv.journal_untouched("# Tuesday, 22 December 2026\n\n## Tasks\n- [ ] \n\n## Notes\n",
+                                                  "2026-12-22"))
+        self.assertFalse(self.nv.journal_untouched(page + "slept well", "2026-12-22"))
+        self.assertFalse(self.nv.journal_untouched(page.replace("- [ ] ", "- [ ] call Sam", 1), "2026-12-22"))
+
+
+class Clipboard(unittest.TestCase):
+    def test_what_a_paste_is(self):
+        self.assertEqual(ed.paste_kind(["image/png"]), "image")                      # a screenshot
+        self.assertEqual(ed.paste_kind(["text/html", "image/png"]), "image")         # a browser's picture
+        self.assertEqual(ed.paste_kind(["text/plain;charset=utf-8", "text/html", "image/png"]), "text")  # cells
+        self.assertEqual(ed.paste_kind(["text/uri-list", "text/plain", "image/png"]), "files")
+        self.assertEqual(ed.paste_kind(["text/plain"]), "text")
+        self.assertEqual(ed.paste_kind([], has_texture=True), "image")
+        self.assertEqual(ed.paste_kind([]), "text")
+
+
+class StudioMarkdown(unittest.TestCase):
+    def test_lines(self):
+        self.assertEqual(ed.line_markdown("h2", [("Plan", set())]), "## Plan")
+        self.assertEqual(ed.line_markdown("body", [("a ", set()), ("bold ", {"bold"}), ("b", set())]), "a **bold** b")
+        self.assertEqual(ed.line_markdown("body", [("\u2610 pack", set())]), "- [ ] pack")
+        self.assertEqual(ed.line_markdown("body", [("  \u2022 x", {"italic"})]), "  - *x*")
+        self.assertEqual(ed.line_markdown("h1", [("Big", {"bold"})]), "# Big")
+
+    def test_marks_come_back(self):
+        for styles in ({"bold"}, {"italic"}, {"strike"}, {"underline"}, {"bold", "italic"}):
+            line = ed.line_markdown("body", [("one ", set()), ("two", styles), (" three", set())])
+            text, spans = ed.inline_styles(line)
+            self.assertEqual(text, "one two three", line)
+            self.assertEqual({(n, a, z) for n, a, z in spans}, {(n, 4, 7) for n in styles}, line)
+
+    def test_arithmetic_is_not_italic(self):
+        self.assertEqual(ed.inline_styles("2 * 3 * 4"), ("2 * 3 * 4", []))
+
 
 if __name__ == "__main__":
     unittest.main()

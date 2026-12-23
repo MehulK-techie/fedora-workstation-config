@@ -15,19 +15,14 @@ Thanks for helping. MK Workstation changes real systems (packages, PAM, GNOME se
 ## Checks
 
 ```bash
-sudo dnf install -y ShellCheck just
-just check
+sudo dnf install -y ShellCheck just xorg-x11-server-Xvfb dbus-daemon
+just test                  # scripts, Python, JavaScript, settings schemas, unit tests
+just test --gui --shell    # and the apps' windows, both extensions, and sync.sh, all in throwaway homes
 ```
 
-This runs `bash -n` and ShellCheck on every shell script and a syntax check on the Python tools. GitHub Actions runs the same check on every push. When you add a script, add it to `scripts/lint.sh`.
+GitHub Actions runs both on every push, the second in a Fedora 45 container. If you fix a bug, add a check that fails without the fix, and a line in [docs/REGRESSION-CHECKLIST.md](docs/REGRESSION-CHECKLIST.md).
 
-Test desktop changes without touching your own settings by pointing dconf at a throwaway database:
-
-```bash
-printf 'user-db:mktest\n' > /tmp/mktest.profile
-DCONF_PROFILE=/tmp/mktest.profile ./sync.sh   # run twice: the second run must change nothing
-DCONF_PROFILE=/tmp/mktest.profile dconf reset -f /
-```
+`tests/shell/sync.sh` runs the whole of `sync.sh` twice without touching your own settings: the second run must change nothing.
 
 ## Where things go
 
@@ -41,7 +36,7 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit.
 | An extension or its settings | Enable and tune it, then `mk export` (writes `config/`) |
 | A system-level step | `setup.sh` |
 | Face unlock | `register-face.sh` |
-| A desktop tool | `bin/`, plus `scripts/lint.sh`; shared Python logic goes in `lib/mkworkstation` |
+| A desktop tool | `bin/`; shared Python logic goes in `lib/mkworkstation` |
 | Something in the top bar, dock or Alt+Tab | `extensions/mk-indicator@mehulk/` |
 
 ## Commits and pull requests

@@ -96,7 +96,9 @@ case "${1:-scan}" in
 esac
 
 
-if [[ "$mode" == deep ]]; then
+if [[ "$mode" == virus ]]; then
+    echo "${bold}MK virus scan${off}  ${dim}(recent downloads and running programs; under a minute)${off}"
+elif [[ "$mode" == deep ]]; then
     echo "${bold}MK security check, deep${off}  ${dim}(confirm it's you; a few minutes at low priority)${off}"
 else
     echo "${bold}MK security check${off}  ${dim}(a few seconds)${off}"
@@ -107,7 +109,7 @@ if (( status == 126 || status == 127 )) || [[ -z "$report" ]]; then
     echo "Not confirmed, or the scan couldn't run." >&2
     exit 1
 fi
-report+=$'\n'"$(user_checks)"
+[[ "$mode" == virus ]] || report+=$'\n'"$(user_checks)"
 
 score=100 lynis="" fixes=()
 passes=() findings=() notes=()
@@ -124,7 +126,7 @@ while IFS="|" read -r kind a b c d e; do
             esac
             findings+=("${colour}${label}${off}  ${bold}${c}${off}"$'\n'"        ${dim}${d}${off}")
             # Only fix commands MK knows are ever shown.
-            [[ "$e" =~ ^mk\ security\ fix\ (selinux|firewall|updates|autoupdates|ssh|permissions|sharing|lock)$ ]] && fixes+=("$e")
+            [[ "$e" =~ ^mk\ security\ fix\ (selinux|firewall|firewall-ports|llmnr|updates|autoupdates|ssh|permissions|sharing|lock)$ ]] && fixes+=("$e")
             ;;
     esac
 done <<< "$report"
@@ -140,7 +142,8 @@ else colour=$red verdict="Needs attention"
 fi
 
 echo
-printf '  Score  %s%s%d / 100%s  %s\n' "$colour" "$bold" "$score" "$off" "$verdict"
+# (a virus scan is one check: it says nothing about the rest, so it gets no score)
+[[ "$mode" == virus ]] || printf '  Score  %s%s%d / 100%s  %s\n' "$colour" "$bold" "$score" "$off" "$verdict"
 [[ -n "$lynis" ]] && printf '  %s(includes Lynis hardening index %s)%s\n' "$dim" "$lynis" "$off"
 echo
 for f in "${findings[@]}"; do printf '  %s\n' "$f"; done

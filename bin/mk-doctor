@@ -76,6 +76,17 @@ while IFS= read -r uuid; do
     esac
 done < <(gnome-extensions list --enabled 2>/dev/null)
 
+gnome=$(gnome-shell --version 2>/dev/null | grep -oE '[0-9]+' | head -n 1)
+for uuid in mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com; do
+    meta="$HOME/.local/share/gnome-shell/extensions/$uuid/metadata.json"
+    [[ -n "$gnome" && -f "$meta" ]] || continue
+    if python3 -c 'import json, sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))["shell-version"])' "$meta" "$gnome" 2>/dev/null; then
+        ok "${uuid%%@*} is made for GNOME $gnome"
+    else
+        warn "${uuid%%@*} doesn't list GNOME $gnome, so GNOME won't load it" "Run: mk update"
+    fi
+done
+
 section "Keyboard shortcuts"
 if [[ "$(gsettings get org.gnome.shell.window-switcher current-workspace-only 2>/dev/null)" == "false" ]]; then
     ok "Alt+Tab shows windows from all workspaces"
@@ -115,6 +126,42 @@ if (( ${#clashes[@]} )); then
     done
 else
     ok "No shortcut conflicts"
+fi
+
+section "Sign-in and security"
+# Each PAM file that asks for a password: every module it names exists, and a password still works.
+pam_dir=${MK_PAM_DIR:-/etc/pam.d}
+read -ra module_dirs <<< "${MK_PAM_MODULES:-/usr/lib64/security /usr/lib/security}"
+pam_bad=0
+for name in gdm-password sudo login polkit-1 system-auth; do
+    file="$pam_dir/$name"
+    [[ -r "$file" ]] || file="/usr/lib/pam.d/$name"
+    [[ -r "$file" ]] || continue
+    while read -r module; do
+        [[ "$module" == /* && -e "$module" ]] && continue
+        for dir in "${module_dirs[@]}"; do [[ -e "$dir/$module" ]] && continue 2; done
+        case "$module" in
+            *howdy*|*pam_python*) fix="A leftover of Howdy: sudo ./scripts/repair-biometrics.sh" ;;
+            *) fix="Find its package: dnf provides '*/${module##*/}'" ;;
+        esac
+        warn "$name asks for $module, which isn't installed" "$fix"
+        pam_bad=1
+    done < <(awk '$1 !~ /^[-#]/ { for (i = 2; i <= NF; i++) if ($i ~ /^[^=]*\.so$/) { print $i; break } }' "$file" | sort -u)
+    if ! grep -qE '^[[:space:]]*-?auth[[:space:]]+.*(pam_unix\.so|system-auth|password-auth)' "$file"; then
+        warn "$name has no password line" "Keep a root terminal open and restore $file.bak, or run: sudo authselect apply-changes"
+        pam_bad=1
+    fi
+done
+# (end of the PAM checks)
+(( pam_bad )) || ok "Sign-in files: every module is installed and your password works everywhere"
+if command -v getenforce &>/dev/null; then
+    mode=$(getenforce 2>/dev/null)
+    if [[ "$mode" == Enforcing ]]; then ok "SELinux is enforcing"; else warn "SELinux is $mode" "Run: mk security fix selinux"; fi
+fi
+if systemctl is-active --quiet firewalld 2>/dev/null; then
+    ok "The firewall is on"
+else
+    warn "The firewall is off" "Run: sudo systemctl enable --now firewalld"
 fi
 
 section "Face unlock"
@@ -218,12 +265,55 @@ if [[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" == LENOVO ]]; then
     if [[ -x /usr/local/libexec/mk-legion-helper ]]; then ok "mk legion helper installed"; else warn "mk legion helper isn't installed" "Run: sudo ./scripts/setup-legion.sh"; fi
 fi
 
+section "Clipboard and camera"
+if command -v wl-copy &>/dev/null && command -v wl-paste &>/dev/null; then
+    ok "Clipboard tools installed (wl-clipboard)"
+else
+    warn "wl-clipboard isn't installed (mk's copy commands and OCR need it)" "Run: sudo dnf install wl-clipboard"
+fi
+clips="${XDG_CACHE_HOME:-$HOME/.cache}/mk-workstation/clipboard"
+if [[ -d "$clips" ]]; then
+    if [[ "$(stat -c %a "$clips")" == 700 ]]; then ok "Clipboard history is readable by you only"; else warn "Other accounts can list your clipboard history" "Run: chmod 700 '$clips'"; fi
+fi
+if compgen -G "/dev/video*" > /dev/null; then
+    # one webcam shows up as several nodes: only those that capture video have a picture
+    capture=() locked=()
+    for node in /dev/video*; do
+        if [[ ! -r "$node" || ! -w "$node" ]]; then locked+=("$node"); continue; fi
+        if v4l2-ctl -d "$node" --info 2>/dev/null | sed -n '/Device Caps/,$p' | grep -q 'Video Capture'; then capture+=("$node"); fi
+    done
+    if (( ${#capture[@]} )); then
+        ok "Camera: ${capture[*]}"
+    elif (( ${#locked[@]} )); then
+        warn "You can't open the camera (${locked[*]})" "Log in at this computer's own screen: access goes to whoever sits at it"
+    elif ! command -v v4l2-ctl &>/dev/null; then
+        warn "v4l2-ctl isn't installed, so the camera can't be checked" "Run: sudo dnf install v4l-utils"
+    else
+        warn "Camera nodes found, but none gives a picture" "Check the camera's shutter or privacy key, then: v4l2-ctl --list-devices"
+    fi
+else
+    ok "No camera connected"
+fi
+
 section "MK Workstation"
 repo=$(cat "$HOME/.config/mk-workstation/repo-path" 2>/dev/null || true)
 if [[ -d "$repo/.git" ]]; then
     ok "Repo: $repo ($(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null))"
 else
     warn "Repo location unknown" "Run ./sync.sh from your clone"
+fi
+if [[ -n "$repo" && -d "$repo/bin" ]]; then
+    stale=()
+    for tool in "$repo"/bin/*; do
+        [[ -f "$tool" ]] || continue
+        cmp -s "$tool" "$HOME/.local/bin/${tool##*/}" || stale+=("${tool##*/}")
+    done
+    if ! diff -rq -x __pycache__ "$repo/lib/mkworkstation" "$HOME/.local/share/mk-workstation/lib/mkworkstation" &>/dev/null; then stale+=("lib/mkworkstation"); fi
+    if (( ${#stale[@]} )); then
+        warn "Installed tools differ from the repo: ${stale[*]}" "Run: mk sync"
+    else
+        ok "The tools in ~/.local/bin are the repo's"
+    fi
 fi
 if systemctl --user is-enabled mk-update-check.timer &>/dev/null; then
     ok "Daily update check is on"

@@ -96,9 +96,9 @@ Outside the shell: **Files** gets matching hover and selection in the accent col
 
 MK changes these GNOME settings; the features themselves are GNOME's.
 
-- **Windows:** Alt+Tab across all workspaces, Super+Tab apps, Super+1–9 dock apps, Super+Alt+1–4 workspaces (Super+Shift+Alt+1–4 move the window there), Alt+` windows of one app, W/F4 in Alt+Tab closes a window, minimize and maximize buttons, centred new windows, always on top, full screen, 20 s before "not responding".
+- **Windows:** Alt+Tab across all workspaces, Super+Tab apps, Super+1–5 workspaces (Super+Shift+1–5 move the window there), Super+6–9 dock apps, Alt+` windows of one app, W/F4 in Alt+Tab closes a window, minimize and maximize buttons, centred new windows, always on top, full screen, 20 s before "not responding".
 - **Workspaces:** dynamic workspaces (Spaces style), new desktop on Super+Ctrl+D, Super+Alt/Ctrl arrows.
-- **Screenshots:** full screen, window and area keys (Print, Super+Print, Super+Shift+3/4/S), saved and copied; an area screenshot opens fresh (no box from last time) and is taken when you let go.
+- **Screenshots:** full screen, window and area keys (Print, Super+Print, Super+Shift+S), saved and copied; an area screenshot opens fresh (no box from last time) and is taken when you let go.
 - **Files:** expandable folders, folders first, item counts, Create Link, Delete Permanently, Quick Look (Space, via Sushi).
 - **Comfort:** tap to click, natural scrolling, palm rejection that lets go 300 ms after typing, Bibata Modern Classic cursor (GPL-3.0, `CURSOR=` in `theme.conf`), battery percentage, weekday in the clock, Night Light, hot corner, dark style.
 - **Housekeeping:** Trash and temp files older than 30 days removed; slow search providers (Boxes, Contacts, Passwords) skipped.
@@ -112,21 +112,10 @@ Installed for your GNOME version and restored with MK's settings.
 
 | Extension | By | What MK uses it for |
 | :--- | :--- | :--- |
-| [Dash to Dock](https://extensions.gnome.org/extension/307/dash-to-dock/) | michele_g | The dock: auto-hide, taskbar clicks, running-app dots in app colour |
-| [Blur my Shell](https://extensions.gnome.org/extension/3193/blur-my-shell/) | aunetx | Blurred top bar and dock |
-| [Tiling Assistant](https://extensions.gnome.org/extension/3733/tiling-assistant/) | Leleat | Windows-style snapping, quarters, Snap Assist, Super+Z layouts |
 | [Touchpad Gesture Customization](https://extensions.gnome.org/extension/7850/touchpad-gesture-customization/) | Henry | 3/4-finger gestures for windows, workspaces, overview, volume, desktop |
 | [OCR Text Extractor](https://extensions.gnome.org/extension/8240/text-extractor/) | imshaaz | Copy text from the screen (Super+Alt+T) |
 | [Caffeine](https://extensions.gnome.org/extension/517/caffeine/) | eon | Keep the screen awake |
-| [Transparent Top Bar](https://extensions.gnome.org/extension/3960/transparent-top-bar-adjustable-transparency/) | Gonzague | Clear top bar when no window touches it |
-| [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) | 3v1n0 | Tray icons for apps like Spotify and Zapzap |
-| [Places Status Indicator](https://extensions.gnome.org/extension/8/places-status-indicator/) | fmuellner | Places menu in the top bar |
-| [Impatience](https://extensions.gnome.org/extension/277/impatience/) | gfxmonk | Animations 25% faster |
-| [Compiz alike magic lamp effect](https://extensions.gnome.org/extension/3740/compiz-alike-magic-lamp-effect/) | hermes83 | macOS genie minimize |
-| [Compiz windows effect](https://extensions.gnome.org/extension/3210/compiz-windows-effect/) | hermes83 | Wobbly windows while dragging |
-| [Burn My Windows](https://extensions.gnome.org/extension/4679/burn-my-windows/) | Simon Schneegans | Soft glide when windows open and close |
 | [WACK - Sonoma Lockscreen](https://extensions.gnome.org/extension/9713/wack-sonoma-lockscreen/) | rinzler69 | macOS-style lock screen clock |
-| WACK Shell | rinzler69 | Logo menu and macOS touches (bundled, patched; see THIRD_PARTY.md) |
 
 ### System services
 
@@ -214,99 +203,5 @@ Every option of every command: [REFERENCE.md](REFERENCE.md).
 
 ## Keyboard shortcuts
 
-Generated from [`config/shortcuts.conf`](../config/shortcuts.conf). "Built by"
-says whose action it is; the keys are MK's choice either way. Super+/ shows
-them live and lets you change any of them.
-
-**Windows**
-
-| Action | Keys | Built by |
-| :--- | :--- | :--- |
-| Switch windows (all workspaces) | Alt+Tab | GNOME |
-| Switch apps | Super+Tab | GNOME |
-| Workspace 1–4 · move window there | Super+Alt+1–4 · Super+Shift+Alt+1–4 | GNOME |
-| Switch windows of this app | Alt+` · Super+` | GNOME |
-| Close window | Super+Q · Alt+F4 | GNOME |
-| Snap left half | Super+Left | Extension |
-| Snap right half | Super+Right | Extension |
-| Maximize | Super+Up | Extension |
-| Restore | Super+Down | Extension |
-| Snap layouts (then 1-5; Snap Assist picks for empty parts) | Super+Z | mk-shell-engine |
-| Snap to a half, or swap two halves | Super+Left / Super+Right | mk-shell-engine |
-| Coder desktop | Super+Shift+Z | mk-indicator |
-| Center window | Super+Ctrl+C | Extension |
-| Always on top | Super+Ctrl+T | GNOME |
-| Full screen | Super+Ctrl+F | GNOME |
-| Show desktop | Super+D | GNOME |
-
-**Workspaces**
-
-| Action | Keys | Built by |
-| :--- | :--- | :--- |
-| Previous workspace | Super+PageUp · Super+Alt+Left · Super+Ctrl+Left | GNOME |
-| Next workspace | Super+PageDown · Super+Alt+Right · Super+Ctrl+Right | GNOME |
-| New desktop | Super+End · Super+Ctrl+D | GNOME |
-| Move window left | Super+Shift+PageUp · Super+Shift+Alt+Left | GNOME |
-| Move window right | Super+Shift+PageDown · Super+Shift+Alt+Right | GNOME |
-| Move window to a new desktop | Super+Shift+End · Super+Ctrl+Shift+D | GNOME |
-| Go to workspace 1 | Super+Alt+1 | GNOME |
-| Go to workspace 2 | Super+Alt+2 | GNOME |
-| Go to workspace 3 | Super+Alt+3 | GNOME |
-| Go to workspace 4 | Super+Alt+4 | GNOME |
-| Move window to workspace 1 | Super+Shift+Alt+1 | GNOME |
-| Move window to workspace 2 | Super+Shift+Alt+2 | GNOME |
-| Move window to workspace 3 | Super+Shift+Alt+3 | GNOME |
-| Move window to workspace 4 | Super+Shift+Alt+4 | GNOME |
-
-**Screenshots**
-
-| Action | Keys | Built by |
-| :--- | :--- | :--- |
-| Full screen, instantly (saved and copied, no overlay) | Print · Super+Print · Super+Shift+3 | GNOME |
-| Full screen, instantly (Screenshot_YYYY-MM-DD_HH-MM-SS.png, copied) | `mk-screenshot --instant` | MK |
-| Current window | Alt+Print | GNOME |
-| Pick an area (taken as you let go) | Super+Shift+S · Super+Shift+4 · Shift+Print · `mk-screenshot --area` | GNOME + MK snip |
-| Copy text from screen (OCR) | Super+Shift+C | MK tool |
-| Copy text (Text Extractor) | Super+Alt+T | Extension |
-
-**System**
-
-| Action | Keys | Built by |
-| :--- | :--- | :--- |
-| Search / overview | Super+S | GNOME |
-| App grid | Super+A | GNOME |
-| Quick settings | Super+Shift+A | GNOME |
-| Notifications | Super+M | GNOME |
-| Clipboard history | Super+V | Extension |
-| Close this workspace's windows (5 s to Undo) | Super+Shift+Q | Extension (`workspacePurge.js`) |
-| Run a command | Alt+F2 · Super+R | GNOME |
-| Files | Super+E | GNOME |
-| Settings | Super+I | GNOME |
-| Shut down / restart menu | Super+Backspace · Super+Shift+X | GNOME |
-| Shut down (asks first) | Ctrl+Alt+End | GNOME |
-| Restart (asks first) | Ctrl+Alt+Home | GNOME |
-| Sleep | Ctrl+Alt+Page Down | GNOME |
-| System Monitor | Ctrl+Shift+Esc | App |
-
-**Apps**
-
-| Action | Keys | Built by |
-| :--- | :--- | :--- |
-| Shortcuts (this window) | Super+/ | MK tool |
-| Companion: notes, tasks, timer | Super+Shift+N | MK tool |
-| Terminal | Ctrl+Alt+T | App |
-| Web browser | Super+B | App |
-| MK Notes | Super+N | MK tool |
-| MK Notes: today's note | Super+Alt+N | MK tool |
-| Emoji board (types the emoji for you) | Super+. | MK |
-| Photo Booth | Super+C | MK tool |
-
-**Touchpad gestures** (Touchpad Gesture Customization, MK's settings)
-
-| Gesture | Does |
-| :--- | :--- |
-| 4 fingers ←/→ | Switch workspace |
-| 3 fingers ←/→ | Switch window, on every workspace |
-| 3 fingers ↑ | Overview |
-| 4 fingers ↑/↓ | Maximize / restore |
-| 3-finger pinch · 4-finger pinch | Volume · show desktop |
+Every key and gesture is in [KEYBINDINGS.md](KEYBINDINGS.md), written from
+[`config/shortcuts.conf`](../config/shortcuts.conf). `Super+/` shows them live and lets you change them.

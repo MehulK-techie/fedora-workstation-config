@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# scripts/verify.sh: the whole check, in three levels. Nothing here needs root or changes the system.
+# scripts/verify.sh: the whole check, in five levels. Nothing here needs root or changes the system.
 #
 #   scripts/verify.sh                 static: lint (bash -n, shellcheck, Python, JS), .desktop files,
 #                                     JSON, GSettings schemas, extension metadata, unit tests
 #   scripts/verify.sh --screenshots   + every GTK app in verification mode, one PNG per screen in
 #                                     /tmp/mk-verify/ (headless under xvfb-run when there's no display)
+#   scripts/verify.sh --gui           + tests/gui/*.py: the apps in real windows (headless), driven through
+#                                     their own handlers: paste, drag, resize, rotate, save, delete
+#   scripts/verify.sh --shell         + tests/shell/checks.py: both MK extensions in a private, headless GNOME
+#                                     Shell (your own session isn't touched): on / off without leaks, brightness,
+#                                     battery, lock and sleep, dock, top bar, clipboard, every overlay;
+#                                     and sync.sh, twice, in a throwaway home (your extensions and keys stay)
 #   scripts/verify.sh --runtime       + the live GNOME session: both MK extensions ACTIVE, the engine's
 #                                     start-up line, and ZERO errors from MK code in this boot's journal
-#   scripts/verify.sh --all           all three
+#   scripts/verify.sh --all           all five
+#   --only                            skip the static level (with one of the others)
 #   --sync                            run ./sync.sh first (with --runtime: the check the overhaul asks for)
 #
 # Environment: MK_PYTHON (the Python with GTK 4 bindings; default python3), MK_VERIFY_DIR (default
@@ -17,15 +24,18 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 REPO=$(pwd)
 
-STATIC=1 SHOTS=0 RUNTIME=0 SYNC=0
+STATIC=1 GUI=0 SHELL_TESTS=0 SHOTS=0 RUNTIME=0 SYNC=0
 for arg in "$@"; do
     case "$arg" in
         --screenshots) SHOTS=1 ;;
+        --gui) GUI=1 ;;
+        --shell) SHELL_TESTS=1 ;;
         --runtime) RUNTIME=1 ;;
-        --all) SHOTS=1 RUNTIME=1 ;;
+        --all) GUI=1 SHELL_TESTS=1 SHOTS=1 RUNTIME=1 ;;
         --sync) SYNC=1 ;;
         --static) ;;
-        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --only) STATIC=0 ;;
+        -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -114,11 +124,69 @@ PY
     else
         skip "gjs not installed: shell engine unit tests skipped"
     fi
-    if out=$(python3 -m unittest discover -s tests 2>&1); then
+    if out=$("$PY" -m unittest discover -s tests 2>&1); then
         pass "unit tests: $(grep -oE 'Ran [0-9]+ tests' <<< "$out")"
     else
         printf '%s\n' "$out" | tail -n 30
         fail "unit tests"
+    fi
+fi
+
+# ── 1b. window tests ────────────────────────────────────────────────────────
+if (( GUI )); then
+    section "Window tests"
+    if ! "$PY" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2> /dev/null; then
+        fail "$PY has no GTK 4 / libadwaita bindings (set MK_PYTHON)"
+    elif ! command -v xvfb-run > /dev/null || ! command -v dbus-run-session > /dev/null; then
+        fail "needs xvfb-run and dbus-run-session (dnf install xorg-x11-server-Xvfb dbus-daemon)"
+    else
+        # each in its own private home and bus, all at once: they never see your notes or your session.
+        # A display number of their own each: started together, two could pick the same one, and the
+        # first to finish then took the other's screen away.
+        logs=$(mktemp -d)
+        display=100
+        for t in tests/gui/*.py; do
+            name=$(basename "$t" .py)
+            [[ "$name" == harness ]] && continue
+            home="$logs/$name"
+            mkdir -p "$home"/{config,data,cache,Documents,Pictures}
+            display=$((display + 20))
+            HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
+                GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 MK_BOOTH_TEST=1 \
+                timeout 120 dbus-run-session -- xvfb-run -a -n "$display" -s "-screen 0 1440x950x24" "$PY" -X faulthandler "$t" > "$logs/$name.log" 2>&1 &
+        done
+        wait
+        for log in "$logs"/*.log; do
+            name=$(basename "$log" .log)
+            if grep -q '^all passed$' "$log"; then
+                pass "$name: $(grep -c '^ok ' "$log") checks"
+            else
+                shown=$(grep -vE 'portal|dbus-daemon' "$log" | grep -E '^FAIL|^Traceback|^  File|Error')
+                printf '%s\n' "${shown:-$(grep -v dbus-daemon "$log")}" | sed 's/^/      /' | tail -n 20
+                fail "$name (window test)"
+            fi
+        done
+        rm -rf "$logs"
+    fi
+fi
+
+# ── 1c. the extensions in a private GNOME Shell ─────────────────────────────
+if (( SHELL_TESTS )); then
+    section "GNOME Shell tests"
+    if [[ -z "${MK_GNOME_SHELL:-}" ]] && ! command -v gnome-shell > /dev/null; then
+        fail "gnome-shell isn't installed (or set MK_GNOME_SHELL)"
+    elif ! command -v dbus-daemon > /dev/null || ! command -v glib-compile-schemas > /dev/null; then
+        fail "needs dbus-daemon and glib-compile-schemas (dnf install dbus-daemon glib2-devel)"
+    elif "$PY" tests/shell/checks.py; then
+        pass "both extensions in a real GNOME Shell"
+    else
+        fail "GNOME Shell tests (above)"
+    fi
+    if out=$(tests/shell/sync.sh 2>&1); then
+        pass "sync.sh twice in a throwaway home: $(grep -c '^ok ' <<< "$out") checks"
+    else
+        grep -v '^ok \|dbus-daemon' <<< "$out" | tail -n 25 | sed 's/^/      /'
+        fail "sync.sh in a throwaway home (tests/shell/sync.sh)"
     fi
 fi
 

@@ -2,6 +2,25 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Stability and hardening pass
+- **Changing the brightness no longer ends your session.** GNOME 49 changed the call that shows the brightness pop-up; MK's island handed the wrong thing to a label and GNOME Shell aborted. [docs/BRIGHTNESS.md](docs/BRIGHTNESS.md)
+- **No emoji in labels:** the greeting, battery pill, `mk companion` list and exported attachment links use words (emoji stay where you pick them: the emoji board and Photo Booth).
+- **Super+W opens the wallpaper grid again.** With the Sonoma suite on (the default), the engine mistook the grid for its live wallpaper and shut it down right after login.
+- **Super+L locks the screen again.** "Tile right" had been put on the same key; it keeps Super+Right.
+- **`sync.sh` adds to your extensions.** A fresh install (or `--reset-defaults`) used to switch off every extension that wasn't MK's. Now only the five that fight MK's own dock, blur and gestures go off. A setting your GNOME doesn't have is named and skipped, it no longer stops the sync; open MK windows that still run old code are named at the end.
+- **Shell:** no Overview at login, also when the engine loads late; the dock is in place from its first frame; the top bar's left side never shifts; signals, timers and actors are all released when an extension goes off or the screen locks; a brightness slider without a backlight behind it is hidden.
+- **Clipboard:** the first Super+V is as quick as the rest, no button text is cut off, and one huge copy is kept once.
+- **MK Notes and Notes Studio:** pasting, moving, resizing and turning pictures no longer freezes, jumps or clips; saves are whole or not at all; a note's page layout follows it when it's renamed, trashed or restored. The accent colour of the Sepia and Daylight themes is darker, so links and labels are readable.
+- **`mk doctor`** also checks sign-in files, SELinux, the firewall, the camera, the clipboard folder, tools older than the repo, and that MK's extensions list your GNOME version. `just doctor`, `just test`, `just security`.
+- **Tests:** `verify.sh --gui` (the apps in real windows), `--shell` (both extensions in a private GNOME Shell, and `sync.sh` twice in a throwaway home); CI runs them in a Fedora 45 container.
+- **Files moved:** `sync-shortcuts.sh` to `scripts/`; `docs/AI_PROMPT_TEMPLATE.md` and `docs/AUDIT-F45.md` to `docs/archive/`; the workflow `shellcheck.yml` is now `ci.yml`. New: `docs/SECURITY.md`, `DUAL-BOOT.md`, `TROUBLESHOOTING.md`, `REGRESSION-CHECKLIST.md`.
+- **Photo Booth:** **Copy works** (it called a function GTK doesn't offer to Python, so it never copied anything). **Auto** keeps the 4-Cut Strip and upright photos whole instead of cropping them to a square. Leaving for the photo page from the grid no longer leaves the grid frozen after Retake. A camera without 1280 x 720 Motion-JPEG is tried in its other formats, never stretched. The countdown stops with Escape, a closed window or a lost camera. Saving is off the window's thread, whole or not at all, never over another photo, and a failed save keeps the photo on screen; Escape offers a way back to it. Save, Copy and Retake stay in view; Space takes the photo from the moment it opens.
+- **`mk security` never calls an unfinished virus scan clean.** Missing signatures, a scanner that didn't start or a time limit used to read as "no threats"; now it says how many files ClamAV really looked at. Cancelling ends ClamAV itself, not just its parent. A virus scan alone gives no score. The LLMNR and open-ports findings show with their fixes in the terminal and in MK Control Center.
+- **`mk security fix selinux`** on a computer where SELinux was off relabels at the next start before enforcing (enforcing at once can stop it from starting); `/etc/selinux/config` is backed up; `fix autoupdates` says how to undo it; `fix permissions` changes your files as you, not as root.
+- **PAM edits go through one file, `core/pam.sh`:** backed up, built beside the original, checked, swapped in whole; Howdy 2's `pam_python.so` lines are cleaned up too. The last auth line is never removed.
+- **The unlock window doesn't freeze** while it checks a folder's or app's own password (about 3 s, on purpose).
+- **`setup.sh`:** `--check` (same as `--dry-run`) and `--snapshot` (a Snapper snapshot of `/` first; nothing changes if it fails). `dnf.conf` is written whole or not at all.
+
 ### Round 5
 - **Greeting cache bug:** a greeting Piper failed on was spoken by espeak-ng but cached under *Piper's* key, so every later login replayed the robotic clip. Cache keys now hold the renderer, model and a code version (`v3-jsonfix1`); an espeak fallback is stored under its own key; install clears the cache; `mk-voice clear-cache`. Each greeting logs `renderer=… model=… wav=…` (journal) and `~/.cache/mk-workstation/voice/last-render.json`. Playback waits for a PipeWire sink and retries once.
 - **Task pill** (`1 Left`): natural width, no ellipsis, no clipping margin.

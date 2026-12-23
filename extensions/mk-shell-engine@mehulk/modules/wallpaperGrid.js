@@ -60,6 +60,7 @@ export class WallpaperGrid {
         try {
             proc = Gio.Subprocess.new([HELPER, 'list', '--json'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
         } catch {
+            this._opening = false;
             Main.panel._mkIsland?.show({icon: 'preferences-desktop-wallpaper-symbolic', text: 'mk-wallpaper is missing: run mk sync'});
             return;
         }

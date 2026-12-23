@@ -111,16 +111,16 @@ Log out and back in afterwards. Run `./setup.sh --help` for the options.
 | :--- | :--- |
 | Command-line tools | Copies `bin/*` to `~/.local/bin`: `mk`, `mk-doctor`, `ocr-snip`, `show-shortcuts`, `mk-companion`, `mk-timer`, `camera-controls`; the shared Python library and defaults go to `~/.local/share/mk-workstation/`. |
 | Update check | A daily, low-priority background check (systemd user timer) that shows a notification when a new version of this repo is available. |
-| Extensions | Installs and enables the 12 extensions in `config/enabled-extensions.txt` plus the small **MK** mark in the top bar, then restores their saved settings from `config/extension-settings/`. Missing extensions are downloaded from extensions.gnome.org for your GNOME version. Extensions you already enabled stay enabled. See [EXTENSIONS.md](EXTENSIONS.md). |
-| Window shortcuts | Alt+Tab switches windows across all workspaces, Super+Tab switches apps, Super+1–9 open dock apps, Super+Alt+1–4 jump to workspaces (Super+Shift+Alt+1–4 take the window along), plus snap, maximize and workspace keys. Ctrl+Alt+arrows are left free for Zen Browser. |
+| Extensions | Turns on MK's three extensions and the three in `config/enabled-extensions.txt`, with their saved settings from `config/extension-settings/`. Missing extensions are downloaded from extensions.gnome.org for your GNOME version. Extensions you already enabled stay enabled, except the five that fight MK's own. See [EXTENSIONS.md](EXTENSIONS.md). |
+| Window shortcuts | Alt+Tab switches windows across all workspaces, Super+Tab switches apps, Super+1–5 jump to workspaces (Super+Shift+1–5 take the window along), Super+6–9 and Super+Ctrl+1–5 open dock apps, plus snap, maximize and workspace keys. Ctrl+Alt+arrows are left free for Zen Browser. |
 | Screenshots and power | `Print`, `Alt+Print`, `Shift+Print` / `Super+Shift+S`; Super+Backspace or Super+Shift+X opens the shut-down dialog. |
 | Look and feel | Blur on the top bar (off in the overview and lock screen), fractional scaling support, rounded dialogs (`~/.config/gnome-shell/gnome-shell.css`), and 20 s instead of 5 s before GNOME calls a busy app "not responding". |
 | Calendar | Hides week numbers and **clears world clocks and weather locations** from the top-bar calendar. |
-| Windows & macOS habits | Super+E Files, Super+I Settings, Super+D desktop, Super+R run, Super+S search, Super+1–9 dock apps, Super+Shift+3/4 screenshots, minimize/maximize buttons, centred new windows. Notifications move to Super+M and quick settings to Super+Shift+A. Workspaces use Super+Alt+1–4. |
+| Windows & macOS habits | Super+E Files, Super+I Settings, Super+D desktop, Super+R run, Super+S search, minimize/maximize buttons, centred new windows. Notifications move to Super+M and quick settings to Super+Shift+A. |
 | Custom shortcuts | Adds `mk-…` shortcuts (OCR, emoji, cheat sheet, notes on Super+Shift+N, camera, System Monitor on Ctrl+Shift+Esc, terminal on Ctrl+Alt+T). Your own custom shortcuts are kept. |
 | Safety net | Saves a snapshot of all your desktop settings before changing anything (newest 5 kept). `mk restore` undoes the last sync. |
 
-The full shortcut list is in the [README](../README.md#keyboard-shortcuts), and on your screen with **Super + /**.
+The full shortcut list is in the [README](KEYBINDINGS.md), and on your screen with **Super + /**.
 
 ### Run only part of it
 
@@ -187,7 +187,6 @@ From the repo folder you can use short commands instead of script names:
 | `setup.sh` | System provisioning (root). Ends by running `sync.sh` as the desktop user. |
 | `sync.sh` | **The only place desktop settings are defined.** Runs as your user. |
 | `register-face.sh` | Face unlock wizard: camera detection, tuning, multi-model enrollment, PAM. |
-| `sync-shortcuts.sh` | Compatibility shim that runs `sync.sh`. |
 | `bin/` | Desktop tools copied to `~/.local/bin`, including `mk` and `mk-doctor`. |
 | `apps/` | Package and Flatpak lists read by `setup.sh`. |
 | `extensions/` | This project's own `mk-indicator@mehulk`, plus WACK Shell, which extensions.gnome.org has no GNOME 50 build of (see [THIRD_PARTY.md](../THIRD_PARTY.md)). Every other extension is downloaded. |
@@ -197,14 +196,14 @@ From the repo folder you can use short commands instead of script names:
 | `scripts/update-repo.sh` | The engine behind `mk export`. |
 | `scripts/lint.sh` | `bash -n` + ShellCheck + Python syntax check for every script; used by `just check` and CI. |
 | `justfile` | Task shortcuts (`just setup`, `just check`, …). |
-| `.github/workflows/shellcheck.yml` | Runs `scripts/lint.sh` on every push and pull request. |
+| `.github/workflows/ci.yml` | On every push and pull request: `scripts/verify.sh`, and in a Fedora 45 container the window tests, both extensions in a headless GNOME Shell, and `sync.sh` twice. |
 
 ### Make it yours
 
 1. Fork the repo on GitHub and clone your fork.
 2. Change what you like:
    - **Extensions:** enable and tune them in Extension Manager, then run `mk export`. Or edit `config/enabled-extensions.txt` directly. Details in [EXTENSIONS.md](EXTENSIONS.md).
-   - **Shortcuts:** add an `add_shortcut <slot> "<name>" "<command>" "<keys>"` line in `sync.sh`. Slots become `mk-<slot>`.
+   - **Shortcuts:** add a line to `config/shortcuts.conf`, then run `scripts/make-keybindings.py` to update the page.
    - **Any GNOME setting:** add a `gsettings set …` line to the matching section of `sync.sh`. For keys that belong to an extension, use `ext_set <uuid> <schema> <key> <value>`.
 3. Run `./sync.sh` to apply, and `mk export` to snapshot your live settings into `config/`.
 4. Commit and push to your fork.
@@ -224,7 +223,7 @@ sudo dnf install -y ShellCheck
 just check
 ```
 
-GitHub runs the same check on every push. When you add a script, add it to the list in `scripts/lint.sh`.
+GitHub runs the same check on every push, and the window and shell tests in a Fedora 45 container.
 
 Never commit browser profile secrets (`logins.json`, `key4.db`, `cert9.db`, cookies, `sessionstore-backups/`). `.gitignore` already excludes them.
 
@@ -311,7 +310,6 @@ Installed apps and repositories stay. Remove them with `sudo dnf remove <package
 | `DNF package not installed: …` / `Flatpak failed to install: …` | That app isn't available for your system. Remove it from the list in `apps/`, or install an alternative. |
 | `Skipped … (… not installed or too old)` | That extension isn't installed, so its tweak was skipped. Install it with Extension Manager and run `./sync.sh` again. |
 | Extensions don't appear | Log out and back in. GNOME loads new extensions only at login. Run `mk sync` once if an extension you switched off earlier won't come back: sync takes it off GNOME's *disabled* list. |
-| Blur missing right after login, back after locking the screen | Blur my Shell started before the desktop was ready. `mk sync` installs a login helper that re-applies it a few seconds after login; run `mk sync` once, then log out and in. |
 | An extension shows as "outdated" or ERROR | It doesn't support your GNOME version yet. Update it in Extension Manager or switch it off; `mk doctor` lists them. |
 | OCR shortcut does nothing | Run `ocr-snip` in a Terminal to see the error. It needs `tesseract`, `zenity` and `wl-clipboard` (all in `apps/dnf-packages.txt`). |
 | `mk: command not found` | Open a new Terminal. If it persists, run `./sync.sh` from the repo folder. |

@@ -27,7 +27,9 @@ With no PARTS it does everything (--all). Name parts to do only those:
   --profile auto|legion|generic   which hardware profile (default: config.json's "profile",
                                   else detected: profiles/hardware/detect.sh)
   --skip-apps  no Flatpaks and no MK app launchers (system tools and the desktop still sync)
-  --dry-run    print what would change and change nothing (no sudo needed)
+  --dry-run    print what would change and change nothing (no sudo needed); --check is the same
+  --snapshot   first take a Snapper snapshot of / to go back to (Btrfs, as Fedora installs it;
+               installs snapper if needed)
   --no-face    Skip Howdy face unlock (it is also skipped when no camera exists)
   -h, --help   Show this help
 EOF
@@ -37,6 +39,7 @@ INSTALL_FACE=1
 PROFILE=auto
 SKIP_APPS=0
 DRY_RUN=0
+SNAPSHOT=0
 PARTS=()
 ARGS=("$@")
 while (( $# )); do
@@ -48,7 +51,8 @@ while (( $# )); do
         --profile) PROFILE=${2:-}; shift ;;
         --profile=*) PROFILE=${1#--profile=} ;;
         --skip-apps) SKIP_APPS=1 ;;
-        --dry-run) DRY_RUN=1 ;;
+        --dry-run|--check) DRY_RUN=1 ;;
+        --snapshot) SNAPSHOT=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "[-] Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -78,6 +82,7 @@ if (( DRY_RUN )); then
     RESOLVED=$(mk_resolve_profile "$PROFILE")
     echo "[dry-run] MK Workstation setup: nothing will be changed"
     echo "    Parts:   ${PARTS[*]}"
+    (( SNAPSHOT )) && echo "    [dry-run] take a Snapper snapshot of / first"
     echo "    Profile: $RESOLVED ($(mk_profile_script "$RESOLVED"))"
     if want core; then
         echo "==> core"
@@ -167,15 +172,31 @@ ensure_pkgs() {
 
 echo "[+] Initializing System Provisioning..."
 
+# A way back, when asked for: never by default (snapshots take space, and /home isn't in it).
+if (( SNAPSHOT )); then
+    if [[ "$(findmnt -no FSTYPE /)" != btrfs ]]; then
+        WARNINGS+=("No snapshot taken: / isn't on Btrfs")
+    else
+        ensure_pkgs snapper
+        snapper -c root get-config &> /dev/null || snapper -c root create-config / || true
+        if number=$(snapper -c root create --type single --cleanup-algorithm number --print-number \
+            --description "before MK setup"); then
+            echo "==> Snapshot $number of / taken (what changed since: sudo snapper -c root status $number..0;"
+            echo "    put files back: sudo snapper -c root undochange $number..0)"
+        else
+            echo "[-] The snapshot didn't work, so nothing was changed. Run again without --snapshot to go on." >&2
+            exit 1
+        fi
+    fi
+fi
+
 if want core; then
 # 1. Deduplicate & optimize DNF
 DNF_CONF="/etc/dnf/dnf.conf"
 if [[ -f "$DNF_CONF" ]]; then
     echo "==> Configuring DNF performance flags..."
     [[ -f "${DNF_CONF}.bak" ]] || cp -a "$DNF_CONF" "${DNF_CONF}.bak"
-    sed -i -E '/^[[:space:]]*(max_parallel_downloads|fastestmirror|defaultyes)[[:space:]]*=/d' "$DNF_CONF"
-    grep -q '^\[main\]' "$DNF_CONF" || echo '[main]' >> "$DNF_CONF"
-    sed -i "/^\[main\]/a max_parallel_downloads=${DNF_PARALLEL}\nfastestmirror=True\ndefaultyes=True" "$DNF_CONF"
+    dnf_conf_set "$DNF_CONF" "max_parallel_downloads=$DNF_PARALLEL" fastestmirror=True defaultyes=True
 fi
 
 # 2. Repositories: RPM Fusion and Microsoft's VS Code repo

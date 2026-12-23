@@ -15,6 +15,7 @@
     "windowAnimations": true,
     "workspaceFlow": true,
     "dynamicIsland": true,
+    "brightnessSync": true,
     "deepFocus": true,
     "dbusBridge": true,
     "focusRing": true,

@@ -285,10 +285,12 @@ RATIOS = {"classic": ("Classic (the frame's own)", None), "auto": ("Auto (follow
 
 
 def auto_ratio(photo):
-    """The nearest of 16:9, 4:3 and square to the camera's own shape, so a wide
-    camera frame gets a wide frame (a shape match, not face detection)."""
+    """The standard shape nearest to the picture's own (16:9, 4:3, square, or those upright), so a
+    wide camera frame gets a wide frame. A picture far from all of them (the 4-shot strip, a
+    panorama) keeps its own shape: Auto never cuts off more than an eighth."""
     r = photo.width / photo.height
-    return 16 / 9 if r >= 1.55 else 4 / 3 if r >= 1.15 else 1.0
+    best = min((16 / 9, 4 / 3, 1.0, 3 / 4, 9 / 16), key=lambda a: max(a / r, r / a))
+    return best if max(best / r, r / best) <= 8 / 7 else r
 
 
 def metal(w, h):
@@ -550,7 +552,7 @@ def polaroid_photo(img):
     film chemistry. Charcoal (lifted) blacks, muted warm highlights, skin
     kept rich, grain mostly in the shadows, and a plastic lens's softness."""
     photo = rgb(img)
-    photo.thumbnail((1400, 1400))
+    photo.thumbnail((2400, 2400))
     photo = ImageEnhance.Color(photo).enhance(0.8)
     r, g, b = photo.split()
     # warm mids (skin), highlights held back from pure white, cool-ish shadows

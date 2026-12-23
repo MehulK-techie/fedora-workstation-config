@@ -98,7 +98,8 @@
 #panel.mk-islands .panel-button:active, #panel.mk-islands .panel-button:checked { background-color: st-transparentize(-st-accent-color, 0.7); }
 .mk-active-app-box { spacing: 8px; }
 .mk-active-app-name { font-weight: 700; max-width: 240px; }   /* its natural width, "…" past 240 px */
-#panel .panel-button.mk-active-app { padding: 3px 10px 3px 6px; -natural-hpadding: 0; -minimum-hpadding: 0; }
+/* (a panel button takes its side padding only from -natural-hpadding; plain padding is ignored) */
+#panel .panel-button.mk-active-app { padding: 3px 0; -natural-hpadding: 9px; -minimum-hpadding: 9px; }
 .mk-clock { font-weight: 600; font-feature-settings: "tnum"; }
 
 /* Quick Settings (modules/controlCenter.js): quiet frosted glass. Every colour stays inside its
@@ -256,7 +257,7 @@
 #panel .mk-ws-anchor .workspace-dot { background-color: rgba(255, 255, 255, 0.9); }   /* (sizes: panel.js) */
 #panel .mk-ws-anchor .workspace-dot.mk-ws-active { background-color: -st-accent-color; box-shadow: 0 0 8px 0 st-transparentize(-st-accent-color, 0.45); }
 /* the logo button (panel.js LogoButton) */
-#panel .panel-button.mk-logo-button { padding: 3px 8px; border-radius: 8px; -natural-hpadding: 0; -minimum-hpadding: 0;
+#panel .panel-button.mk-logo-button { padding: 3px 8px; border-radius: 8px; -natural-hpadding: 9px; -minimum-hpadding: 6px;
   transition-duration: 100ms; }
 #panel .panel-button.mk-logo-button:hover, #panel .panel-button.mk-logo-button:active,
 #panel .panel-button.mk-logo-button:checked { background-color: rgba(255, 255, 255, 0.08); box-shadow: none; }
@@ -307,6 +308,9 @@
   background-color: rgba(10, 12, 18, 0.38) !important; transition-duration: 200ms; }
 #panel.mk-islands.mk-backdrop-frost.mk-backdrop-solid, #panel.mk-edge.mk-backdrop-frost.mk-backdrop-solid {
   background-color: #000000 !important; }
+/* a maximized window: the same solid strip in every mode */
+#panel.mk-islands.mk-backdrop-solid, #panel.mk-edge.mk-backdrop-solid {
+  background-color: #000000 !important; transition-duration: 160ms; }
 
 /* ----- tactile glass (v31): two-stop vertical translucency, a 1 px edge with a brighter top
    catch-light, a soft shadow; hover lifts a touch, the active state is a pill */
@@ -340,7 +344,7 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 .mk-island-content { spacing: 10px; }
 .mk-island-icon { color: white; }
-.mk-island-label { color: white; font-weight: 600; font-size: 0.92em; max-width: 190px; }
+.mk-island-label { color: white; font-weight: 600; font-size: 0.92em; }   /* (island.js sizes the pill to it, up to 680 px) */
 .mk-island-track { height: 4px; min-width: 90px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.18); }
 .mk-island-fill { height: 4px; border-radius: 2px; background-color: white; }
 .mk-island-over .mk-island-fill { background-color: #f59e0b; }
@@ -354,7 +358,7 @@
 /* the wallpaper grid (Super+W, modules/wallpaperGrid.js) */
 .mk-wall-grid { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 14px; padding: 18px; spacing: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 24px 60px rgba(0, 0, 0, 0.55); }
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
 .mk-wall-head { spacing: 8px; }
 .mk-wall-search { border-radius: 12px; padding: 7px 12px; background-color: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.10); color: #fff; }
@@ -389,7 +393,7 @@
 
 /* the command palette (Super+Space, modules/commandPalette.js) */
 .mk-palette { background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 14px;
-  padding: 10px; spacing: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 48px rgba(0, 0, 0, 0.5); }
+  padding: 10px; spacing: 6px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5); }
 .mk-palette-entry { font-size: 13pt; padding: 10px 14px; border-radius: 12px; border: none; box-shadow: none;
   background-color: rgba(255, 255, 255, 0.06); color: #fff; }
 .mk-palette-list { spacing: 2px; }

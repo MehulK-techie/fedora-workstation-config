@@ -38,10 +38,10 @@ dump /org/gnome/desktop/ > "$CONFIG_DIR/gnome-desktop-full.dconf"
 dump /org/gnome/mutter/ > "$CONFIG_DIR/gnome-mutter-full.dconf"
 dump /org/gnome/settings-daemon/plugins/media-keys/ > "$CONFIG_DIR/keybindings.dconf"
 
-# The curated extensions (the seven MK uses) that are enabled and work here, plus each one's
+# The curated extensions (the six MK uses) that are enabled and work here, plus each one's
 # settings. Anything else you have on stays on this machine and out of the repo.
 MK_OWN=" mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com "
-CURATED="$MK_OWN blur-my-shell@aunetx caffeine@patapon.info text-extractor@imshaaz21.github.com touchpad-gesture-customization@coooolapps.com "
+CURATED="$MK_OWN caffeine@patapon.info text-extractor@imshaaz21.github.com touchpad-gesture-customization@coooolapps.com "
 EXT_LIST="$CONFIG_DIR/enabled-extensions.txt"
 {
     echo "# The third-party extensions MK uses (sync.sh installs them on a fresh install, from"

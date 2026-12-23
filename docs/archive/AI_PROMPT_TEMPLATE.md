@@ -1,6 +1,6 @@
 # 🤖 Universal AI Collaboration Prompt
 
-> **Superseded:** any AI agent should read [AGENTS.md](../AGENTS.md) and [ARCHITECTURE.md](../ARCHITECTURE.md) at the repository root instead; they are kept current. This page is kept for history.
+> **Superseded:** any AI agent should read [AGENTS.md](../../AGENTS.md) and [ARCHITECTURE.md](../../ARCHITECTURE.md) at the repository root instead; they are kept current. This page is kept for history.
 >
 > **How to use:** Copy and paste this context into any AI collaborator (ChatGPT, Claude, Gemini, DeepSeek). It provides full system awareness without imposing rigid command restrictions.
 
@@ -44,4 +44,4 @@ Use this context as background knowledge. Feel free to adapt flexibly to any req
 
 ---
 
-For installation and dual-boot preparation steps, see [GUIDE.md](GUIDE.md).
+For installation and dual-boot preparation steps, see [GUIDE.md](../GUIDE.md).

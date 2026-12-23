@@ -14,6 +14,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { rect } from './geometry.js';
@@ -39,6 +40,9 @@ export class Island {
             layout_manager: new Clutter.BinLayout()});
         this._fill = new St.Widget({style_class: 'mk-island-fill', x_align: Clutter.ActorAlign.START, width: 0});
         this._track.add_child(this._fill);
+        // the level is a share of the track, and the track grows as the island opens: follow it
+        this._level = 0;
+        this._track.connect('notify::width', () => this._paintLevel(false));
         this._content.add_child(this._icon);
         this._content.add_child(this._label);
         this._content.add_child(this._track);
@@ -57,38 +61,74 @@ export class Island {
         // volume / brightness pop-up alone (to tell whether a crash comes from this hook).
         const osd = Main.osdWindowManager;
         this._osd = osd;
-        this._savedShow = osd.show;
         const hookOff = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'mk-workstation', 'no-osd-hook'])).query_exists(null);
         if (hookOff)
             console.warn('mk-shell-engine: island: OSD hook disabled by ~/.config/mk-workstation/no-osd-hook');
-        else osd.show = (_monitor, gicon, label, level, maxLevel) => {
-            // GNOME calls this on every brightness / volume step (and once per monitor): never throws
-            // into the caller, and a level that isn't a finite number is shown as no bar
+        else
+            this._hookOsd(osd);
+        this._watchPowerProfile();
+        this._watchCharging();
+        Main.panel._mkIsland = this;
+    }
+
+    // GNOME calls these on every brightness / volume step. GNOME 49+ passes show(icon, label,
+    // {monitor: {level, maxLevel}}) and showAll(icon, label, level, maxLevel); before that it was
+    // show(monitor, icon, label, level, maxLevel). Reading the new call the old way put the levels
+    // object in the label, and St aborts the whole shell on that: every brightness step was a log-out.
+    _hookOsd(osd) {
+        const take = (gicon, label, level, maxLevel) => {
+            // (never throws into the caller; a level that isn't a finite number shows no bar)
             try {
                 const max = Number.isFinite(maxLevel) && maxLevel > 0 ? maxLevel : 1;
-                const fraction = Number.isFinite(level) ? Math.max(0, level / max) : -1;
-                // Coalesced: a held brightness key or a dragged slider calls this dozens of times a
-                // second (and once per monitor). At most one repaint per 40 ms; the last value always lands.
-                this._osdArgs = {gicon, text: label ?? '', level: fraction, over: max > 1 && level > 1};
-                if (this._osdTimer)
-                    return;
-                this._osdTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
-                    this._osdTimer = 0;
-                    try {
-                        if (this.actor && this._osdArgs)
-                            this.show(this._osdArgs);
-                    } catch (e) {
-                        console.warn(`mk-shell-engine: island: ${e.stack ?? e.message}`);
-                    }
-                    return GLib.SOURCE_REMOVE;
-                });
+                const fraction = Number.isFinite(level) && level >= 0 ? level / max : -1;
+                this._queueOsd({gicon: gicon instanceof GObject.Object ? gicon : null, text: label, level: fraction,
+                    over: max > 1 && level > 1});
             } catch (e) {
                 console.warn(`mk-shell-engine: island: ${e.message}`);
             }
         };
-        this._watchPowerProfile();
-        this._watchCharging();
-        Main.panel._mkIsland = this;
+        this._hooks = {
+            show: (first, ...rest) => {
+                if (typeof first === 'number') {
+                    take(...rest);                   // (GNOME 48)
+                    return;
+                }
+                const [label, levels] = rest;
+                const {level, maxLevel} = (levels && Object.values(levels).find(Boolean)) ?? {};
+                take(first, label, level, maxLevel);
+            },
+            showAll: (icon, label, level, maxLevel) => take(icon, label, level, maxLevel),
+        };
+        for (const [name, hook] of Object.entries(this._hooks)) {
+            if (typeof osd[name] === 'function')
+                osd[name] = hook;                    // (an own property over the class's method: _unhookOsd deletes it)
+        }
+    }
+
+    _unhookOsd() {
+        for (const [name, hook] of Object.entries(this._hooks ?? {})) {
+            if (Object.hasOwn(this._osd, name) && this._osd[name] === hook)
+                delete this._osd[name];
+        }
+        this._hooks = null;
+    }
+
+    // Coalesced: a held brightness key or a dragged slider calls this dozens of times a second.
+    // At most one repaint per 40 ms; the last value always lands.
+    _queueOsd(args) {
+        this._osdArgs = args;
+        if (this._osdTimer)
+            return;
+        this._osdTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+            this._osdTimer = 0;
+            try {
+                if (this.actor && this._osdArgs)
+                    this.show(this._osdArgs);
+            } catch (e) {
+                console.warn(`mk-shell-engine: island: ${e.stack ?? e.message}`);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // where the clock's capsule is: the island grows out of it
@@ -106,6 +146,8 @@ export class Island {
     show({icon = null, gicon = null, text = '', level = -1, over = false} = {}) {
         if (Main.sessionMode.isLocked || !this.actor)
             return;
+        // (only ever a string: anything else as a label's text aborts GNOME Shell, not just this call)
+        text = typeof text === 'string' ? text : '';
         // (no icon this time: none shown, rather than the last event's left behind)
         if (gicon)
             this._icon.gicon = gicon;
@@ -138,26 +180,8 @@ export class Island {
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
         this._content.ease({opacity: 255, delay: opening ? 90 : 0, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         if (level >= 0) {
-            // (the bar's width is known once it's laid out: the level is set as a fraction of it)
-            const fill = () => {
-                const full = this._track.width;
-                if (full <= 0)
-                    return;
-                this._fill.ease({width: Math.round(Math.min(1, level) * full), duration: opening ? 260 : 120,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-            };
-            if (this._fillId)
-                GLib.source_remove(this._fillId);
-            this._fillId = 0;
-            if (this._track.width > 0) {
-                fill();
-            } else {
-                this._fillId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                    this._fillId = 0;
-                    fill();
-                    return GLib.SOURCE_REMOVE;
-                });
-            }
+            this._level = Math.min(1, level);
+            this._paintLevel(!opening);
         }
         if (this._holdId)
             GLib.source_remove(this._holdId);
@@ -166,6 +190,17 @@ export class Island {
             this._close();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _paintLevel(glide) {
+        if (!this.actor)
+            return;
+        const width = Math.round(this._level * Math.max(0, this._track.width));
+        this._fill.remove_transition('width');
+        if (glide)
+            this._fill.ease({width, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        else
+            this._fill.width = width;
     }
 
     // the idle clock (and its status dot) steps aside while the island is out, so no text shows through
@@ -193,7 +228,6 @@ export class Island {
             onStopped: done => {
                 if (done && !this._open && this.actor) {
                     this.actor.hide();
-                    this._fill.width = 0;
                 }
             }});
     }
@@ -266,14 +300,10 @@ export class Island {
             GLib.source_remove(this._osdTimer);
         this._osdTimer = 0;
         this._osdArgs = null;
-        for (const id of [this._holdId, this._fillId].filter(Boolean))
-            GLib.source_remove(id);
-        this._holdId = this._fillId = 0;
-        if (this._osd.show !== this._savedShow) {
-            delete this._osd.show;                   // (the class's own again)
-            if (this._osd.show !== this._savedShow)
-                this._osd.show = this._savedShow;
-        }
+        if (this._holdId)
+            GLib.source_remove(this._holdId);
+        this._holdId = 0;
+        this._unhookOsd();
         if (this._ppdId)
             this._ppd.disconnect(this._ppdId);
         this._ppd = null;

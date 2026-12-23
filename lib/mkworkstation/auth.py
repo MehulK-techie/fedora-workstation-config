@@ -304,15 +304,17 @@ class UnlockDialog(Adw.Dialog):
     face=False skips Face ID and fingerprint=False the reader: both only
     say "it's you", so they can't stand in where a secret must be released. system: a function(callback)
     replacing the polkit check behind "Use the system prompt…", for callers
-    that need what the prompt unlocks (callback(ok, payload))."""
+    that need what the prompt unlocks (callback(ok, payload)).
+    slow_check=True: check() runs off the window's thread (it mustn't touch widgets)."""
 
     def __init__(self, heading, check, on_success, creating=False, placeholder=None,
-                 face=True, fingerprint=True, system=None):
+                 face=True, fingerprint=True, system=None, slow_check=False):
         super().__init__(title=heading, content_width=360, follows_content_size=True)
         self.check = check
         self.on_success = on_success
         self.face = face
         self.system = system
+        self.slow_check = slow_check
         self.payload = None
         self.secret_word = "password" if placeholder else "PIN"
         self.done = False
@@ -332,7 +334,7 @@ class UnlockDialog(Adw.Dialog):
         self.entry.connect("activate", self._submit)
         self.entry.connect("changed", lambda *_: self.error.set_visible(False))
         self.error = Gtk.Label(css_classes=["error"], visible=False, xalign=0)
-        unlock = Gtk.Button(label="Set PIN" if creating else "Unlock", css_classes=["suggested-action", "pill"])
+        unlock = self.unlock_btn = Gtk.Button(label="Set PIN" if creating else "Unlock", css_classes=["suggested-action", "pill"])
         unlock.connect("clicked", self._submit)
         box.append(self.entry)
         box.append(self.error)
@@ -439,9 +441,35 @@ class UnlockDialog(Adw.Dialog):
 
     def _submit(self, *_):
         secret = self.entry.get_text()
-        if not secret:
+        if not secret or not self.entry.get_sensitive():      # (one check at a time)
             return
-        result = self.check(secret)
+        if self.slow_check:
+            # a folder's own password takes about 3 s and 1 GB to check (Argon2id, on purpose):
+            # off the window's thread, so the ring keeps turning and Cancel works
+            self.entry.set_sensitive(False)
+            self.unlock_btn.set_sensitive(False)
+            self.status.set_label("Checking…")
+            self.ring.set_state("listening")
+
+            def work():
+                try:
+                    result = self.check(secret)
+                except Exception as e:          # noqa: BLE001 (a damaged file: say so, stay open)
+                    result = f"Couldn't check it: {e}"
+                GLib.idle_add(finish, result)
+
+            def finish(result):
+                self.entry.set_sensitive(True)
+                self.unlock_btn.set_sensitive(True)
+                if not self.done and self.get_root():
+                    self._say()
+                    self._checked(result)
+                return False
+            threading.Thread(target=work, daemon=True).start()
+            return
+        self._checked(self.check(secret))
+
+    def _checked(self, result):
         if result is True:
             self._succeed()
         else:

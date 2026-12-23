@@ -25,6 +25,7 @@
 //                                island notices for your own tools (Spidey)
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
+//   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
 //                                tucked away, a Companion session; again: all back as it was
 //   modules/workspaceFlow.js     workspace switches glide (260 ms, EASE_OUT_EXPO) with a little depth
@@ -47,6 +48,7 @@ import { WindowAnimations } from './modules/windowAnimations.js';
 import { CalendarDeck } from './modules/calendarDeck.js';
 import { WorkspaceFlow } from './modules/workspaceFlow.js';
 import { Island } from './modules/island.js';
+import { BrightnessSync } from './modules/brightnessSync.js';
 import { DeepFocus } from './modules/deepFocus.js';
 import { Bridge } from './modules/bridge.js';
 import { FocusRing } from './modules/focusRing.js';
@@ -96,24 +98,24 @@ export default class MKShellEngine extends Extension {
         if (this._wallpaperIdle)
             return;                                  // (not yet: see enable)
         const yours = !isActive(UNIFIED) && !this._settings.get_strv('disabled-modules').includes('liveWallpaper');
-        if (yours && !this._wallpaper) {
+        if (yours && !this._live) {
             try {
-                this._wallpaper = new LiveWallpaper();
+                this._live = new LiveWallpaper();
             } catch (e) {
                 console.error(`mk-shell-engine: live wallpaper didn't start: ${e.message}\n${e.stack}`);
             }
-        } else if (!yours && this._wallpaper) {
+        } else if (!yours && this._live) {
             this._stopWallpaper();
         }
     }
 
     _stopWallpaper() {
         try {
-            this._wallpaper?.destroy();
+            this._live?.destroy();
         } catch (e) {
             console.error(`mk-shell-engine: ${e.message}`);
         }
-        this._wallpaper = null;
+        this._live = null;
     }
 
     // .mk-preset-<name> on the stage: stylesheet.css styles each preset under it
@@ -183,6 +185,7 @@ export default class MKShellEngine extends Extension {
         this._start('windowAnimations', 'window animations', () => new WindowAnimations());
         this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
         this._start('dynamicIsland', 'dynamic island', () => new Island());
+        this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
             () => ({started: this._started ?? [], failed: this._failed ?? []})));

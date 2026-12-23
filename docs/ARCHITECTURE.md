@@ -10,14 +10,19 @@ file and format is listed in [REFERENCE.md](REFERENCE.md).
 
 ## The big picture
 
-```text
-sudo ./setup.sh ──► system: dnf, RPM Fusion, codecs, drivers, Flatpaks, Howdy,
-      │                     Zen's system policy (browser/zen/sync-zen.sh)
-      │                     (root; backs up dnf.conf and PAM before editing)
-      └─► runs as you ──► sync.sh ──► your desktop: settings, extensions,
-                                       shortcuts, tools, timers
-register-face.sh ──► face unlock (root; backs up PAM and Howdy config)
-mk  ──► day-to-day front end for all of the above
+```mermaid
+flowchart TD
+    setup["setup.sh (root)<br>packages, drivers, helpers"] -->|runs as you| sync["sync.sh (you)<br>every GNOME setting"]
+    face["register-face.sh (root)"] --> pam["core/pam.sh<br>backed up, checked, swapped in"]
+    conf["config/ and your ~/.config/mk-workstation"] --> sync
+    sync --> tools["~/.local/bin and shared libraries"]
+    sync --> ext["MK's three extensions"]
+    sync --> keys["GNOME settings and shortcuts"]
+    tools --> apps["Apps: Notes, Photo Booth, Control Center"]
+    ext --> shell["GNOME Shell"]
+    apps -->|"pkexec, one named action"| helpers["root helpers in /usr/local/libexec"]
+    mk["mk"] --> sync
+    mk --> apps
 ```
 
 Two rules shape the code:
@@ -36,7 +41,7 @@ Two rules shape the code:
 | :--- | :--- | :--- |
 | 0 | Snapshot all GNOME settings (`mk restore` undoes the sync); the first one is kept forever as `original-dconf.ini` | `~/.config/mk-workstation/backups/` |
 | 1 | Copy `bin/*` to `~/.local/bin`; copy `lib/` and `config/` to `~/.local/share/mk-workstation/`; install the update-check and reminder timers; retire old login hacks | `bin/`, `lib/`, `config/` |
-| 2 | Refresh MK's three extensions and compile every extension's schemas; on a fresh install (no `~/.config/mk-workstation/.initialized`, or `--reset-defaults`) also install the four third-party ones from extensions.gnome.org and turn on exactly the seven (every other one off); steps 3 to 7 (desktop settings) run on a fresh install only, and step 9 adds only new shortcuts on an update | `config/enabled-extensions.txt` |
+| 2 | Refresh MK's three extensions and compile every extension's schemas; on a fresh install (no `~/.config/mk-workstation/.initialized`, or `--reset-defaults`) also install the three third-party ones from extensions.gnome.org and add MK's six to the extensions you have on; steps 3 to 7 (desktop settings) run on a fresh install only, and step 9 adds only new shortcuts on an update | `config/enabled-extensions.txt` |
 | 3–7 | Window, workspace, Files, touchpad and animation settings | inline in `sync.sh` |
 | 7b | Load each extension's saved settings | `config/extension-settings/*.dconf` |
 | 8 | Dialog styling | inline CSS |
@@ -92,13 +97,14 @@ ones) is newer than the one recorded as fired. Reminders missed by more than
 
 ## The GNOME Shell extension: `mk-indicator@mehulk`
 
-The project's only shell code. It runs inside GNOME Shell, so a bug can affect
+One of MK's two extensions of its own; the other, `mk-shell-engine@mehulk` (dock, top bar, island,
+snap layouts), is mapped in [the root page](../ARCHITECTURE.md). It runs inside GNOME Shell, so a bug can affect
 the whole desktop: keep it small, disconnect everything in `disable()`, and
 test with `journalctl --user -f -o cat /usr/bin/gnome-shell`.
 
 | File | Does |
 | :--- | :--- |
-| `extension.js` | Top-bar tag (follows `brand.conf` live), hides the dock in the overview, has Dash to Dock re-check what covers it for the first 30 s after login (it can otherwise stay up until hovered), rebuilds Blur my Shell's panel blur after startup |
+| `extension.js` | Top-bar tag (follows `brand.conf` live); starts and stops the parts below |
 | `dockGlow.js` | Per-app hover colour for dock icons: saturation-weighted hue histogram of the app icon, cached per app |
 | `welcome.js` | Edge light and greeting after login (waits for extensions to settle), Quick Settings menu toggle, optional notification edge light |
 | `timerPill.js` | Focus timer countdown in the top bar, from `~/.cache/mk-workstation/timer.json` |
@@ -117,17 +123,10 @@ It declares `session-modes: user, unlock-dialog`, so it stays loaded on the
 lock screen and pauses its dock work while locked instead of being rebuilt on
 every unlock.
 
-To test shell code without logging out, run a headless GNOME Shell with a
-throwaway home and D-Bus session:
-
-```bash
-RUN=$(mktemp -d /tmp/mkhs.XXXX)   # short path: Wayland socket names are limited to 108 bytes
-env -i HOME=/tmp/mk-home XDG_RUNTIME_DIR=$RUN PATH=/usr/bin:/bin \
-  dbus-run-session -- gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080
-```
-
-Copy the extension (and Dash to Dock if needed) into that home, enable them
-with `gsettings` inside the same session, and read the shell log for errors.
+To test shell code without logging out: `scripts/verify.sh --only --shell`. It starts GNOME Shell
+headless with its own home, buses and settings, and runs `tests/shell/checks.py` in it (one check:
+`python3 tests/shell/checks.py dock`). To try something yourself, use the `Shell` class in
+`tests/shell/session.py`: `shell.js("Main.panel.height")` runs in the shell and returns the value.
 
 ## Zen Browser: `browser/zen/`
 
@@ -184,6 +183,6 @@ and becomes a no-op when upstream fixes the bug. See
 - **An `mk` command:** a `case` branch in `bin/mk` plus a line in its help.
   Put any logic beyond a few lines in `lib/mkworkstation` so it's testable.
 - **A tool:** a script in `bin/` (installed automatically) and, if it needs a
-  key, a `custom:` line in `config/shortcuts.conf`. Add it to `scripts/lint.sh`.
+  key, a `custom:` line in `config/shortcuts.conf`.
 
-Then run `just check` (ShellCheck and Python syntax, the same as CI).
+Then run `just test` (the same static checks as CI) and, for windows or shell code, `just test --gui --shell`.

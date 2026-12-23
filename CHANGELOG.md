@@ -2,6 +2,15 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Hyprland, as an everyday desktop
+- **One MK shell on Hyprland** ([docs/HYPRLAND.md](docs/HYPRLAND.md)): a three-pill bar, a dock, an app launcher, the Super+Tab switcher, an Overview with live previews, Quick Settings, a calendar, clipboard, emoji, snap presets and a Dynamic Island with a dial for volume, brightness, media and power. Quickshell, from Fedora. Waybar and swaync are now only the fallback.
+- **Apps launch.** The panel that said "Enter to run" was the Super+O wheel, not a launcher, and an app started from the login screen's environment could miss `~/.local/bin` and Flatpak's launchers. Super, Super+Space, Super+A, the MK button and the dock's grid all open a real search now; `>` runs a command, `=` calculates.
+- **The right end of the bar fits.** "=77%" was Waybar's charging label cut short; "Airplane" was its label for Wi-Fi off.
+- **Wi-Fi, Bluetooth and Airplane are three switches.** Airplane is something you turn on (two clicks), not a guess from Wi-Fi being off; off puts each radio back as it was. nm-applet's pop-ups are gone.
+- **It keeps going.** A crashed shell starts again; after three crashes you get the simple desktop and a message. The lock screen is a separate program that a shell restart can't open.
+- **Keys:** Super alone opens the Overview, Super+M maximizes, Super+Z snaps, Super+V the clipboard, Super+/ lists every key. Super+L locks, so the H/J/K/L focus keys are gone (arrows do that); Super+N opens MK Notes, Quick Settings moved to Super+Shift+A; resize is Super+Alt+arrows.
+- `scripts/sync-hyprland.sh` (`just hypr-sync`) installs it without touching GNOME; `mk-hypr-doctor` (`just hypr-doctor`) says what is wrong and how to fix it. CI checks the packages, the config with the real Hyprland, and every panel on Fedora 45.
+
 ### Clipboard, Super+Tab, Overview, island, notes, keys
 - **The Clipboard Deck and the calendar's Recent Clipboard take clicks.** The deck stopped the press on its way to its own cards, so only the keyboard worked; one damaged history entry also kept it from opening at all. `Super+V` now closes the deck too, and works while a top-bar menu is open. A pick copies, highlights, closes, gives the window its focus back and says "Copied". The calendar's shelf has four equal tiles with whole pictures. The wallpaper grid and Alt+Tab had the same dead clicks.
 - **A folded stack of notifications** in the calendar no longer shows the text of the ones behind through the front one.

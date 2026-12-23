@@ -129,6 +129,9 @@ Singleton {
         interval: 40
         onTriggered: root.rev++
     }
+    function refreshMonitors() {
+        Hyprland.refreshMonitors();
+    }
     function refreshNow() {
         refresh.restart();
     }

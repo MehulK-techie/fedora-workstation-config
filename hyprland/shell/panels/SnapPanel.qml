@@ -23,6 +23,8 @@ FocusScope {
     function opened() {
         win = Hypr.windows.find(w => Hypr.active && w.address === Hypr.active.address) || null;
         monitor = Hypr.focusedMonitor;
+        // the space the bar takes, and the scale, can have changed since the last look
+        Hypr.refreshMonitors();
         index = 0;
     }
     function use(i) {

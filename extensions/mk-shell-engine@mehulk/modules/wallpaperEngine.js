@@ -1,6 +1,7 @@
 // MK Shell Engine: the wallpaper shuffle and its contour-trace transition.
 //
-// Super+W (`wallpaper-shuffle`) opens the 3 x 3 grid to pick one (wallpaperGrid.js); every N minutes
+// Super+W (`wallpaper-shuffle`) opens the 3 x 3 grid to pick one (wallpaperGrid.js), Super+Shift+W
+// (`wallpaper-random`) takes another one at once; every N minutes
 // (`wallpaper-shuffle-minutes`, 0 = never) shows the next picture from ~/Pictures/Wallpapers and MK's own three. bin/mk-wallpaper
 // prepares it in a process of its own (the shell never decodes or analyses a full-size picture):
 // a downscaled copy, and its contour trace (the picture's contour lines and edges, glowing in its
@@ -74,6 +75,9 @@ export class WallpaperEngine {
         } catch (e) {
             console.warn(`mk-shell-engine: wallpaper key: ${e.message}`);
         }
+        // Super+Shift+W: another one at once
+        addKey('wallpaper-random', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.random());
         // the same grid, one click away: a button in the top bar beside the eyedropper
         try {
             if (!(settings.settings_schema.has_key('top-bar-tools') && settings.get_boolean('top-bar-tools')))
@@ -302,6 +306,7 @@ export class WallpaperEngine {
         if (this._hasWallpaperBinding)
             removeKey('wallpaper-shuffle');
         this._hasWallpaperBinding = false;
+        removeKey('wallpaper-random');
         this._settings.disconnectObject(this);
     }
 }

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# mk-hypr-window: windows, for the bar, the overview and the split panel. The work itself is in
+# hyprland.lua (the mk.* functions), the same code the keys use.
+#
+#   mk-hypr-window next | previous        glide along the strip
+#   mk-hypr-window split NAME             halves, wide, narrow, thirds, stack, card, full, reset
+#   mk-hypr-window focus | close ADDRESS
+#   mk-hypr-window workspace N
+#   mk-hypr-window thumbs                 a small picture of every window, one line each as it is
+#                                         ready: "STABLE_ID PATH" (in $XDG_RUNTIME_DIR, never on disk)
+#   mk-hypr-window thumbs active          only the focused one, quietly
+set -uo pipefail
+
+lua() { exec hyprctl eval "$1" > /dev/null; }
+address() { [[ "${1:-}" =~ ^0x[0-9a-f]+$ ]] || { echo "not a window address: ${1:-}" >&2; exit 2; }; }
+
+DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-thumbs"
+
+# "STABLE_ID ACTIVE SCALE" of every window that can be photographed now. Hyprland never draws one
+# that is scrolled off the screen, so a picture of it would wait for ever: those keep the picture
+# from when you last looked at them. (480 px wide is enough for a card at any scale.)
+in_view() {
+    { hyprctl monitors; hyprctl activewindow | sed 's/^Window /Active /'; hyprctl clients; } | awk '
+        function done_with() {
+            if (!id || !mapped) return
+            for (m = 1; m <= n; m++)
+                if (x < mx[m] + mw[m] && x + w > mx[m] && y < my[m] + mh[m] && y + h > my[m]) {
+                    s = 480 / (w > h * 1.6 ? w : h * 1.6)
+                    printf "%s %d %.3f\n", id, (id == active), (s > 1 ? 1 : s)
+                    return
+                }
+        }
+        /^Monitor / { n++; next }
+        n && !section && /^\t[0-9]+x[0-9]+@/ { split($1, r, /[x@]/); split($3, p, "x"); mw[n] = r[1]; mh[n] = r[2]; mx[n] = p[1]; my[n] = p[2]; next }
+        !section && $1 == "scale:" { mw[n] /= $2; mh[n] /= $2; next }
+        !section && $1 == "transform:" { if ($2 % 2) { t = mw[n]; mw[n] = mh[n]; mh[n] = t }; next }
+        /^Active / { section = "active"; next }
+        section == "active" && $1 == "stableID:" { active = $2; next }
+        /^Window / { done_with(); section = "windows"; id = ""; mapped = 0; next }
+        section == "windows" && $1 == "mapped:" { mapped = $2 }
+        section == "windows" && $1 == "at:" { split($2, p, ","); x = p[1]; y = p[2] }
+        section == "windows" && $1 == "size:" { split($2, p, ","); w = p[1]; h = p[2] }
+        section == "windows" && $1 == "stableID:" { id = $2 }
+        END { done_with() }'
+}
+
+photo() {
+    local file old
+    file="$DIR/$1-$(date +%s%N).jpg"
+    timeout 2 grim -T "$1" -s "$2" -t jpeg -q 82 "$file.part" 2> /dev/null || { rm -f "$file.part"; return; }
+    mv "$file.part" "$file"
+    echo "$1 $file"
+    for old in "$DIR/$1"-*.jpg; do [[ "$old" == "$file" ]] || rm -f "$old"; done
+}
+
+thumbs() {
+    umask 077
+    mkdir -p "$DIR"
+    local id active scale file
+    if [[ "${1:-}" == active ]]; then
+        while read -r id active scale; do
+            if (( active )); then photo "$id" "$scale" > /dev/null; fi
+        done < <(in_view)
+        return
+    fi
+    # what is there already first, so every card has a picture at once; and none of a closed window
+    local open
+    open=" $(hyprctl clients | awk '$1 == "stableID:" { printf "%s ", $2 }')"
+    for file in "$DIR"/*.jpg; do
+        [[ -e "$file" ]] || continue
+        id=${file##*/}
+        id=${id%%-*}
+        if [[ "$open" == *" $id "* ]]; then echo "$id $file"; else rm -f "$file"; fi
+    done
+    while read -r id active scale; do
+        photo "$id" "$scale" &
+        while (( $(jobs -rp | wc -l) >= 4 )); do wait -n; done
+    done < <(in_view)
+    wait
+}
+
+case "${1:-}" in
+    next) lua 'mk.glide("right")' ;;
+    previous) lua 'mk.glide("left")' ;;
+    split)
+        [[ "${2:-}" =~ ^[a-z]+$ ]] || exit 2
+        lua "mk.place(\"$2\")"
+        ;;
+    focus) address "${2:-}"; lua "hl.dispatch(hl.dsp.focus({ window = \"address:$2\" })); hl.dispatch(hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:$2\" }))" ;;
+    close) address "${2:-}"; lua "hl.dispatch(hl.dsp.window.close({ window = \"address:$2\" }))" ;;
+    workspace) [[ "${2:-}" =~ ^[0-9]+$ ]] || exit 2; lua "hl.dispatch(hl.dsp.focus({ workspace = $2 }))" ;;
+    thumbs) thumbs "${2:-}" ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

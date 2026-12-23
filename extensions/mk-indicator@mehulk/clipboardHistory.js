@@ -11,6 +11,11 @@
 // the tag button tags an entry (#code, #receipt) and the search box finds tags with #.
 // Clear keeps the pinned ones.
 //
+// The keyboard always writes in the search box, and one card is the current one (outlined): Enter pastes
+// it, the arrows and Page Up/Down move, 1-9 paste one of the first nine, P pins, Delete or Backspace
+// deletes, Tab goes to the next tab. While you search, letters, digits and Backspace belong to the
+// search. The line at the bottom (HINTS) names only keys that _key handles.
+//
 // Kept in ~/.cache/mk-workstation/clipboard (a folder only you can open): the
 // last 60 entries plus pinned ones. Copies from password managers (and any
 // app that marks a copy as a password) never enter it, nor does anything
@@ -57,6 +62,10 @@ function colourOf(text) {
 const TABS = [['all', 'All', 'view-paged-symbolic'], ['text', 'Text', 'text-x-generic-symbolic'],
     ['images', 'Images', 'image-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
 const PIN_KINDS = [['all', 'All pinned'], ['text', 'Code & text'], ['images', 'Screenshots']];
+
+const HINTS = [['↵', 'Paste'], ['↑↓', 'Move'], ['1–9', 'Pick'], ['P', 'Pin'], ['⌫', 'Delete'], ['Tab', 'Tabs'], ['Esc', 'Close']];
+const PIN_WAIT_MS = 320;       // P pins, unless another letter follows this soon: then it's a word to search
+const VIEW_W = 1000, VIEW_H = 720;  // the preview: twice its size on screen, never the whole 4K picture
 
 const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const STORE = GLib.build_filenamev([DIR, 'history.json']);
@@ -159,6 +168,7 @@ export class ClipboardHistory {
         this._thumbQueue = [];
         this._abort();
         this._panel?.remove_all_transitions();
+        this._dropPreview();
         this._root?.destroy();
         this._root = this._panel = null;
         this._cards.clear();
@@ -458,11 +468,14 @@ export class ClipboardHistory {
         console.log('mk-indicator: clipboard: opening');
         this._target = global.display.focus_window;  // where Enter pastes
         this._closeMenus();
+        this._dropPin();
         this._entry.set_text('');
+        this._at = 0;
         // Nothing changed since last time: the list is already right.
         const f = this._filled;
         if (!f || f[0] !== this._version || f[1] !== this._viewKey() || f[2] !== '')
             this._fill();
+        this._mark();
         this._scroll.vadjustment.value = 0;
         this._root.reactive = false;                // (takes no input until the grab is really ours)
         this._root.visible = true;
@@ -502,6 +515,7 @@ export class ClipboardHistory {
 
     // Anything went wrong: the grab goes, the overlay hides, nothing stays on the stage taking clicks.
     _abort() {
+        this._dropPin();
         this._shown = false;
         this._closing = false;
         if (this._watchdog) {
@@ -556,7 +570,12 @@ export class ClipboardHistory {
     _hide() {
         if (!this._root || !this._shown)
             return;
+        this._dropPin();
+        if (this._editor || this._aside)
+            this._filled = null;
         this._closeEditor();                         // (opened again, it's the list)
+        this._aside = null;
+        this._dropPreview();
         this._shown = false;
         this._closing = true;
         if (this._watchdog) {
@@ -593,17 +612,19 @@ export class ClipboardHistory {
             this._hide();
             return Clutter.EVENT_STOP;
         });
-        this._root.connect('captured-event', () => {
-            if (this._shown)
-                this._armWatchdog();
-            return Clutter.EVENT_PROPAGATE;
+        this._root.connect('captured-event', (_a, event) => {
+            if (!this._shown)
+                return Clutter.EVENT_PROPAGATE;
+            this._armWatchdog();
+            return event.type() === Clutter.EventType.KEY_PRESS ? this._key(event) : Clutter.EVENT_PROPAGATE;
         });
-        this._root.connect('key-press-event', (_a, event) => {
-            if (event.get_key_symbol() === Clutter.KEY_Escape) {
-                this._hide();
-                return Clutter.EVENT_STOP;
-            }
-            return Clutter.EVENT_PROPAGATE;
+        // the wheel works over the whole deck, not only over the list
+        this._panel.connect('scroll-event', (_a, event) => {
+            const actor = global.stage.get_event_actor(event);
+            if (!this._scroll.visible || this._scroll.contains(actor))
+                return Clutter.EVENT_PROPAGATE;
+            this._scroll.emit('scroll-event', event);
+            return Clutter.EVENT_STOP;
         });
         this._tab = 'all';
         const box = this._panel;
@@ -624,14 +645,7 @@ export class ClipboardHistory {
             inner.add_child(fullLabel(label));
             const b = new St.Button({child: inner, style_class: 'mk-clip-tab', can_focus: true, toggle_mode: true,
                 checked: key === 'all', accessible_name: label});
-            b.connect('clicked', () => {
-                this._tab = key;
-                for (const [k, other] of this._tabButtons)
-                    other.checked = k === key;
-                this._pinBar.visible = key === 'pinned';
-                this._streamButton.visible = key !== 'pinned';
-                this._fill();
-            });
+            b.connect('clicked', () => this._setTab(key));
             tabs.add_child(b);
             return [key, b];
         });
@@ -678,52 +692,173 @@ export class ClipboardHistory {
         this._scroll = new St.ScrollView({style_class: 'mk-clip-scroll', child: this._list,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
         box.add_child(this._scroll);
-        this._entry.clutter_text.connect('text-changed', () => this._shown && this._fill());
-        this._entry.clutter_text.connect('activate', () => this._first && this._copy(this._first));
-        this._entry.clutter_text.connect('key-press-event', (_a, event) => {
-            if (event.get_key_symbol() !== Clutter.KEY_Down || !this._firstButton)
-                return Clutter.EVENT_PROPAGATE;
-            this._firstButton.grab_key_focus();
-            return Clutter.EVENT_STOP;
+        const foot = new St.BoxLayout({style_class: 'mk-clip-foot', x_align: Clutter.ActorAlign.CENTER});
+        for (const [key, what] of HINTS) {
+            foot.add_child(new St.Label({text: key, style_class: 'mk-clip-hint-key', y_align: Clutter.ActorAlign.CENTER}));
+            const label = fullLabel(what);
+            label.add_style_class_name('mk-clip-hint');
+            foot.add_child(label);
+        }
+        this._foot = foot;
+        box.add_child(foot);
+        this._entry.clutter_text.connect('text-changed', () => {
+            if (!this._shown)
+                return;
+            this._at = 0;
+            this._fill();
+            this._scroll.vadjustment.value = 0;
         });
     }
 
-    // ↑/↓ between cards (↑ from the first goes back to the search box),
-    // Enter copies the entry and pastes it into the window you came from,
-    // Page Up/Down scroll a screenful.
-    _cardKey(main, item, event) {
-        const key = event.get_key_symbol();
-        const cards = this._list.get_children().map(c => c._mkMain).filter(Boolean);
-        const i = cards.indexOf(main);
-        if (key === Clutter.KEY_Down || key === Clutter.KEY_Up) {
-            const next = cards[i + (key === Clutter.KEY_Down ? 1 : -1)];
-            if (next) {
-                next.grab_key_focus();
-                this._reveal(next);
-            } else if (key === Clutter.KEY_Up) {
-                global.stage.set_key_focus(this._entry.clutter_text);
+    _setTab(key) {
+        this._tab = key;
+        for (const [k, other] of this._tabButtons)
+            other.checked = k === key;
+        this._pinBar.visible = key === 'pinned';
+        this._streamButton.visible = key !== 'pinned';
+        this._at = 0;
+        this._fill();
+        this._scroll.vadjustment.value = 0;
+        global.stage.set_key_focus(this._entry.clutter_text);
+    }
+
+    // Every key the deck knows, seen before the search box gets it.
+    _key(event) {
+        const sym = event.get_key_symbol();
+        if (sym === Clutter.KEY_Escape) {            // (out of the editor, tags or a picture first)
+            if (this._editor || this._aside) {
+                this._closeEditor();
+                this._fill();
+            } else {
+                this._hide();
             }
             return Clutter.EVENT_STOP;
         }
-        if (key === Clutter.KEY_Page_Down || key === Clutter.KEY_Page_Up) {
-            const adj = this._scroll.vadjustment;
-            adj.ease(adj.value + (key === Clutter.KEY_Page_Down ? 1 : -1) * adj.page_size * 0.9,
-                {duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
-            return Clutter.EVENT_STOP;
+        if (this._editor || this._aside)             // (typing there, or on the picture's buttons)
+            return Clutter.EVENT_PROPAGATE;
+        const text = this._entry.clutter_text;
+        if (global.stage.get_key_focus() !== text)
+            global.stage.set_key_focus(text);
+        const mods = event.get_state();
+        const plain = !(mods & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK));
+        const unicode = event.get_key_unicode();
+        if (this._pinId) {
+            const letter = plain && unicode && unicode.trim() && !/[\u0000-\u001f\u007f]/.test(unicode);
+            this._dropPin();
+            if (letter)
+                text.insert_text('p', -1);           // (a word that starts with p)
+            else
+                this._pin(this._current());
         }
-        if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
-            this._copy(item, true);
-            return Clutter.EVENT_STOP;
+        if (!plain)
+            return Clutter.EVENT_PROPAGATE;
+        const empty = !this._entry.get_text();
+        const atEnd = text.get_cursor_position() === -1 && text.get_selection_bound() === -1;
+        const item = this._current();
+        switch (sym) {
+        case Clutter.KEY_Down:
+        case Clutter.KEY_Up:
+            this._move(sym === Clutter.KEY_Down ? 1 : -1);
+            break;
+        case Clutter.KEY_Page_Down:
+        case Clutter.KEY_Page_Up:
+            this._move(sym === Clutter.KEY_Page_Down ? 6 : -6);
+            break;
+        case Clutter.KEY_Tab:
+        case Clutter.KEY_ISO_Left_Tab: {
+            const back = sym === Clutter.KEY_ISO_Left_Tab || mods & Clutter.ModifierType.SHIFT_MASK;
+            const i = TABS.findIndex(([key]) => key === this._tab);
+            this._setTab(TABS[(i + (back ? TABS.length - 1 : 1)) % TABS.length][0]);
+            break;
         }
-        if (key === Clutter.KEY_Delete || key === Clutter.KEY_KP_Delete) {
-            // the next card takes the focus, so Delete can be pressed down a column
-            const next = cards[i + 1] ?? cards[i - 1];
-            this._deleteItem(item);
-            const again = this._list.get_children().map(c => c._mkMain).filter(Boolean);
-            (again.find(c => c === next) ?? again[0])?.grab_key_focus();
-            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Return:
+        case Clutter.KEY_KP_Enter:
+            if (item)
+                this._copy(item, true);
+            break;
+        case Clutter.KEY_Delete:
+        case Clutter.KEY_KP_Delete:
+            if (!empty && !atEnd)
+                return Clutter.EVENT_PROPAGATE;
+            if (item)
+                this._deleteItem(item);
+            break;
+        case Clutter.KEY_BackSpace:
+            if (!empty)
+                return Clutter.EVENT_PROPAGATE;
+            if (item)
+                this._deleteItem(item);
+            break;
+        default:
+            if (empty && sym === Clutter.KEY_p) {
+                this._pinId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PIN_WAIT_MS, () => {
+                    this._pinId = 0;
+                    if (this._shown)
+                        this._pin(this._current());
+                    return GLib.SOURCE_REMOVE;
+                });
+                break;
+            }
+            if (empty && /^[1-9]$/.test(unicode ?? '')) {
+                const pick = this._shownItems[Number(unicode) - 1];
+                if (pick)
+                    this._copy(pick, true);
+                break;
+            }
+            return Clutter.EVENT_PROPAGATE;
         }
-        return Clutter.EVENT_PROPAGATE;
+        return Clutter.EVENT_STOP;
+    }
+
+    _dropPin() {
+        if (this._pinId)
+            GLib.source_remove(this._pinId);
+        this._pinId = 0;
+    }
+
+    _pin(item) {
+        if (!item)
+            return;
+        item.pinned = !item.pinned;
+        this._forget(item);
+        this._save();
+        this._fill();
+        const at = this._shownItems.indexOf(item);   // (it moved: stay with it, so P again undoes it)
+        if (at >= 0)
+            this._at = at;
+        this._mark(true);
+    }
+
+    _current() {
+        return this._shownItems?.[this._at] ?? null;
+    }
+
+    _move(by) {
+        if (!this._shownItems.length)
+            return;
+        this._at = Math.max(0, Math.min(this._shownItems.length - 1, this._at + by));
+        this._mark(true);
+    }
+
+    // Outline the current card (and bring it into view), and number the first nine.
+    _mark(reveal = false) {
+        const items = this._shownItems ?? [];
+        this._at = Math.max(0, Math.min(items.length - 1, this._at ?? 0));
+        items.forEach((item, i) => {
+            const card = this._cards.get(this._cardId(item));
+            if (!card)
+                return;
+            card._mkCurrent = i === this._at;
+            card[card._mkCurrent ? 'add_style_class_name' : 'remove_style_class_name']('mk-clip-current');
+            card._mkNumber.text = i < 9 ? `${i + 1}` : '';
+            card._mkReveal();
+        });
+        const card = items.length && this._cards.get(this._cardId(items[this._at]));
+        if (reveal && card) {
+            if (!card.get_parent())
+                this._fillRest();
+            this._reveal(card);
+        }
     }
 
     // Keep the focused card in view.
@@ -752,6 +887,8 @@ export class ClipboardHistory {
     }
 
     _fill() {
+        this._aside = null;
+        this._dropPreview();
         this._list.remove_all_children();  // the cards stay alive, cached
         for (const card of this._orphans)
             card.destroy();
@@ -785,8 +922,10 @@ export class ClipboardHistory {
         if (this._tab !== 'pinned')
             shown.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));   // (a stable sort keeps the order within each)
         this._filled = [this._version, this._viewKey(), q];
-        this._first = shown[0] ?? null;
-        this._firstButton = null;
+        this._shownItems = shown;
+        if (this._fillId)
+            GLib.source_remove(this._fillId);
+        this._fillId = 0;
         if (!shown.length) {
             const none = this._tab === 'pinned' ? 'Nothing pinned here yet: the star on an entry pins it.' :
                 'Copy something and it shows up here.';
@@ -797,16 +936,21 @@ export class ClipboardHistory {
         }
         // Cached cards go straight back in; new entries get theirs built, the
         // first few at once and the rest while idle, so no opening waits.
-        if (this._fillId)
-            GLib.source_remove(this._fillId);
-        this._fillId = 0;
         const key = item => this._cardId(item), card = item => this._makeCard(item);
-        this._firstButton = card(shown[0])._mkMain;
         const FIRST = 12, BATCH = 16;
         const ready = shown.findIndex((item, i) => i >= FIRST && !this._cards.has(key(item)));
         const now = ready === -1 ? shown.length : ready;
         shown.slice(0, now).forEach(item => this._list.add_child(card(item)));
         let next = now;
+        this._fillRest = () => {
+            if (this._fillId)
+                GLib.source_remove(this._fillId);
+            this._fillId = 0;
+            shown.slice(next).forEach(item => this._list.add_child(card(item)));
+            next = shown.length;
+            this._mark();
+        };
+        this._mark();
         if (next < shown.length) {
             this._fillId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
                 if (!this._shown) {  // closed before the last cards went in
@@ -816,6 +960,7 @@ export class ClipboardHistory {
                 }
                 shown.slice(next, next + BATCH).forEach(item => this._list.add_child(card(item)));
                 next += BATCH;
+                this._mark();
                 if (next < shown.length)
                     return GLib.SOURCE_CONTINUE;
                 this._fillId = 0;
@@ -828,6 +973,9 @@ export class ClipboardHistory {
         const selected = item.id === (this._selected ?? this._view.selected);
         const card = new St.BoxLayout({style_class: `mk-clip-card${item.pinned ? ' pinned' : ''}${folded ? ' folded' : ''}` +
             `${selected ? ' mk-clip-selected' : ''}`});
+        // its key (1-9), while it's one of the first nine
+        card._mkNumber = new St.Label({style_class: 'mk-clip-number', y_align: Clutter.ActorAlign.CENTER});
+        card.add_child(card._mkNumber);
         const main = new St.Button({style_class: 'mk-clip-main', can_focus: true, x_expand: true,
             x_align: Clutter.ActorAlign.FILL});
         if (item.image && folded) {                    // one line: a small swatch, what it is and its size
@@ -882,24 +1030,18 @@ export class ClipboardHistory {
             column.add_child(content);
         }
         main.connect('clicked', () => this._copy(item));
-        main.connect('key-press-event', (_a, event) => this._cardKey(main, item, event));
         card._mkMain = main;
         card.add_child(main);
-        const tools = new St.BoxLayout({orientation: folded ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL, style_class: 'mk-clip-tools'});
+        const tools = new St.BoxLayout({style_class: 'mk-clip-tools', y_align: Clutter.ActorAlign.CENTER});
         const tool = (icon, tip, fn) => {
             const b = new St.Button({style_class: 'mk-clip-tool', can_focus: true, accessible_name: tip,
                 child: new St.Icon({icon_name: icon, icon_size: 14})});
             b.connect('clicked', fn);
             tools.add_child(b);
         };
-        tool(item.pinned ? 'starred-symbolic' : 'non-starred-symbolic', item.pinned ? 'Unpin' : 'Pin', () => {
-            item.pinned = !item.pinned;
-            this._forget(item);
-            this._save();
-            this._fill();
-        });
+        tool(item.pinned ? 'starred-symbolic' : 'non-starred-symbolic', item.pinned ? 'Unpin' : 'Pin', () => this._pin(item));
         if (item.image)
-            tool('view-reveal-symbolic', 'Preview full size', () => this._preview(item));
+            tool('view-reveal-symbolic', 'Preview', () => this._preview(item));
         if (item.text)
             tool('document-edit-symbolic', 'Edit', () => this._edit(card, item));
         if (item.text && /^https?:\/\/\S+$/i.test(item.text.trim())) {
@@ -916,30 +1058,38 @@ export class ClipboardHistory {
             tool('edit-paste-symbolic', 'Paste as plain text', () => this._copy(item, true));
         tool('bookmark-new-symbolic', 'Tags', () => this._tagEdit(card, item));
         tool('edit-delete-symbolic', 'Delete', () => this._deleteItem(item));
-        // Pin, Delete and the rest show on hover or keyboard focus: a quiet card at rest
+        // Pin, Delete and the rest show on hover and on the current card: a quiet card at rest
         tools.opacity = 0;
-        const reveal = () => tools.ease({opacity: card.hover || main.has_key_focus() ? 255 : 0, duration: 130,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
-        card.connect('notify::hover', reveal);
-        main.connect('key-focus-in', reveal);
-        main.connect('key-focus-out', reveal);
+        card._mkReveal = () => {
+            const to = card.hover || card._mkCurrent ? 255 : 0;
+            if (tools.mapped)
+                tools.ease({opacity: to, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+            else
+                tools.opacity = to;
+        };
+        card.connect('notify::hover', card._mkReveal);
         card.add_child(tools);
         return card;
     }
 
-    // The picture full size, inside the deck; Back (or Esc) returns.
+    // The picture larger, inside the deck; Back (or Esc) returns. Scaled off the compositor's thread to what
+    // the screen shows: a 4K screenshot loaded whole costs 32 MB, and the shell keeps what it loaded.
     _preview(item) {
         this._filled = null;
         this._list.remove_all_children();
-        if (this._preview_box)
-            this._preview_box.destroy();
-        const scale = Math.min(1, 500 / Math.max(1, item.w || 500), 360 / Math.max(1, item.h || 360));  // fits the deck
+        this._dropPreview();
+        this._aside = 'picture';
+        const scale = Math.min(1, 440 / Math.max(1, item.w || 440), 360 / Math.max(1, item.h || 360));  // fits the deck
+        const thumb = this._thumbPath(item);
         const big = new St.Widget({style_class: 'mk-clip-preview', x_align: Clutter.ActorAlign.CENTER,
-            width: Math.round((item.w || 500) * scale), height: Math.round((item.h || 360) * scale),
-            style: `background-image: url("file://${item.image}");`});
+            width: Math.round((item.w || 440) * scale), height: Math.round((item.h || 360) * scale),
+            style: GLib.file_test(thumb, GLib.FileTest.EXISTS) ? `background-image: url("file://${thumb}");` : ''});
         const row = new St.BoxLayout({style: 'spacing: 8px;', x_align: Clutter.ActorAlign.END});
         const back = new St.Button({label: 'Back', style_class: 'button', can_focus: true});
-        back.connect('clicked', () => this._fill());
+        back.connect('clicked', () => {
+            this._fill();
+            global.stage.set_key_focus(this._entry.clutter_text);
+        });
         const copy = new St.Button({label: 'Copy', style_class: 'button default', can_focus: true});
         copy.connect('clicked', () => this._copy(item));
         row.add_child(back);
@@ -949,11 +1099,45 @@ export class ClipboardHistory {
         this._preview_box.add_child(row);
         this._list.add_child(this._preview_box);
         global.stage.set_key_focus(copy);
+        const cancel = this._viewCancel = new Gio.Cancellable();
+        const path = item.image.replace(/\.png$/, '-view.png');
+        Gio.File.new_for_path(item.image).read_async(GLib.PRIORITY_DEFAULT, cancel, (file, opened) => {
+            let stream;
+            try {
+                stream = file.read_finish(opened);
+            } catch {
+                return;                              // (gone, or closed already: the small one stays)
+            }
+            GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, Math.min(VIEW_W, item.w || VIEW_W),
+                Math.min(VIEW_H, item.h || VIEW_H), true, cancel, (_s, res) => {
+                    try {
+                        const pix = GdkPixbuf.Pixbuf.new_from_stream_finish(res);
+                        if (!cancel.is_cancelled()) {
+                            pix.savev(path, 'png', ['compression'], ['1']);
+                            this._viewFile = path;
+                            big.style = `background-image: url("file://${path}");`;
+                        }
+                    } catch {}
+                    stream.close_async(GLib.PRIORITY_LOW, null, null);
+                });
+        });
+    }
+
+    _dropPreview() {
+        this._viewCancel?.cancel();
+        this._viewCancel = null;
+        if (this._viewFile)
+            removeFile(this._viewFile);
+        this._viewFile = null;
+        this._preview_box?.destroy();
+        this._preview_box = null;
     }
 
     // Tags: words to find an entry by (#code, #receipt), space-separated.
     _tagEdit(card, item) {
         this._forget(item);
+        this._aside = 'tags';
+        card.remove_style_class_name('mk-clip-current');
         card.destroy_all_children();
         const entry = new St.Entry({text: (item.tags ?? []).join(' '), hint_text: 'Tags, e.g. code receipt',
             can_focus: true, x_expand: true, style_class: 'mk-clip-search'});
@@ -961,6 +1145,7 @@ export class ClipboardHistory {
             item.tags = [...new Set(entry.get_text().toLowerCase().split(/[\s,#]+/).filter(Boolean))].slice(0, 8);
             this._save();
             this._fill();
+            global.stage.set_key_focus(this._entry.clutter_text);
         };
         entry.clutter_text.connect('activate', save);
         const ok = new St.Button({label: 'Save', style_class: 'button default', can_focus: true});
@@ -978,7 +1163,7 @@ export class ClipboardHistory {
         this._forget(item);
         this._closeEditor();
         const box = this._scroll.get_parent();
-        const aside = [this._scroll, this._pinBar, this._entry].filter(Boolean);
+        const aside = [this._scroll, this._pinBar, this._entry, this._foot].filter(a => a.visible);
         aside.forEach(a => a.hide());
         const editor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-editor',
             x_expand: true});

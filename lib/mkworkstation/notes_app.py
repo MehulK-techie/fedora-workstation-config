@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -23,7 +24,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from mkworkstation import notes as nv  # noqa: E402
 from mkworkstation import notes_edit as ed  # noqa: E402
@@ -142,17 +144,39 @@ class Styler:
 
 
 # ======================================================================= pictures
+PICTURE_LOADER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mk-picture")
+
+
+def shown_texture(path, max_w, max_h):
+    """(texture, (width, height) of the file): the picture at PATH, decoded no larger than it's ever shown.
+    A 4K screenshot is 37 MB at full size and under 3 MB on the page."""
+    try:
+        _format, w, h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+        if not w or not h:
+            return None, None
+        k = min(1.0, max_w / w, max_h / h)
+        if k == 1.0:
+            return Gdk.Texture.new_from_filename(str(path)), (w, h)
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), max(1, round(w * k)), max(1, round(h * k)), False)
+        layout = Gdk.MemoryFormat.R8G8B8A8 if pix.get_has_alpha() else Gdk.MemoryFormat.R8G8B8
+        return Gdk.MemoryTexture.new(pix.get_width(), pix.get_height(), layout, pix.read_pixel_bytes(),
+                                     pix.get_rowstride()), (w, h)
+    except GLib.Error:
+        return None, None
+
+
 class Pictures:
     """Shows the picture under each line that is only an embed (![[name.png]] or ![](attachments/...)).
     The text stays plain Markdown: the room is a tag on that line, the picture an overlay in it."""
 
     LINE = re.compile(r"^\s*!(?:\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|\[[^\]]*\]\(<?([^)>]+)>?\))\s*$")
-    MAX_H, PAD = 420, 10
+    MAX_W, MAX_H, PAD = 1100, 420, 10
+    CACHE_BYTES = 48 * 2**20                 # decoded pixels kept for the open note
 
     def __init__(self, editor):
         self.ed = editor
         self.shown = []                      # (mark, widget, height, (name, width, height))
-        self.cache = {}                      # path -> (mtime, texture)
+        self.cache = {}                      # path -> (mtime, texture, (width, height) of the file)
         self.loading = set()
         self._place_id = 0
         self._width = 0
@@ -184,35 +208,49 @@ class Pictures:
         except OSError:
             return None
         if self.cache.get(path, (None, None))[0] == stamp:
-            return self.cache[path][1]
+            return self.cache[path][1:]
         if path not in self.loading:
             self.loading.add(path)
 
-            def work():                      # (decoding a big screenshot takes a moment: not on the window's thread)
-                try:
-                    texture = Gdk.Texture.new_from_filename(str(path))
-                except GLib.Error:
-                    texture = None
-                GLib.idle_add(done, texture)
+            scale = max(1, self.ed.view.get_scale_factor())
 
-            def done(texture):
+            def work():                      # (decoding a big screenshot takes a moment: not on the window's thread)
+                GLib.idle_add(done, *shown_texture(path, self.MAX_W * scale, self.MAX_H * scale))
+
+            def done(texture, size):
                 self.loading.discard(path)
-                self.cache[path] = (stamp, texture)
-                while len(self.cache) > 40:
-                    self.cache.pop(next(iter(self.cache)))
+                self.cache.pop(path, None)
+                self.cache[path] = (stamp, texture, size)
+                self._trim(path)
                 self.apply()
                 return GLib.SOURCE_REMOVE
-            threading.Thread(target=work, daemon=True).start()
+            PICTURE_LOADER.submit(work)
         return None
+
+    def _trim(self, newest):
+        """The least recently read pictures go once the cache is over its size. The ones on the page stay
+        on screen: their widgets hold them."""
+        def size(entry):
+            return entry[1].get_width() * entry[1].get_height() * 4 if entry[1] else 0
+        while len(self.cache) > 1 and sum(map(size, self.cache.values())) > self.CACHE_BYTES:
+            oldest = next(iter(self.cache))
+            if oldest == newest:
+                break
+            self.cache.pop(oldest)
+
+    def forget(self):
+        """Another note opens: nothing of this one stays in memory."""
+        self.clear()
+        self.cache.clear()
 
     def apply(self):
         b, view = self.ed.buffer, self.ed.view
         want = []
         for n, line in enumerate(self.ed.text().split("\n")):
             m = self.LINE.match(line) if "!" in line else None
-            texture = self._texture((m.group(1) or m.group(2)).strip()) if m else None
+            texture, size = (self._texture((m.group(1) or m.group(2)).strip()) if m else None) or (None, None)
             if texture:
-                w, h = texture.get_width(), texture.get_height()
+                w, h = size
                 k = min(1.0, max(80, view.get_width() - 8) / w, self.MAX_H / h)
                 want.append((n, m.group(0), texture, max(1, round(w * k)), max(1, round(h * k))))
         same = [(name, w, h) for _n, name, _t, w, h in want] == [key for _m, _w, _h, key in self.shown]
@@ -337,6 +375,7 @@ class Editor(Gtk.Box):
         self.banner.set_revealed(trashed)
         self.buffer.place_cursor(self.buffer.get_start_iter())
         self.styler.apply()
+        self.pictures.forget()
         self.pictures.apply()
         self._footer("Saved" if not trashed else "Read-only")
         self.scroller.get_vadjustment().set_value(0)

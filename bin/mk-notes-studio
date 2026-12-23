@@ -17,6 +17,8 @@ Upgrades in v6:
    - Formatting buttons (Bold, Italic, Underline, Strikethrough, Highlight, Color, Headings) apply to selection OR stay active during continuous typing.
 6. 6 Vibrant Themes & Paper Patterns (Dots, Grid, Lined, Plain).
 """
+import ctypes
+import gc
 import io
 import json
 import math
@@ -26,6 +28,7 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -1482,6 +1485,36 @@ def load_picture(path, longest=2400):
         return None
 
 
+# One worker: the memory a decode needs for a moment (a 4K screenshot is 37 MB) is needed once, not per picture.
+PICTURE_LOADER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mk-picture")
+
+
+def dismantle(widget):
+    """Take a removed widget apart. Its buttons' handlers refer back to it, a ring that Python can't free
+    while the parts still hang together: every note switch used to leave the old note's pictures behind."""
+    child = widget.get_first_child()
+    while child:
+        after = child.get_next_sibling()
+        dismantle(child)
+        if isinstance(widget, (Gtk.Box, Gtk.Fixed)):
+            widget.remove(child)
+        child = after
+    if isinstance(widget, Gtk.MenuButton):
+        widget.set_popover(None)
+    controllers = widget.observe_controllers()
+    for controller in [controllers.get_item(i) for i in range(controllers.get_n_items())]:
+        widget.remove_controller(controller)
+
+
+def give_back_memory():
+    """Hand freed memory back to the system (glibc keeps it otherwise)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 class PictureArea(Gtk.DrawingArea):
     """The drawing part of a picture: only the picture and its handles take the pointer. The clear
     padding around them (room for handles, and for a turned picture's corners) belongs to the text."""
@@ -1503,10 +1536,11 @@ class FreeCanvasImage(Gtk.Box):
         self.win = note_win
         self.selected = False
         self.drag_mode = None
-        self._surf = surface
-        self._scaled = None            # (size, surface): the picture at the size it's shown
-        self.aspect = 0.75
-        self._load_surface()
+        # Only the pixels that are shown are kept: the picture at its size on the page (_surf, made for a
+        # longest side of _surf_for), and nothing at all while it's far off the window (set_near).
+        self._surf, self._surf_for = surface, 0
+        self._near, self._gone, self._wanted, self._unreadable = True, False, None, False
+        self.aspect = self._aspect()
 
         if not self.data.get("w"):
             self.data["w"] = 400.0
@@ -1596,12 +1630,55 @@ class FreeCanvasImage(Gtk.Box):
         motion.connect("motion", self._on_motion)
         self.canvas.add_controller(motion)
 
+    def _aspect(self):
+        """Height over width, from the file's header."""
+        if self._surf is not None and self._surf.get_width() > 0:
+            return self._surf.get_height() / self._surf.get_width()
+        try:
+            from PIL import Image
+            with Image.open(self.path) as im:
+                w, h = im.size
+                if im.getexif().get(0x0112, 1) >= 5:     # (a photo stored lying on its side)
+                    w, h = h, w
+                return h / max(1, w)
+        except Exception:
+            return 0.75
+
     def _load_surface(self, reload=False):
-        if self._surf is None or reload:
-            self._surf = load_picture(self.path)
-        self._scaled = None
-        if self._surf and self._surf.get_width() > 0:
-            self.aspect = self._surf.get_height() / float(self._surf.get_width())
+        """Read the picture at the size it's shown, on the worker thread, unless that's what is here."""
+        if self._gone or not self._near or self.drag_mode in canvas_math.HANDLES:
+            return
+        longest = max(self.disp_w, self.disp_h) * max(1, self.canvas.get_scale_factor())
+        longest = min(2400, math.ceil(longest / 128) * 128)
+        if not reload and longest in (self._surf_for, self._wanted):
+            return
+        self._wanted = longest
+
+        def loaded(surface):
+            if self._gone or not self._near or self._wanted != longest:
+                return GLib.SOURCE_REMOVE
+            self._surf, self._surf_for, self._wanted = surface, longest, None
+            self._unreadable = surface is None
+            if reload and surface is not None:
+                self.aspect = self._aspect()
+            self.canvas.queue_draw()
+            return GLib.SOURCE_REMOVE
+        PICTURE_LOADER.submit(lambda: GLib.idle_add(loaded, load_picture(self.path, longest)))
+
+    def set_near(self, near):
+        """Scrolled far away, a picture gives its pixels back; coming close, it reads them again."""
+        if near != self._near:
+            self._near = near
+            if not near:
+                self._surf, self._surf_for, self._wanted = None, 0, None
+            self.canvas.queue_draw()
+
+    def release(self):
+        """Removed from the page: no pixels, no way back to the window."""
+        self._gone, self._surf = True, None
+        self.canvas.set_draw_func(None)
+        self.canvas.picture = None
+        dismantle(self)
 
     def box(self):
         return tuple(float(self.data[k]) for k in ("x", "y", "w", "h"))
@@ -1812,25 +1889,6 @@ class FreeCanvasImage(Gtk.Box):
     def _delete(self):
         self.win.remove_canvas_image(self)
 
-    def _shown_surface(self):
-        """The picture at the size it's shown, made once per size: redrawing a big screenshot from full
-        size for every frame is what made dragging stutter. While a handle is held, the size changes
-        with every frame, so the last one (or the original) is scaled on the fly."""
-        if self._surf is None:
-            return None
-        k = self.canvas.get_scale_factor()
-        want = (min(self._surf.get_width(), self.disp_w * k), min(self._surf.get_height(), self.disp_h * k))
-        if self._scaled and (self._scaled[0] == want or self.drag_mode in canvas_math.HANDLES):
-            return self._scaled[1]
-        small = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, want[0]), max(1, want[1]))
-        cr = cairo.Context(small)
-        cr.scale(want[0] / self._surf.get_width(), want[1] / self._surf.get_height())
-        cr.set_source_surface(self._surf, 0, 0)
-        cr.get_source().set_filter(cairo.FILTER_GOOD)
-        cr.paint()
-        self._scaled = (want, small)
-        return small
-
     def _draw(self, _area, cr, _w, _h):
         x0, y0 = self._origin()
         cx, cy = self.centre()
@@ -1839,13 +1897,18 @@ class FreeCanvasImage(Gtk.Box):
         cr.save()
         cr.translate(cx, cy)
         cr.rotate(math.radians(angle))
-        surf = self._shown_surface()
+        self._load_surface()                    # (does nothing when the size is right)
+        surf = self._surf
         if surf:
             iw, ih = surf.get_width(), surf.get_height()
             cr.scale(self.disp_w / iw, self.disp_h / ih)
             cr.set_source_surface(surf, -iw / 2, -ih / 2)
             cr.get_source().set_filter(cairo.FILTER_BILINEAR)
             cr.paint()
+        elif not self._unreadable:              # on its way from the disk
+            cr.rectangle(-self.disp_w / 2, -self.disp_h / 2, self.disp_w, self.disp_h)
+            cr.set_source_rgba(0.5, 0.5, 0.5, 0.10)
+            cr.fill()
         else:                                   # the file is gone or unreadable: say so, never a blank box
             cr.rectangle(-self.disp_w / 2, -self.disp_h / 2, self.disp_w, self.disp_h)
             cr.set_source_rgba(0.5, 0.5, 0.5, 0.18)
@@ -3419,6 +3482,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.scope = ("all", None)
         self.rows = {}
         self.canvas_images = []
+        self._tend_id = 0
         self._gaps, self._gap_tags = {}, []   # line -> the room held under it for a picture (_keep_room)
         self.sticky_notes = []
         self.pinned_stickies = []   # StickyPad: sticky notes (sticky_notes holds the text boxes, an old name)
@@ -4256,7 +4320,8 @@ class NotesWindow(Adw.ApplicationWindow):
         self.scroll_box = scroll_box   # always on screen: the selection card hangs from it
         scroll_box.add_overlay(pill)
         doc_body_hbox.append(scroll_box)
-        self.page_scroll.get_vadjustment().connect("value-changed", lambda *_: self._update_badge())
+        self.page_scroll.get_vadjustment().connect("value-changed",
+                                                   lambda *_: (self._update_badge(), self._queue_tend_pictures()))
         self._build_selection_card()
         # the text's layout settling (long notes are measured a bit at a time): page breaks again
         self.page_scroll.get_vadjustment().connect("changed", lambda *_: self._queue_pages())
@@ -4512,9 +4577,30 @@ class NotesWindow(Adw.ApplicationWindow):
         self._queue_flow()
 
     # ---------- one history (text + objects)
+    HISTORY_STEPS, HISTORY_BYTES = 200, 24 * 2**20
+
     def _obj_snapshot(self):
-        return json.dumps([[dict(w.data) for w in self.canvas_images], [dict(w.data) for w in self.sticky_notes],
-                           [dict(w.data) for w in self.pinned_stickies], list(self.ink_canvas.strokes)], default=str)
+        """The note's objects as (pictures, text boxes, pads, stroke, stroke ...), each part JSON. A part that
+        didn't change is the same string as in the last snapshot, so a step costs what changed, not
+        the whole page (a written page is megabytes of ink, times 200 steps)."""
+        known = {part: part for part in self._obj_last or ()}
+        parts = [[dict(w.data) for w in self.canvas_images], [dict(w.data) for w in self.sticky_notes],
+                 [dict(w.data) for w in self.pinned_stickies], *self.ink_canvas.strokes]
+        return tuple(known.get(text, text) for text in (json.dumps(part, default=str) for part in parts))
+
+    def _trim_history(self):
+        """At most HISTORY_STEPS steps, and HISTORY_BYTES of text between them: the oldest go first."""
+        del self._journal[:-self.HISTORY_STEPS]
+        seen, size, keep = set(), 0, 0
+        for entry in reversed(self._journal):
+            for part in (*entry[0], entry[1]) if entry[0] != "table" else (entry[-1],):
+                if id(part) not in seen:
+                    seen.add(id(part))
+                    size += len(part)
+            if keep and size > self.HISTORY_BYTES:
+                break
+            keep += 1
+        del self._journal[:len(self._journal) - keep]
 
     def _plain_text(self):
         return self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
@@ -4527,8 +4613,11 @@ class NotesWindow(Adw.ApplicationWindow):
             self._obj_last = now
             return
         if now != self._obj_last:
-            self._journal.append((self._obj_last, self._plain_text()))
-            del self._journal[:-200]
+            text = self._plain_text()
+            if self._journal and self._journal[-1][-1] == text:
+                text = self._journal[-1][-1]             # (the same words: one copy)
+            self._journal.append((self._obj_last, text))
+            self._trim_history()
             self._journal_redo.clear()
             self._obj_last = now
 
@@ -4537,7 +4626,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self._obj_last = self._obj_snapshot()
 
     def _restore_objects(self, snapshot):
-        images, stickies, pads, strokes = json.loads(snapshot)
+        images, stickies, pads, *strokes = (json.loads(part) for part in snapshot)
         self._restoring = True
         try:
             self._rebuild_canvas_objects(images, stickies, pads)
@@ -5305,7 +5394,7 @@ class NotesWindow(Adw.ApplicationWindow):
         self.buffer.place_cursor(self.buffer.get_iter_at_offset(offset))
         self.view.grab_focus()
         self._journal.append(("table", data, offset, joined, self._plain_text()))
-        del self._journal[:-200]
+        self._trim_history()
         self._journal_redo.clear()
 
     def _table_step(self, entry, undo):
@@ -6551,6 +6640,10 @@ class NotesWindow(Adw.ApplicationWindow):
                 w.get_parent().remove(w)
             except Exception:
                 pass
+            if isinstance(w, FreeCanvasImage):
+                w.release()
+        if self.canvas_images:
+            GLib.idle_add(lambda: (give_back_memory(), GLib.SOURCE_REMOVE)[1], priority=GLib.PRIORITY_LOW)
         self.canvas_images = []
         self.sticky_notes = []
         self.pinned_stickies = []
@@ -6576,8 +6669,24 @@ class NotesWindow(Adw.ApplicationWindow):
 
         self._apply_z_order()
         self.ensure_page_height_for_images()
+        self._queue_tend_pictures()
         if not getattr(self, "loading", False):
             self._anchor_all_images()
+
+    def _queue_tend_pictures(self):
+        if not self._tend_id:
+            self._tend_id = GLib.timeout_add(120, self._tend_pictures)
+
+    def _tend_pictures(self):
+        """Pictures more than a window's height away from what is shown keep no pixels in memory."""
+        self._tend_id = 0
+        adj = self.page_scroll.get_vadjustment()
+        page = max(600, adj.get_page_size())
+        top, bottom = adj.get_value() - page, adj.get_value() + 2 * page
+        for w in self.canvas_images:
+            y = w.data["y"] * self.zoom
+            w.set_near(y + w.disp_h + 2 * w.ey >= top and y - w.ey <= bottom)
+        return GLib.SOURCE_REMOVE
 
     # ---------- pages
     def page_width(self):
@@ -6774,6 +6883,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 self.canvas_fixed.remove(widget)
             except Exception:
                 pass
+            widget.release()
             self.selected_img = None
             self.dirty = True
             self.save_note_meta()            # (on the history: Ctrl+Z brings it back)

@@ -15,7 +15,7 @@ Every command, file and format. How the parts fit together is in
 | `mk restore [FILE]` | Restore the settings snapshot taken before the last sync |
 | `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock |
 | `mk face [--models N] [--user NAME] [--tune-only]` | Face unlock wizard (sudo) |
-| `mk shortcuts` | Shortcuts window (same as Super+/) |
+| `mk shortcuts` | Shortcuts window (Super+/ lists them; Change… opens this) |
 | `mk note "TEXT" [WHEN]` | Add a Companion note; the first line is its title |
 | `mk task "TEXT" [WHEN]` | Add a Companion task |
 | `mk remind "TEXT" WHEN` | Add a task with a reminder |
@@ -62,7 +62,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 
 | Tool | Key | Does |
 | :--- | :--- | :--- |
-| `show-shortcuts` | Super+/ | Shortcuts window |
+| `show-shortcuts` | Super+/ › Change… | Shortcuts window |
 | `mk-companion [tasks \| note ID]` | Super+Shift+N | Notes, tasks, reminders, timer and MK Notes buttons |
 | `mk-notes [NOTE \| --daily \| --quick \| --serve \| --studio]` | Super+N · Super+Alt+N · Super+Ctrl+N | MK Notes; today's note; quick capture into Inbox; phone sync only; Notes Studio |
 | `mk-notes-studio [NOTE]` | | Notes Studio (the earlier MK Notes): pages, ink, stickies, tables, mind map |

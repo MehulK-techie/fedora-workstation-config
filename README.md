@@ -69,7 +69,7 @@ log out and in when it tells you to.
 | <img src="docs/assets/screens/notes-editor.jpg" width="420"><br><sub>Notes Studio</sub> | <img src="docs/assets/screens/command-centre.jpg" width="420"><br><sub>MK Command Centre, with a live preview</sub> |
 
 **The desktop.** A dock that steps aside for your windows, a glass top bar with your workspaces and a small system
-monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song (with its buttons) show in the clock's capsule. In `Super+Tab`, Down shows an app's windows. Screenshots are taken the
+monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song show in the clock's capsule; click it (or `Super+I`) for a card with a dial, a player and eight switches. In `Super+Tab`, Down shows an app's windows. Screenshots are taken the
 moment you let go, saved and copied.
 
 **Clipboard.** `Super+V` opens your last copies at the text cursor. Copies from password managers are never kept.
@@ -99,8 +99,10 @@ Every feature is listed in [docs/FEATURES.md](docs/FEATURES.md).
 | `Alt+Tab` · `Super+Tab` | Windows · apps |
 | `Super+V` · `Super+.` | Clipboard · emoji |
 | `PrtSc` · `Super+Shift+S` | Whole screen · an area |
-| `Super+E` · `Super+I` · `Super+D` | Files · Settings · desktop |
-| `Super+N` · `Super+C` · `Super+W` | Notes · Photo Booth · wallpapers |
+| `Super+I` | The control card: dial, player, switches |
+| `Super+E` · `Super+,` · `Super+D` | Files · Settings · desktop |
+| `Super+N` · `Super+C` | Notes · Photo Booth |
+| `Super+W` · `Super+Shift+W` | Pick a wallpaper · shuffle |
 | `Super+L` | Lock |
 
 `Ctrl+Alt+←/→` is left free for Zen Browser. The rest, with touchpad gestures: [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md).
@@ -166,13 +168,15 @@ browser/zen/   Zen Browser's look           hyprland/      an optional Hyprland 
 | :--- | :--- |
 | Using it | [Guide](docs/GUIDE.md) · [Features](docs/FEATURES.md) · [Keys](docs/KEYBINDINGS.md) · [Notes](docs/NOTES.md) · [Extensions](docs/EXTENSIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | Your computer | [Hardware](docs/HARDWARE.md) · [Dual boot](docs/DUAL-BOOT.md) · [Face unlock](docs/FACE-UNLOCK.md) · [Brightness](docs/BRIGHTNESS.md) · [Security](docs/SECURITY.md) |
-| Another desktop | [Hyprland session](docs/HYPRLAND.md): the same bar, dock, launcher and island beside GNOME, optional |
+| Another desktop | [Hyprland session](docs/HYPRLAND.md): Noctalia on Hyprland, with the same card, clipboard and wallpapers; beside GNOME, optional |
 | Changing it | [Customizing](docs/CUSTOMIZING.md) · [Architecture](docs/ARCHITECTURE.md) · [Reference](docs/REFERENCE.md) · [Contributing](CONTRIBUTING.md) · [Regression checklist](docs/REGRESSION-CHECKLIST.md) · [Releasing](docs/RELEASING.md) |
 | Background | [Changelog](CHANGELOG.md) · [First audit](docs/BUGS.md) · [Windows port](docs/WINDOWS.md) · [Hyprland internals](hyprland/README.md) · [Overview (PDF)](docs/MK-Workstation-Overview.pdf) · [Slides](docs/MK-Workstation-Overview.pptx) |
 
 Found a security problem? Please report it [privately](SECURITY.md).
 
 ## Credits
+
+The Hyprland desktop is [Noctalia](https://noctalia.dev) with an MK layer. Every project MK builds on: [CREDITS.md](CREDITS.md).
 
 Ideas came from [fedorable](https://github.com/chetripley/fedorable), [PYFO](https://github.com/d4rklynk/PYFO),
 [Linutil](https://github.com/ChrisTitusTech/linutil), [Bluefin](https://projectbluefin.io/) and the

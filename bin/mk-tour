@@ -60,8 +60,8 @@ PAGES = [
      "Super+Page Up and Page Down do the same from the keyboard, and Super+Ctrl+D adds a new one.",
      [("Show the overview", "overview")]),
     ("input-keyboard-symbolic", "Every shortcut, live",
-     "Super+/ lists every keyboard shortcut and touchpad gesture, marks any that clash, and "
-     "lets you change them with a click. Handy ones: Super+E Files, Super+V clipboard history, "
+     "Super+/ lists every keyboard shortcut and touchpad gesture and marks any that clash; "
+     "Change… there lets you set your own. Super+I opens the card with the dial and the player. Handy ones: Super+E Files, Super+V clipboard history, "
      "Ctrl+Alt+End shut down, Ctrl+Alt+Home restart, Ctrl+Alt+Page Down sleep.",
      [("Open Shortcuts", "show-shortcuts")]),
     ("accessories-text-editor-symbolic", "MK Notes",

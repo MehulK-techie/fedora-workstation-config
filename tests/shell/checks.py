@@ -766,6 +766,34 @@ def check_overview_blur():
         quiet(s)
 
 
+def check_wallpaper_shuffle():
+    """Super+Shift+W shows another picture at once, and the Overview's cached blur follows it."""
+    root = HERE.parents[1]
+    uri = "new Gio.Settings({schema_id: 'org.gnome.desktop.background'}).get_string('picture-uri')"
+    still = ("Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur' "
+             "&& c.get_first_child()?.name === 'mk-overview-still')[0]?.get_first_child().content")
+
+    def pictures(home):
+        folder, bin_dir = home / "Pictures/Wallpapers", home / ".local/bin"
+        folder.mkdir(parents=True)
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for picture in sorted((root / "assets/wallpapers").glob("*.jpg"))[:3]:
+            (folder / picture.name).write_bytes(picture.read_bytes())
+        helper = bin_dir / "mk-wallpaper"
+        helper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{root}/bin/mk-wallpaper" "$@"\n')
+        helper.chmod(0o755)
+
+    with Shell(setup=pictures) as s:
+        s.window("Alpha")
+        for _ in range(2):
+            before = s.js(uri)
+            s.run(f"await sleep(600); globalThis.mkStill = {still};")
+            s.key("super+shift+w")
+            wait(lambda: s.js(uri) != before, "the wallpaper is the same")
+            wait(lambda: s.js(f"{still} && {still} !== globalThis.mkStill"), "the Overview kept the old picture's blur")
+        quiet(s)
+
+
 def check_overlays():
     """Every overlay opens from its key, and Esc lets the desktop go again. (With the Sonoma suite on, as on a
     real setup: it once took the wallpaper grid down with it.)"""

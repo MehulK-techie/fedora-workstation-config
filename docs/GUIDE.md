@@ -116,7 +116,7 @@ Log out and back in afterwards. Run `./setup.sh --help` for the options.
 | Screenshots and power | `Print`, `Alt+Print`, `Shift+Print` / `Super+Shift+S`; Super+Backspace or Super+Shift+X opens the shut-down dialog. |
 | Look and feel | Blur on the top bar (off in the overview and lock screen), fractional scaling support, rounded dialogs (`~/.config/gnome-shell/gnome-shell.css`), and 20 s instead of 5 s before GNOME calls a busy app "not responding". |
 | Calendar | Hides week numbers and **clears world clocks and weather locations** from the top-bar calendar. |
-| Windows & macOS habits | Super+E Files, Super+I Settings, Super+D desktop, Super+R run, Super+S search, minimize/maximize buttons, centred new windows. Notifications move to Super+M and quick settings to Super+Shift+A. |
+| Windows & macOS habits | Super+E Files, Super+, Settings, Super+D desktop, Super+R run, Super+S search, minimize/maximize buttons, centred new windows. Notifications move to Super+M and quick settings to Super+Shift+A. |
 | Custom shortcuts | Adds `mk-…` shortcuts (OCR, emoji, cheat sheet, notes on Super+Shift+N, camera, System Monitor on Ctrl+Shift+Esc, terminal on Ctrl+Alt+T). Your own custom shortcuts are kept. |
 | Safety net | Saves a snapshot of all your desktop settings before changing anything (newest 5 kept). `mk restore` undoes the last sync. |
 

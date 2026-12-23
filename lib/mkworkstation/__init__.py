@@ -169,7 +169,7 @@ def default_for(ident):
 def _write_overrides(shortcuts):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     header = ("# Your shortcut changes, applied on top of MK's defaults by `mk sync`\n"
-              "# and the Shortcuts window (Super+/). Same format as config/shortcuts.conf.\n")
+              "# and the Shortcuts window (Super+/, Change…). Same format as config/shortcuts.conf.\n")
     OVERRIDES_FILE.write_text(header + "".join(s.line() + "\n" for s in shortcuts))
 
 

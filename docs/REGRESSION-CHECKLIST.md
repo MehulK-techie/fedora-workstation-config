@@ -32,6 +32,9 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Super+Tab's window previews | `super_tab_windows` | Three windows of one app: Super+Tab, Down, Right, let go |
 | A black or sharp Overview background | `overview_blur` | Suspend, wake, press Super; change the wallpaper, press Super |
 | The song shown twice, or left over after a pause | `now_playing`, `media` | Play and pause in Spotify and in Zen |
+| A blue line under the top-left pill (Spotify) | `focus_ring` | Open Spotify, not maximized but as big as the screen |
+| The card, the calendar and Quick Settings over each other; a record that turns while paused | `control_card` | Super+I with Spotify playing; pause; click the date |
+| The Overview kept the old wallpaper after a shuffle | `wallpaper_shuffle` | `Super+Shift+W`, then Super |
 | `Super+Z` needed two tries on a maximized window | `snap` | |
 
 ## Keys
@@ -39,6 +42,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
 | One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py`, `shell/sync.sh` | `Super+L` locks |
+| The shortcuts list showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, then change a key and look again |
 | `Ctrl+Alt+←/→` taken from Zen | `test_shortcuts.py` | Switch Zen's workspaces with it |
 | A sync switched off your own extensions or erased your shortcuts | `shell/sync.sh` | |
 | `Super+Shift+S` kept the last area | | Take two in a row: the second starts empty |
@@ -49,6 +53,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | `Super+V` was slow the first time, or its grab froze the desktop | `clipboard` | Press it right after login, and with a text field focused |
 | Clicks on a card, or on the calendar's tiles, did nothing | `clipboard_clicks` | Click each, then paste |
+| A key it showed did nothing; the wheel didn't scroll it | `clipboard_keys` | Scroll it with two fingers; try every key in its bottom line |
 | A huge copy was stored twice | | Copy a very long text twice: it's there once |
 | Passwords from a password manager kept | | Copy one from yours: it isn't in the list |
 
@@ -58,6 +63,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | Pasting a screenshot froze the window | `gui/notes_studio.py` | Paste a real screenshot |
 | A picture jumped or was cut off while moved, resized or turned | `gui/notes_studio.py`, `test_canvas_math.py` | Turn one 45° and drag a corner |
+| Pictures in notes ate over 1 GB of memory | `gui/notes_studio.py` | Open five notes with screenshots in Notes Studio; System Monitor stays under about 300 MB |
 | Both notes apps were called MK Notes | `shell/sync.sh` | Two icons in the app grid, two names in the dock |
 | A crash during saving could lose a note | `test_notes.py` | |
 | Deleting, renaming or restoring a note lost its page layout | `test_notes.py` | |

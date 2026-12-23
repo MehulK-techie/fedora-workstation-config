@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# mk-hypr-wallpaper: another wallpaper, with Noctalia's wipe (Super+Shift+W, the card's Shuffle, the strip).
+#
+#   mk-hypr-wallpaper random | next | previous
+#   mk-hypr-wallpaper set FILE
+#
+# mk-wallpaper chooses (your ~/Pictures/Wallpapers, then MK's own set) and remembers the picture in
+# GNOME's settings too, so both desktops show the same one. The simple desktop has hyprpaper instead.
+set -uo pipefail
+PICK="$HOME/.local/bin/mk-wallpaper"
+case "${1:-}" in
+    random | next | previous) path=$("$PICK" "$1" --path) ;;
+    set)
+        path=$(readlink -f -- "${2:?which picture?}")
+        if [[ ! -f "$path" ]]; then echo "no such picture: $2" >&2; exit 1; fi
+        ;;
+    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+if [[ -z "$path" ]]; then
+    notify-send -a "Wallpaper" -e "No pictures yet" "Put some in ~/Pictures/Wallpapers."
+    exit 1
+fi
+if ! noctalia msg wallpaper-set "$path" > /dev/null 2>&1; then
+    hyprctl hyprpaper wallpaper ",$path" > /dev/null 2>&1
+fi
+[[ "$1" == set ]] && exec "$PICK" set "$path"
+exit 0

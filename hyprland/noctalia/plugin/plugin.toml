@@ -1,0 +1,27 @@
+id = "mk/edition"
+name = "MK Edition"
+version = "1.0.0"
+plugin_api = 57
+author = "mk"
+license = "MIT"
+icon = "adjustments-horizontal"
+description = "The centre card with its dial and disc player, the overview, clipboard, wallpapers, snap layouts and live shortcuts."
+dependencies = ["cliphist", "wl-clipboard", "grim", "playerctl", "brightnessctl"]
+
+[[widget]]
+id = "pill"
+entry = "pill.luau"
+
+  [widget.actions]
+  middle = "none"
+
+[[panel]]
+id = "card"
+entry = "card.luau"
+width = 990
+height = "content"
+max_height = 330
+placement = "floating"
+position = "top_center"
+keyboard_focus = "exclusive"
+capture_keys = ["left", "right", "up", "down", "space", "1", "2", "3", "4", "m", "n", "p"]

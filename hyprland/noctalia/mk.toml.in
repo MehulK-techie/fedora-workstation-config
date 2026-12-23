@@ -1,0 +1,226 @@
+# MK Workstation: MK Edition of Noctalia (https://noctalia.dev), the shell of the Hyprland session.
+#
+# Written to ~/.config/noctalia/mk.toml by scripts/setup-hyprland.sh --configure, on every run.
+# Your own changes go in another file there (yours.toml: files load in alphabetical order, the
+# later one wins), or in Noctalia's Settings window, which wins over both.
+
+[plugins]
+enabled = ["mk/edition"]
+auto_update = "none"
+
+[theme]
+mode = "dark"
+source = "custom"
+custom_palette = "MK-Obsidian"
+
+# (GTK, kitty and the rest already follow MK's own theme)
+[theme.templates]
+enable_builtin_templates = false
+enable_community_templates = false
+
+[shell]
+corner_radius_scale = 0.5
+font_family = "Adwaita Sans"
+time_format = "{:%-I:%M %p}"
+date_format = "%A, %e %B"
+telemetry_enabled = false
+setup_wizard_enabled = false
+polkit_agent = true
+# Super+V is MK's own picker over cliphist (mk-hypr-clip), so nothing keeps a second history
+clipboard_enabled = false
+
+[shell.animation]
+enabled = true
+speed = 1.5
+
+[shell.shadow]
+alpha = 0.35
+
+[shell.panel]
+transparency_mode = "solid"
+borders = true
+border_width = 1.0
+launcher_placement = "floating"
+launcher_position = "center"
+control_center_placement = "floating"
+control_center_position = "top_right"
+session_placement = "floating"
+session_position = "center"
+wallpaper_placement = "floating"
+wallpaper_position = "center"
+
+[shell.launcher]
+layout = "simple"
+categories = false
+show_settings_button = false
+show_session_button = false
+
+[shell.launcher.providers.calculator]
+prefix = "calc"
+global = true
+
+# Super+Tab and Alt+Tab: live previews, the last used window first
+[shell.window_switcher]
+style = "compact"
+mru = true
+
+# hyprlock is the lock screen (one program, set up with your PAM files, that a shell crash can't open)
+[lockscreen]
+enabled = false
+
+[[shell.session.actions]]
+action = "command"
+label = "Lock"
+glyph = "lock"
+shortcut = "1"
+command = "loginctl lock-session"
+
+[[shell.session.actions]]
+action = "logout"
+shortcut = "2"
+command = "@BIN@/mk-hypr-session logout"
+
+[[shell.session.actions]]
+action = "command"
+label = "Sleep"
+glyph = "bedtime"
+shortcut = "3"
+command = "systemctl suspend"
+
+[[shell.session.actions]]
+action = "reboot"
+shortcut = "4"
+
+[[shell.session.actions]]
+action = "shutdown"
+shortcut = "5"
+variant = "destructive"
+
+[wallpaper]
+enabled = true
+directory = "~/Pictures/Wallpapers"
+transition = ["wipe", "disc"]
+transition_duration = 700
+edge_smoothness = 0.15
+
+[wallpaper.default]
+path = "@WALLPAPER@"
+
+[notification]
+position = "top_right"
+background_opacity = 1.0
+border_width = 1
+
+[osd]
+position = "bottom_center"
+background_opacity = 1.0
+border_width = 1
+offset_y = 60
+
+[nightlight]
+enabled = false
+temperature_night = 4300
+
+[weather]
+enabled = false
+
+[control_center]
+sidebar = "compact"
+hidden_tabs = ["weather", "screen-time"]
+
+# ----- the bar: one slim matte strip with a hairline, edge to edge
+[bar]
+order = ["mk"]
+
+[bar.mk]
+position = "top"
+thickness = 32
+margin_ends = 0
+margin_edge = 0
+radius = 0
+concave_edge_corners = false
+padding = 10
+widget_spacing = 4
+background_opacity = 0.96
+compositor_blur = false
+border = "outline_variant"
+border_width = 1.0
+shadow = false
+capsule = false
+start = ["mk-menu", "workspaces", "active_window"]
+center = ["mk-pill"]
+end = ["tray", "privacy", "network", "bluetooth", "battery", "notifications", "control-center"]
+
+[bar.mk.actions]
+middle = "none"
+
+# a wheel turn over the empty parts of the bar glides along the windows
+[bar.mk.dead_zone.actions]
+scroll_up = "exec @BIN@/mk-hypr-window previous"
+scroll_down = "exec @BIN@/mk-hypr-window next"
+right = "panel-toggle control-center"
+
+[widget.mk-menu]
+type = "custom_button"
+glyph = "layout-grid"
+
+[widget.mk-menu.actions]
+left = "panel-toggle mk/edition:overview"
+right = "panel-toggle session"
+
+[widget.workspaces]
+style = "regular"
+show_labels = false
+pill_scale = 0.55
+active_pill_size = 3.0
+focused_color = "primary"
+occupied_color = "on_surface_variant"
+empty_color = "outline_variant"
+
+[widget.workspaces.actions]
+scroll_up = "exec @BIN@/mk-hypr-window previous"
+scroll_down = "exec @BIN@/mk-hypr-window next"
+
+[widget.active_window]
+max_length = 260
+
+[widget.active_window.actions]
+scroll_up = "exec @BIN@/mk-hypr-window previous"
+scroll_down = "exec @BIN@/mk-hypr-window next"
+
+[widget.mk-pill]
+type = "mk/edition:pill"
+
+[widget.privacy]
+hide_inactive = true
+
+[widget.control-center]
+glyph = "adjustments-horizontal"
+
+# ----- the dock: tucked away until the pointer rests on the bottom edge
+[dock]
+enabled = true
+position = "bottom"
+auto_hide = true
+auto_hide_reveal_delay_ms = 120
+reserve_space = false
+icon_size = 40
+item_spacing = 4
+main_axis_padding = 8
+cross_axis_padding = 6
+background_opacity = 0.96
+compositor_blur = false
+border = "outline_variant"
+border_width = 1.0
+shadow = false
+radius = 8
+margin_edge = 6
+concave_edge_corners = false
+magnification = true
+magnification_scale = 1.18
+inactive_scale = 1.0
+inactive_opacity = 1.0
+show_dots = true
+show_instance_count = false
+launcher_position = "end"
+pinned = [@PINNED@]

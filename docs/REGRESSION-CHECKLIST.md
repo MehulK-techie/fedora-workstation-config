@@ -28,13 +28,17 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Media keys skipped several tracks while held | `js/mediaFilter.test.js` | Hold the next-track key: one skip |
 | Media tile stayed after its player quit, or showed on the lock screen | `media` | Play in Spotify, quit it: the tile goes within a second |
 | `Super+W` did nothing while the Sonoma suite was on | `overlays` | |
+| Clicks on the wallpaper grid or Alt+Tab did nothing | `wallpaper_clicks`, `alt_tab_click` | |
+| Super+Tab's window previews | `super_tab_windows` | Three windows of one app: Super+Tab, Down, Right, let go |
+| A black or sharp Overview background | `overview_blur` | Suspend, wake, press Super; change the wallpaper, press Super |
+| The song shown twice, or left over after a pause | `now_playing`, `media` | Play and pause in Spotify and in Zen |
 | `Super+Z` needed two tries on a maximized window | `snap` | |
 
 ## Keys
 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
-| One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py` | `Super+L` locks |
+| One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py`, `shell/sync.sh` | `Super+L` locks |
 | `Ctrl+Alt+←/→` taken from Zen | `test_shortcuts.py` | Switch Zen's workspaces with it |
 | A sync switched off your own extensions or erased your shortcuts | `shell/sync.sh` | |
 | `Super+Shift+S` kept the last area | | Take two in a row: the second starts empty |
@@ -44,6 +48,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
 | `Super+V` was slow the first time, or its grab froze the desktop | `clipboard` | Press it right after login, and with a text field focused |
+| Clicks on a card, or on the calendar's tiles, did nothing | `clipboard_clicks` | Click each, then paste |
 | A huge copy was stored twice | | Copy a very long text twice: it's there once |
 | Passwords from a password manager kept | | Copy one from yours: it isn't in the list |
 
@@ -53,6 +58,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | Pasting a screenshot froze the window | `gui/notes_studio.py` | Paste a real screenshot |
 | A picture jumped or was cut off while moved, resized or turned | `gui/notes_studio.py`, `test_canvas_math.py` | Turn one 45° and drag a corner |
+| Both notes apps were called MK Notes | `shell/sync.sh` | Two icons in the app grid, two names in the dock |
 | A crash during saving could lose a note | `test_notes.py` | |
 | Deleting, renaming or restoring a note lost its page layout | `test_notes.py` | |
 | The window froze for 3 s on a folder's password | `gui/unlock.py` | |

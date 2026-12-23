@@ -2,6 +2,14 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Clipboard, Super+Tab, Overview, island, notes, keys
+- **The Clipboard Deck and the calendar's Recent Clipboard take clicks.** The deck stopped the press on its way to its own cards, so only the keyboard worked; one damaged history entry also kept it from opening at all. `Super+V` now closes the deck too, and works while a top-bar menu is open. A pick copies, highlights, closes, gives the window its focus back and says "Copied". The calendar's shelf has four equal tiles with whole pictures. The wallpaper grid and Alt+Tab had the same dead clicks.
+- **Super+Tab is one pane of glass** with 56 px icons and a single outline that glides. An app with several windows shows how many; Down (or a click on the number) opens live previews of them, Left and Right pick one, Enter or letting go of Super opens it, Up or Esc folds them away.
+- **The Overview shows your wallpaper, blurred and dimmed** (`overviewBlur.js`), on every screen; it follows the wallpaper and the monitors, and is rebuilt after the graphics memory is lost in sleep.
+- **The song is in the centre capsule** (`nowPlaying.js`): cover and title beside the time, Previous / Play / Next under the pointer, the full player on a click. It's no longer repeated on the right, and it goes at once when the player pauses or quits.
+- **Notes Studio has its own launcher, icon and window name.** It called itself "MK Notes" and had no icon. Each app's menu says what the other is for, and `Super+N` always opens MK Notes.
+- **One key, one action, checked on every sync:** "Tile right" held `Super+L` beside the lock, and "Tile left" shared `Super+H` with GNOME's Minimize (now `Super+Shift+H`). `mk doctor` and the Shortcuts window use the same check. A shortcut for a program MK doesn't install is off, not broken, and System Monitor opens whichever one you have.
+
 ### Stability and hardening pass
 - **Changing the brightness no longer ends your session.** GNOME 49 changed the call that shows the brightness pop-up; MK's island handed the wrong thing to a label and GNOME Shell aborted. [docs/BRIGHTNESS.md](docs/BRIGHTNESS.md)
 - **No emoji in labels:** the greeting, battery pill, `mk companion` list and exported attachment links use words (emoji stay where you pick them: the emoji board and Photo Booth).

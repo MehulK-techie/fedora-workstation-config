@@ -27,6 +27,8 @@ MODULES = [
     ("dock", "Dock", "Magnifying dock with intellihide"),
     ("quickSettings", "Quick Settings", "The bento grid and its glass"),
     ("dynamicIsland", "Dynamic Island", "Volume, brightness, power and track notices in the clock"),
+    ("nowPlaying", "Now playing", "The song and its buttons beside the time"),
+    ("overviewBlur", "Overview wallpaper", "The wallpaper, blurred and dimmed, behind the Overview"),
     ("brightnessSync", "Brightness sync", "The brightness slider follows changes made outside the shell"),
     ("calendar", "Calendar", "Glass calendar cards and day reminders"),
     ("notificationCentre", "Notification centre", "Grouped notifications"),

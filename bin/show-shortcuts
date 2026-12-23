@@ -62,6 +62,7 @@ CSS = b"""
 
 
 def key_label(accel):
+    accel = accel.replace("Above_Tab", "grave")        # (GNOME's own name for that key, which GTK doesn't know)
     ok, key, mods = Gtk.accelerator_parse(accel)
     if not ok or not key:
         return accel

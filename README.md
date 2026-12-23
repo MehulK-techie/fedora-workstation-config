@@ -69,13 +69,13 @@ log out and in when it tells you to.
 | <img src="docs/assets/screens/notes-editor.jpg" width="420"><br><sub>Notes Studio</sub> | <img src="docs/assets/screens/command-centre.jpg" width="420"><br><sub>MK Command Centre, with a live preview</sub> |
 
 **The desktop.** A dock that steps aside for your windows, a glass top bar with your workspaces and a small system
-monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song show in the clock's capsule. Screenshots are taken the
+monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song (with its buttons) show in the clock's capsule. In `Super+Tab`, Down shows an app's windows. Screenshots are taken the
 moment you let go, saved and copied.
 
 **Clipboard.** `Super+V` opens your last copies at the text cursor. Copies from password managers are never kept.
 
-**Notes.** *MK Notes* (`Super+N`) keeps plain Markdown files in a folder you own. *Notes Studio* opens the same files as pages
-with pictures, ink and tables. A phone can sync over your own Wi-Fi, encrypted. [More](docs/NOTES.md)
+**Notes.** *MK Notes* (`Super+N`) is for writing: plain Markdown files in a folder you own. *Notes Studio* is for drawing on them: the same
+files as pages with ink, sticky notes, pictures and tables. A phone can sync over your own Wi-Fi, encrypted. [More](docs/NOTES.md)
 
 **Photo Booth.** `Super+C`: 43 live looks, frames, a four-shot strip, stamps and captions, saved at the camera's full size.
 

@@ -73,8 +73,8 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 
 /* The Super+Tab app switcher (modules/appSwitcher.js) */
-.mk-appsw-panel { border-radius: 20px; background-color: rgba(14, 15, 20, 0.74); border: 1px solid rgba(255, 255, 255, 0.12); }
-.mk-appsw-ring { border-width: 1.5px; border-style: solid; border-radius: 16px; }
+.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-appsw-ring { border-width: 1.5px; border-style: solid; border-radius: 12px; }
 .mk-appsw-title { color: #f2f6ff; font-weight: 600; font-size: 10pt; }
 .mk-appsw-caption { color: rgba(242, 246, 255, 0.72); font-size: 10pt; }
 .mk-appsw-more { border-radius: 999px; background-color: rgba(255, 255, 255, 0.12); color: rgba(242, 246, 255, 0.85); spacing: 2px; }
@@ -208,6 +208,8 @@
 /* the notification column's cards match the calendar's (GNOME's media player card too) */
 .mk-cal .message-list-section-list .message, .mk-cal #calendarArea .message, .mk-cal .message {
   background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }
+/* (a folded stack of notifications: the front card is solid, or the text of those behind it reads through) */
+.mk-cal .message-notification-group .message { background-color: rgb(36, 37, 43); }
 .mk-cal .message-list-clear-button { border-radius: 99px; padding: 4px 14px; font-weight: 700;
   background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); }
 .mk-cal .message-list-clear-button:hover { background-color: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.5); }

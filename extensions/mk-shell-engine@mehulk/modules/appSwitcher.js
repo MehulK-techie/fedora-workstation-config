@@ -28,7 +28,7 @@ import { rect } from './geometry.js';
 import { accentRGB } from './colour.js';
 import { throttle } from './wheelMath.js';
 
-const ICON = 56, TILE_W = 104, TILE_H = 124, GAP = 6, MARGIN = 18, RADIUS = 20;
+const ICON = 56, TILE_W = 104, TILE_H = 124, GAP = 6, MARGIN = 18, RADIUS = 14;
 const MORE_H = 24;                              // the count and chevron, at the bottom of a tile
 const CAPTION_H = 30;
 const THUMB_W = 208, THUMB_MIN = 104, THUMB_GAP = 10, THUMB_TITLE = 26;

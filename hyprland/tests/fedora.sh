@@ -12,8 +12,12 @@ eval "$(sed -n '/^COPR=/p; /^HYPR_PACKAGES=(/,/)/p; /^SESSION_PACKAGES=(/,/)/p' 
 dnf install -y --setopt=install_weak_deps=False dnf-plugins-core
 dnf copr enable -y "$COPR"
 dnf install -y --setopt=install_weak_deps=False "${HYPR_PACKAGES[@]}" "${SESSION_PACKAGES[@]}" \
-    sway lua nodejs ShellCheck gtk3 qt6-qtdeclarative-devel diffutils findutils glib2 hyprland procps-ng util-linux \
+    sway lua nodejs ShellCheck gtk3 qt6-qtdeclarative-devel diffutils findutils glib2 procps-ng util-linux libcap \
     dbus-daemon systemd nautilus NetworkManager bluez wireplumber gnome-session-wayland-session mesa-dri-drivers
+# a container may not run programs that carry a capability (both ask for cap_sys_nice)
+for program in sway Hyprland; do
+    setcap -r "$(readlink -f "$(command -v "$program")")" 2> /dev/null || true
+done
 echo "::endgroup::"
 
 hyprland/tests/validate.sh

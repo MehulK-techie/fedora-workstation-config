@@ -186,6 +186,73 @@ def check_super_tab():
         quiet(s)
 
 
+def check_alt_tab_click():
+    with Shell() as s:
+        for app in ("Alpha", "Beta", "Gamma"):
+            s.window(app)
+        s.hold("Alt_L")
+        s.key("tab")
+        s.wait("Main.modalCount === 1", 3)
+        grid = "global.stage.get_first_child().get_children().map(c => c._mkGrid).find(Boolean)"
+        s.point(*middle(s, f"{grid}._cards[2]"), click=1)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'org.mktest.Alpha'", 3)
+        s.hold("Alt_L", False)
+        quiet(s)
+
+
+def check_super_tab_windows():
+    """An app with several windows: Down opens them, the arrows pick one, letting go goes to it; Up and Esc close the row."""
+    grid = "global.stage.get_first_child().get_children().map(c => c._mkAppGrid).find(Boolean)"
+    opened = f"!!{grid}?.expanded"
+    with Shell() as s:
+        for app, title in (("Alpha", "One"), ("Alpha", "Two"), ("Alpha", "Three"), ("Beta", "Alone")):
+            s.window(app, title)
+        s.hold("Super_L")
+        s.key("tab")                                      # (Beta is in front: Alpha is the next app)
+        s.wait("Main.modalCount === 1", 3)
+        ok(s.js(f"{grid}._cards.map(c => c._more.visible)") == [False, True], "the chevron isn't on the app with three windows only")
+        s.key("down")
+        s.run("await sleep(300);")
+        ok(s.js(opened) and s.js(f"{grid}._thumbs.length") == 3, "Down didn't open the windows")
+        s.key("up")
+        s.run("await sleep(300);")
+        ok(not s.js(opened) and s.js("Main.modalCount") == 1, "Up didn't close the row only")
+        s.key("down")
+        s.run("await sleep(120);")
+        s.key("esc")
+        s.run("await sleep(300);")
+        ok(not s.js(opened) and s.js("Main.modalCount") == 1, "Esc didn't close the row only")
+        s.key("down")
+        s.run("await sleep(120);")
+        for _ in range(2):                                # (Three, Two, One: the latest used first)
+            s.key("right")
+            s.run("await sleep(120);")
+        s.hold("Super_L", False)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'One'", 3)
+        # the chevron and a window, with the pointer; and a window that closes while the row is open
+        s.hold("Super_L")
+        s.key("tab")
+        s.wait("Main.modalCount === 1", 3)
+        alpha = f"{grid}._cards.find(c => c._item.cachedWindows.length === 3)"
+        s.point(*middle(s, f"{alpha}._more"), click=1)
+        s.run("await sleep(300);")
+        ok(s.js(opened), "a click on the chevron didn't open the windows")
+        s.run("global.get_window_actors().map(a => a.meta_window).find(w => w.title === 'Three').delete(global.get_current_time());")
+        s.wait(f"{grid}._thumbs.length === 2", 3)
+        s.point(*middle(s, f"{grid}._thumbs[1]"), click=1)
+        s.wait("Main.modalCount === 0 && global.display.focus_window.title === 'Two'", 3)
+        s.hold("Super_L", False)
+        # Tab held: one highlight, on the picked app when it settles
+        s.hold("Super_L")
+        for _ in range(9):
+            s.key("tab")
+        s.run("await sleep(300);")
+        ok(s.js(f"(g => g._ring.x === g._cards[g._popup._selectedIndex].x)({grid})"), "the highlight isn't on the picked app")
+        s.hold("Super_L", False)
+        s.wait("Main.modalCount === 0", 3)
+        quiet(s)
+
+
 def check_quick_settings():
     """Opened and closed faster than it animates, it ends as the last call says, fully drawn."""
     with Shell() as s:

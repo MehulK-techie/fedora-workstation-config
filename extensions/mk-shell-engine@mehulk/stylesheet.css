@@ -73,12 +73,14 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 
 /* The Super+Tab app switcher (modules/appSwitcher.js) */
-.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 14px 36px 0 rgba(0, 0, 0, 0.4); }
-.mk-appsw-card { padding: 16px 10px 12px; spacing: 8px; border-radius: 14px; }
-.mk-appsw-title { color: #f2f6ff; font-weight: 700; font-size: 13pt; }
-.mk-appsw-tag { color: rgba(242, 246, 255, 0.7); font-size: 0.75em; font-weight: 700; padding: 1px 8px;
-  border-radius: 8px; background-color: rgba(255, 255, 255, 0.09); }
+.mk-appsw-panel { border-radius: 20px; background-color: rgba(14, 15, 20, 0.74); border: 1px solid rgba(255, 255, 255, 0.12); }
+.mk-appsw-ring { border-width: 1.5px; border-style: solid; border-radius: 16px; }
+.mk-appsw-title { color: #f2f6ff; font-weight: 600; font-size: 10pt; }
+.mk-appsw-caption { color: rgba(242, 246, 255, 0.72); font-size: 10pt; }
+.mk-appsw-more { border-radius: 999px; background-color: rgba(255, 255, 255, 0.12); color: rgba(242, 246, 255, 0.85); spacing: 2px; }
+.mk-appsw-count { font-size: 8.5pt; font-weight: 700; font-feature-settings: "tnum"; }
+.mk-appsw-thumb { border-radius: 9px; background-color: rgba(255, 255, 255, 0.05); }
+.mk-appsw-window { color: rgba(242, 246, 255, 0.88); font-size: 9.5pt; }
 
 /* The top bar (modules/panel.js): three floating glass islands, or one seamless glass bar */
 /* the bar itself paints nothing: each island is its own pane of glass */

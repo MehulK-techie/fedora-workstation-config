@@ -57,9 +57,10 @@ export class OverviewBlur extends Module {
     }
 
     // light and dark are two keys, often set together: read the picture once they've settled
+    // (after the change itself: loading it, and its cross-fade)
     _soon() {
         this._soonId = this.clearSource(this._soonId);
-        this._soonId = this.timeout(150, () => {
+        this._soonId = this.timeout(700, () => {
             this._soonId = 0;
             this._read();
         });

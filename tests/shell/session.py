@@ -106,7 +106,9 @@ class Shell:
                 f"Exec={sys.executable} {WINDOW} org.mktest.{app}\n")
         tools = self.home / ".local/bin"               # (Super+W's grid asks it for the pictures)
         tools.mkdir(parents=True)
-        shutil.copy(ROOT / "bin/mk-wallpaper", tools)
+        helper = tools / "mk-wallpaper"                # (run by the Python that runs the checks, with its own libraries: it has GObject)
+        helper.write_text(f'#!/bin/sh\nunset GI_TYPELIB_PATH LD_LIBRARY_PATH\nexec "{sys.executable}" "{ROOT}/bin/mk-wallpaper" "$@"\n')
+        helper.chmod(0o755)
         if self.setup:
             self.setup(self.home)
         env["DBUS_SYSTEM_BUS_ADDRESS"] = self._bus("system")

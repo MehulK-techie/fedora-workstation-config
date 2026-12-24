@@ -437,7 +437,12 @@ export class ControlCenter {
     _destroyRest(step) {
         if (this._mic) {
             step('microphone', () => {
-                this._mic.quickSettingsItems.forEach(item => usable(item) && item.destroy());
+                this._mic.quickSettingsItems.forEach(item => {
+                    if (!usable(item))
+                        return;
+                    item.menu?.destroy();            // (it's in the panel's overlay: it doesn't go with its tile)
+                    item.destroy();
+                });
                 this._mic.destroy();
             });
             this._mic = null;

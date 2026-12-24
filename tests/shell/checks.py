@@ -818,6 +818,7 @@ def check_clipboard_keys():
 def check_wallpaper_clicks():
     """Super+W's buttons take a click."""
     with Shell() as s:
+        s.run("await sleep(500);")
         s.key("super+w")
         s.wait("Main.modalCount === 1", 5)
         find = "(f => f(f, Main.uiGroup))((f, a) => a.has_style_class_name?.('mk-wall-rotate-btn') ? [a] : a.get_children().flatMap(c => f(f, c)))"
@@ -863,24 +864,85 @@ def check_overview_blur():
         quiet(s)
 
 
+def some_pictures(home):
+    folder = home / "Pictures/Wallpapers"
+    folder.mkdir(parents=True)
+    for picture in sorted((HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))[:5]:
+        (folder / picture.name).write_bytes(picture.read_bytes())
+    (folder / "zz-broken.jpg").write_bytes(b"not a picture")
+
+
+BACKGROUND = "new Gio.Settings({schema_id: 'org.gnome.desktop.background'})"
+
+
+def check_wallpaper_keys():
+    """Super+W from the keyboard alone: the arrows, Enter, R, Esc and the search, with no key left for the window below;
+    the thumbnails are made in the background, the first time."""
+    grid = "Main.extensionManager.lookup('%s').stateObj._wallpaper._carousel" % ENGINE
+    up = f"{BACKGROUND}.get_string('picture-uri')"
+    with Shell(setup=some_pictures) as s:
+        s.run("St.Settings.get().uninhibit_animations(); await sleep(100);")
+        s.window("Alpha")
+        s.run("await sleep(500);")
+
+        def opened():
+            s.key("super+w")
+            s.wait(f"{grid}.shown && Main.modalCount === 1 && {grid}._items?.length === 6", 5)
+
+        opened()
+        s.wait(f"{grid}._items.filter(i => i.thumb?.includes('/wall-thumbs/')).length === 5", 10)
+        ok(s.js(f"{grid}._tiles[0].style.includes('wall-thumbs')"), "a finished thumbnail isn't shown")
+        index = f"{grid}._index"
+        s.run(f"{grid}._select(0);")
+        for key, want in (("right", 1), ("down", 4), ("down", 4), ("left", 3), ("up", 0), ("left", 5), ("right", 0), ("right", 1)):
+            s.key(key)
+            ok(s.js(index) == want, f"{key}: {s.js(index)}, not {want}")
+        ok(s.js(f"{grid}._tiles.filter(t => t.style.includes('border:')).length === 1 && {grid}._tiles[1].style.includes('border: 3px')"),
+           "the picked one isn't ringed")
+        path = s.js(f"{grid}._shown[1][0].path")
+        s.key("enter")
+        s.wait(f"!{grid}.shown && Main.modalCount === 0", 3)
+        wait(lambda: s.js(up).endswith(path), "Enter didn't set the picked one")
+        ok(s.js(f"{BACKGROUND}.get_string('picture-uri-dark') === {up}"), "light and dark differ")
+        # Esc, a click outside, Super+W again
+        for leave in (lambda: s.key("esc"), lambda: s.point(20, 500, click=1), lambda: s.key("super+w")):
+            opened()
+            leave()
+            s.wait(f"!{grid}.shown && Main.modalCount === 0", 3)
+        ok(s.js(up).endswith(path), "closing it changed the wallpaper")
+        # R: any other one; the search takes letters, r too, and Enter sets what it found
+        opened()
+        s.key("r")
+        wait(lambda: not s.js(up).endswith(path), "R changed nothing")
+        opened()
+        s.key("slash")
+        for key in "kyo":
+            s.key(key)
+        s.wait(f"{grid}._tiles.length === 1", 3)
+        s.key("enter")
+        wait(lambda: "kyoto" in s.js(up), "Enter in the search didn't set what it found")
+        # a picture that can't be read changes nothing
+        s.run("await sleep(400);")
+        opened()
+        s.run(f"{grid}._select(5);")
+        s.key("enter")
+        s.run("await sleep(900);")
+        ok("kyoto" in s.js(up), "a broken picture became the wallpaper")
+        s.wait("global.display.focus_window?.title === 'org.mktest.Alpha' && Main.modalCount === 0", 3)
+        quiet(s)
+
+
 def check_wallpaper_shuffle():
-    """Super+Shift+W shows another picture at once, and the Overview's cached blur follows it."""
-    root = HERE.parents[1]
-    uri = "new Gio.Settings({schema_id: 'org.gnome.desktop.background'}).get_string('picture-uri')"
+    """Super+Shift+W shows another picture at once, however fast it's pressed, with a cross-fade of its own that leaves
+    nothing behind, and the Overview's cached blur follows it."""
+    uri = f"{BACKGROUND}.get_string('picture-uri')"
     still = ("Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur' "
              "&& c.get_first_child()?.name === 'mk-overview-still')[0]?.get_first_child().content")
+    pictures = "Main.layoutManager._backgroundGroup.get_children().filter(c => c.content?.background)"
 
-    def pictures(home):
-        folder, bin_dir = home / "Pictures/Wallpapers", home / ".local/bin"
-        folder.mkdir(parents=True)
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        for picture in sorted((root / "assets/wallpapers").glob("*.jpg"))[:3]:
-            (folder / picture.name).write_bytes(picture.read_bytes())
-        helper = bin_dir / "mk-wallpaper"
-        helper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{root}/bin/mk-wallpaper" "$@"\n')
-        helper.chmod(0o755)
-
-    with Shell(setup=pictures) as s:
+    with Shell(setup=some_pictures) as s:
+        (s.home / "Pictures/Wallpapers/zz-broken.jpg").unlink()
+        s.run("St.Settings.get().uninhibit_animations(); await sleep(100);")
         s.window("Alpha")
         for _ in range(2):
             before = s.js(uri)
@@ -888,6 +950,16 @@ def check_wallpaper_shuffle():
             s.key("super+shift+w")
             wait(lambda: s.js(uri) != before, "the wallpaper is the same")
             wait(lambda: s.js(f"{still} && {still} !== globalThis.mkStill"), "the Overview kept the old picture's blur")
+        # three presses in a row: every change is to another picture, and the last press isn't lost
+        s.run(f"globalThis.mkSeen = [{uri}]; globalThis.mkWatch = {BACKGROUND}; mkWatch.connect('changed::picture-uri', () => mkSeen.push(mkWatch.get_string('picture-uri')));")
+        for _ in range(3):
+            s.key("super+shift+w")
+        s.wait("mkSeen.length >= 3", 6)
+        ok(s.js("mkSeen.every((u, i) => i === 0 || u !== mkSeen[i - 1])"), "a shuffle showed the same picture again")
+        s.wait(f"{pictures}.length === Main.layoutManager.monitors.length", 5)
+        s.key("super+shift+w")
+        s.wait(f"{pictures}.some(p => p.get_transition('opacity')?.duration === 240)", 3)
+        s.wait(f"{pictures}.length === Main.layoutManager.monitors.length", 3)
         quiet(s)
 
 

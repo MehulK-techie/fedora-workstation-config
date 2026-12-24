@@ -1,20 +1,17 @@
-// MK Shell Engine: the wallpaper shuffle and its contour-trace transition.
+// MK Shell Engine: changing the wallpaper, with a cross-fade.
 //
-// Super+W (`wallpaper-shuffle`) opens the 3 x 3 grid to pick one (wallpaperGrid.js), Super+Shift+W
-// (`wallpaper-random`) takes another one at once; every N minutes
-// (`wallpaper-shuffle-minutes`, 0 = never) shows the next picture from ~/Pictures/Wallpapers and MK's own three. bin/mk-wallpaper
-// prepares it in a process of its own (the shell never decodes or analyses a full-size picture):
-// a downscaled copy, and its contour trace (the picture's contour lines and edges, glowing in its
-// own accent colour over an obsidian blueprint grid). Then, in the background layer, behind every
-// window:
-//   stage 1, 0-300 ms    the contour trace draws in over obsidian, settling from 1.02x
-//   stage 2, 300-680 ms  the full-colour picture floods in from the centre in a growing circle (a
-//                        radial reveal) as the lines fade away
-// and GNOME's own wallpaper is switched to it underneath, the overlay dissolving once that's in.
-// Two plain cross-fades of two pictures: nothing a slow or software-rendered GPU can't draw, no
-// shader that could fail to compile. With animations off it just switches. While a live video
-// wallpaper plays (it covers the still one) the shuffle says so and leaves it be.
+// Super+W (`wallpaper-shuffle`) opens the grid to pick one (wallpaperGrid.js), Super+Shift+W
+// (`wallpaper-random`) takes another one at once; every N minutes (`wallpaper-shuffle-minutes`, 0 = never)
+// shows the next picture from ~/Pictures/Wallpapers and MK's own. bin/mk-wallpaper says which, in a
+// process of its own. GNOME itself then loads the picture and cross-fades to it, behind every window; its
+// fade takes a second, here it's 240 ms (the running fade is told so: nothing of GNOME's is replaced).
+// The Overview's blurred copy (overviewBlur.js) is made after it, when nothing moves any more.
+//
+// A press while a change is under way counts: it comes right after. A picture that can't be read changes
+// nothing. With animations off it just switches. While a live video wallpaper plays (it covers the still
+// one) the shuffle says so and leaves it be.
 import Clutter from 'gi://Clutter';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
@@ -28,7 +25,8 @@ import { addKey, removeKey } from './keys.js';
 import { moving } from './motion.js';
 
 const HELPER = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-wallpaper']);
-const STAGE1 = 300, STAGE2 = 380, HOLD = 700, OUT = 300;
+const FADE = 240;
+const PATIENCE = 4000;                             // ms: GNOME says nothing when a picture won't load
 const LIVE_CLONE = 'mk-live-wallpaper';           // WACK's desktop.js names its live wallpaper this
 
 // the top bar's wallpaper button: opens the grid once its click is over (as the eyedropper)
@@ -60,8 +58,9 @@ const WallpaperButton = GObject.registerClass(class MkWallpaperButton extends Pa
 export class WallpaperEngine {
     constructor(settings) {
         this._settings = settings;
-        this._frames = [];
         this._timers = new Set();
+        this._background = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        this._backgroundId = this._background.connect('changed::picture-uri', () => (this._up = null));   // (changed by you, or by us)
         // Super+W: the grid, to pick one (the timer and Shuffle take one without asking)
         this._carousel = new WallpaperGrid(settings, path => this.show(path), () => this.random());
         // (registered once; only a binding that took is removed again: removing one that never took
@@ -69,7 +68,7 @@ export class WallpaperEngine {
         this._hasWallpaperBinding = false;
         try {
             const action = addKey('wallpaper-shuffle', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openCarousel());
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP, () => this._openCarousel());
             this._hasWallpaperBinding = action !== Meta.KeyBindingAction.NONE;
             if (!this._hasWallpaperBinding)
                 console.warn('mk-shell-engine: Super+W (wallpaper-shuffle) could not be registered: the top-bar button still opens the grid');
@@ -132,8 +131,10 @@ export class WallpaperEngine {
     }
 
     _openCarousel() {
-        if (this._busy)
+        if (this._carousel.shown) {                  // (the key again: closed)
+            this._carousel.close();
             return;
+        }
         if (Main.layoutManager._backgroundGroup?.get_children().some(c => c.name === LIVE_CLONE)) {
             this._notice('A live wallpaper is playing: switch it off to change pictures');
             return;
@@ -151,142 +152,122 @@ export class WallpaperEngine {
         this._run(['next', '--json']);
     }
 
-    // the carousel's pick
+    // the grid's pick
     show(path) {
-        this._run(['prepare', path, '--json']);
+        this._run(null, path);
     }
 
-    _run(args) {
-        if (this._busy)
-            return;
+    // ARGS for mk-wallpaper, which answers with a picture; or PATH, a picture already chosen
+    async _run(args, path = null) {
         if (Main.layoutManager._backgroundGroup?.get_children().some(c => c.name === LIVE_CLONE)) {
-            this._notice('A live wallpaper is playing: switch it off to shuffle pictures');
+            this._notice('A live wallpaper is playing: switch it off to change pictures');
             return;
         }
-        if (!GLib.file_test(HELPER, GLib.FileTest.IS_EXECUTABLE)) {
-            this._notice('mk-wallpaper is missing: run mk sync');
+        if (this._busy) {
+            this._next = [args, path];               // (the last one asked for, right after this one)
             return;
         }
         this._busy = true;
         this._cancel = new Gio.Cancellable();
-        let proc;
+        const cancel = this._cancel;
         try {
-            proc = Gio.Subprocess.new([HELPER, ...args],
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            const pick = path ?? await this._ask(args, cancel);
+            if (pick && !cancel.is_cancelled())
+                await this._change(pick, cancel);
         } catch (e) {
-            this._busy = false;
-            console.warn(`mk-shell-engine: wallpaper: ${e.message}`);
-            return;
+            if (!cancel.is_cancelled())
+                this._notice(e.message);
         }
-        proc.communicate_utf8_async(null, this._cancel, (p, res) => {
-            let info = null;
+        if (cancel.is_cancelled())
+            return;                                  // (switched off meanwhile)
+        this._busy = false;
+        const next = this._next;
+        this._next = null;
+        if (next)
+            this._run(...next);
+    }
+
+    _ask(args, cancel) {
+        return new Promise((done, fail) => {
+            let proc;
+            // (the one we last put up: GNOME may not have written it down yet)
+            const from = this._up ? ['--from', this._up] : [];
             try {
-                const [, out] = p.communicate_utf8_finish(res);
-                info = JSON.parse(out);
-            } catch {}
-            if (!info?.path) {
-                this._busy = false;
-                if (!this._cancel?.is_cancelled())
-                    this._notice(info?.error ? 'No pictures: add some to Pictures/Wallpapers' : 'The next wallpaper didn\'t load');
+                proc = Gio.Subprocess.new([HELPER, ...args, ...from], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            } catch {
+                fail(new Error('mk-wallpaper is missing: run mk sync'));
                 return;
             }
-            try {
-                this._transition(info);
-            } catch (e) {                            // (whatever happens, the wallpaper changes)
-                console.warn(`mk-shell-engine: wallpaper transition: ${e.message}`);
-                this._clear();
-                this._apply(info.path);
-                this._busy = false;
-            }
-        });
-    }
-
-    _apply(path) {
-        const bg = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
-        const uri = Gio.File.new_for_path(path).get_uri();
-        bg.set_string('picture-uri', uri);
-        bg.set_string('picture-uri-dark', uri);
-        bg.set_string('picture-options', 'zoom');
-    }
-
-    _picture(file) {
-        return new St.Widget({reactive: false, opacity: 0, x_expand: true, y_expand: true,
-            style: `background-image: url("${Gio.File.new_for_path(file).get_uri()}"); background-size: cover;` +
-                'background-position: center;'});
-    }
-
-    _transition(info) {
-        const layer = Main.layoutManager._backgroundGroup;
-        if (!moving() || !layer) {
-            this._apply(info.path);
-            this._busy = false;
-            this._notice(info.name);
-            return;
-        }
-        const arts = [], lines = [];
-        for (const m of Main.layoutManager.monitors) {
-            const frame = new St.Widget({reactive: false, clip_to_allocation: true, x: m.x, y: m.y,
-                width: m.width, height: m.height});
-            // the obsidian blueprint ground, then the trace on it, then the picture
-            const ground = new St.Widget({reactive: false, opacity: 0, width: m.width, height: m.height,
-                style: 'background-color: #0b0e14;'});
-            // (no trace when OpenCV isn't installed: an empty layer, so it's a plain cross-fade)
-            const contour = info.contour ? this._picture(info.contour) : new St.Widget({opacity: 0});
-            contour.set_size(m.width, m.height);
-            // the picture, in a circle that grows from the centre (St clips a background image to
-            // its corner radius): the picture itself stays put, cover-fitted to the monitor
-            const scale = info.w && info.h ? Math.max(m.width / info.w, m.height / info.h) : 1;
-            const [bw, bh] = info.w && info.h ? [Math.ceil(info.w * scale), Math.ceil(info.h * scale)] : [m.width, m.height];
-            const d = Math.ceil(Math.hypot(m.width, m.height));
-            const art = new St.Widget({reactive: false, opacity: 255, width: 2, height: 2,
-                x: Math.round(m.width / 2) - 1, y: Math.round(m.height / 2) - 1,
-                style: `background-image: url("${Gio.File.new_for_path(info.art).get_uri()}");` +
-                    `background-size: ${bw}px ${bh}px; background-position: center; border-radius: ${Math.ceil(d / 2)}px;`});
-            art._mkReveal = {d, m};
-            frame.add_child(ground);
-            contour.set_pivot_point(0.5, 0.5);
-            contour.set_scale(1.02, 1.02);
-            frame.add_child(contour);
-            frame.add_child(art);
-            layer.add_child(frame);                  // (the top of the background layer: under every window)
-            this._frames.push(frame);
-            ground.ease({opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-            arts.push(art);
-            lines.push(contour);
-        }
-        // stage 1: the contour trace draws in
-        for (const contour of lines) {
-            contour.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: STAGE1,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-        }
-        // stage 2: the picture floods in, the lines go
-        this._later(STAGE1, () => {
-            lines.forEach(c => c.ease({opacity: 0, duration: STAGE2, mode: Clutter.AnimationMode.EASE_IN_QUAD}));
-            // the radial reveal: the circle grows out from the centre to past the corners
-            arts.forEach(a => {
-                const {d, m} = a._mkReveal;
-                a.ease({width: d, height: d, x: Math.round((m.width - d) / 2), y: Math.round((m.height - d) / 2),
-                    duration: STAGE2, mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC});
+            proc.communicate_utf8_async(null, cancel, (p, res) => {
+                try {
+                    const info = JSON.parse(p.communicate_utf8_finish(res)[1]);
+                    if (info.path)
+                        done(info.path);
+                    else
+                        fail(new Error('No pictures: add some to Pictures/Wallpapers'));
+                } catch {
+                    fail(new Error('The next wallpaper didn\'t load'));
+                }
             });
         });
-        // GNOME's own wallpaper switched underneath, then the overlay dissolves into it
-        this._later(STAGE1 + STAGE2, () => {
-            this._apply(info.path);
-            this._notice(info.name);
-            this._later(HOLD, () => {
-                for (const frame of this._frames)
-                    frame.ease({opacity: 0, duration: OUT, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-                this._later(OUT + 50, () => {
-                    this._clear();
-                    this._busy = false;
+    }
+
+    // is it a picture at all? (its header, read off the main thread)
+    _isPicture(path, cancel) {
+        return new Promise(done => GdkPixbuf.Pixbuf.get_file_info_async(path, cancel, (_o, res) => {
+            try {
+                done(Boolean(GdkPixbuf.Pixbuf.get_file_info_finish(res)[0]));
+            } catch {
+                done(false);
+            }
+        }));
+    }
+
+    async _change(path, cancel) {
+        const uri = Gio.File.new_for_path(path).get_uri(), bg = this._background;
+        if (['picture-uri', 'picture-uri-dark'].every(key => bg.get_string(key) === uri))
+            return;
+        if (!await this._isPicture(path, cancel))
+            throw new Error('That picture can\'t be read');
+        if (cancel.is_cancelled())
+            return;
+        const faded = this._fade(cancel);
+        for (const key of ['picture-uri', 'picture-uri-dark'])
+            bg.set_string(key, uri);
+        bg.set_string('picture-options', 'zoom');
+        this._up = path;
+        this._notice(GLib.path_get_basename(path).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+        await faded;
+    }
+
+    // resolves once every monitor has faded to the new picture
+    _fade(cancel) {
+        const managers = Main.layoutManager._bgManagers ?? [];
+        const swapped = managers.map(manager => new Promise(done => {
+            const old = manager.backgroundActor;
+            let id = manager.connect('changed', () => {
+                manager.disconnect(id);
+                id = 0;
+                // (GNOME starts its fade right after this signal)
+                Promise.resolve().then(() => {
+                    const fade = cancel.is_cancelled() ? null : old.get_transition('opacity');
+                    fade?.set_duration(FADE);
+                    fade?.set_progress_mode(Clutter.AnimationMode.EASE_IN_OUT_QUAD);
+                    done();
                 });
             });
-        });
-    }
-
-    _clear() {
-        this._frames.forEach(f => f.destroy());
-        this._frames = [];
+            this._later(PATIENCE, () => {
+                if (id)
+                    manager.disconnect(id);
+                done();
+            });
+        }));
+        return Promise.all(swapped).then(() => new Promise(done => {
+            if (cancel.is_cancelled())
+                done();
+            else
+                this._later(moving() ? FADE : 0, done);
+        }));
     }
 
     destroy() {
@@ -302,12 +283,12 @@ export class WallpaperEngine {
         if (this._intervalId)
             GLib.source_remove(this._intervalId);
         this._intervalId = 0;
-        this._clear();
-        this._busy = false;
+        this._next = null;
         if (this._hasWallpaperBinding)
             removeKey('wallpaper-shuffle');
         this._hasWallpaperBinding = false;
         removeKey('wallpaper-random');
+        this._background.disconnect(this._backgroundId);
         this._settings.disconnectObject(this);
     }
 }

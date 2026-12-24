@@ -117,6 +117,7 @@ PY
 }
 check "a fresh install has no two actions on one key" no_clashes
 check "its keys are the ones MK Shortcuts expects" nothing_changed
+# shellcheck disable=SC2016     # (eval expands $WM)
 check "Super+Shift+Left and Right move a window across desktops" eval 'has $WM move-to-workspace-left "<Super><Shift>Left" && has $WM move-to-workspace-right "<Super><Shift>Right"'
 check "every MK tool with a key is there" no_missing_tools
 check "no key is set for a program that isn't there" hasnt $KEYS custom-keybindings "${MINE/custom-mine/mk-spidey}"

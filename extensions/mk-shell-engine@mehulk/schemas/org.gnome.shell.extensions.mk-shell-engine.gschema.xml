@@ -126,8 +126,29 @@
     </key>
     <key name="focus-ring" type="b">
       <default>true</default>
-      <summary>Focus outline</summary>
-      <description>A 2 px accent-coloured outline around the window you're working in (not when it's maximized or full screen).</description>
+      <summary>Window border</summary>
+      <description>A border around the window you're working in (not when it's maximized or full screen).</description>
+    </key>
+    <key name="focus-ring-style" type="s">
+      <choices><choice value="off"/><choice value="hairline"/><choice value="accent"/><choice value="glow"/></choices>
+      <default>'hairline'</default>
+      <summary>Window border style</summary>
+      <description>off, hairline (a quiet line with a tint of the accent colour), accent (the accent colour itself), glow (accent with a soft halo outside the window).</description>
+    </key>
+    <key name="focus-ring-color" type="s">
+      <default>'auto'</default>
+      <summary>Window border colour</summary>
+      <description>auto (the accent colour, which follows the wallpaper), white, or a hex colour (#rrggbb).</description>
+    </key>
+    <key name="focus-ring-width" type="i">
+      <range min="1" max="3"/>
+      <default>1</default>
+      <summary>Window border width (px)</summary>
+    </key>
+    <key name="focus-ring-opacity" type="i">
+      <range min="10" max="80"/>
+      <default>30</default>
+      <summary>Window border opacity (%)</summary>
     </key>
     <key name="wallpaper-shuffle" type="as">
       <default><![CDATA[['<Super>w']]]></default>

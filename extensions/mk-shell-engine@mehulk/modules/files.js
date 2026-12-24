@@ -68,6 +68,30 @@ export async function writeText(path, text) {
     }
 }
 
+// The Gio.FileInfos of what's in the folder at PATH (none when it can't be read)
+export async function listFolder(path, attributes = 'standard::name') {
+    const finish = (start, end) => new Promise((done, fail) => start((source, res) => {
+        try {
+            done(end(source, res));
+        } catch (e) {
+            fail(e);
+        }
+    }));
+    const found = [];
+    try {
+        const list = await finish(cb => Gio.File.new_for_path(path).enumerate_children_async(attributes, Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT, null, cb), (f, res) => f.enumerate_children_finish(res));
+        for (;;) {
+            const some = await finish(cb => list.next_files_async(200, GLib.PRIORITY_DEFAULT, null, cb), (l, res) => l.next_files_finish(res));
+            if (!some.length)
+                break;
+            found.push(...some);
+        }
+        list.close_async(GLib.PRIORITY_LOW, null, null);
+    } catch {}
+    return found;
+}
+
 export function exists(path) {
     return new Promise(done => {
         Gio.File.new_for_path(path).query_info_async('standard::type', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, null, (f, res) => {

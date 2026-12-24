@@ -18,6 +18,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Module } from './base.js';
 import { KEYS as CARD_KEYS } from './controlCard.js';
+import { readText } from './files.js';
 import { addKey, removeKey } from './keys.js';
 import { launchCommand } from './launch.js';
 import { openModal } from './modal.js';
@@ -37,13 +38,11 @@ const IDLE = 120;            // s: it's for reading, so it waits longer than oth
 // which column each group goes in (Essentials and Windows are the long ones)
 const COLUMNS = [[0], [1], [2, 3, 4]];
 
-function read(...path) {
-    try {
-        return new TextDecoder().decode(GLib.file_get_contents(GLib.build_filenamev(path))[1]);
-    } catch {
-        return '';
-    }
-}
+// the names of the keys (MK's own file, then your changes): read off the main thread when the shell starts and
+// again when one changes, so opening the list reads nothing
+const NAMES = [[GLib.get_user_data_dir(), 'mk-workstation', 'config', 'shortcuts.conf'],
+    [GLib.get_user_config_dir(), 'mk-workstation', 'shortcuts.conf']].map(path => GLib.build_filenamev(path));
+const texts = NAMES.map(() => '');
 
 function running(uuid) {
     const ext = Main.extensionManager.lookup(uuid);
@@ -67,8 +66,7 @@ function held(settings, names) {
 }
 
 export function bindings(engineSettings) {
-    const names = catalogue(read(GLib.get_user_data_dir(), 'mk-workstation', 'config', 'shortcuts.conf'),
-        read(GLib.get_user_config_dir(), 'mk-workstation', 'shortcuts.conf'));
+    const names = catalogue(...texts);
     const source = Gio.SettingsSchemaSource.get_default(), found = [];
     for (const id of SCHEMAS) {
         if (source.lookup(id, true))
@@ -145,6 +143,18 @@ export class ShortcutsHud extends Module {
     constructor(settings) {
         super('shortcuts list');
         this._settings = settings;
+        NAMES.forEach((path, i) => {
+            const read = () => readText(path).then(text => (texts[i] = text ?? ''));
+            read();
+            this.guard(() => {
+                const monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, null);
+                const id = monitor.connect('changed', read);
+                this.onDestroy(() => {
+                    monitor.disconnect(id);
+                    monitor.cancel();
+                });
+            }, 'names');
+        });
         addKey('shortcuts-hud', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
             () => this.guard(() => this.toggle(), 'key'));

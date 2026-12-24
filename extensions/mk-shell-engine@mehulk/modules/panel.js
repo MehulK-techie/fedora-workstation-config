@@ -24,6 +24,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { PANEL_GLASS, addWallpaperGlass, desktopCopy } from './blur.js';
 import { accentRGB } from './colour.js';
+import { listFolder, readText } from './files.js';
 import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
 import * as Actions from './appActions.js';
@@ -597,47 +598,28 @@ class Clock {
 
 const TIERS = ['charging', 'conservation', 'high', 'mid', 'low'];
 
-// sysfs, read once per UPower change (no polling): is AC online, is Lenovo conservation on
-function readText(path) {
-    try {
-        const [ok, bytes] = GLib.file_get_contents(path);
-        return ok ? new TextDecoder().decode(bytes).trim() : null;
-    } catch {
-        return null;
-    }
-}
-
-function listDir(path) {
-    try {
-        const dir = Gio.File.new_for_path(path).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-        const names = [];
-        let info;
-        while ((info = dir.next_file(null)))
-            names.push(info.get_name());
-        dir.close(null);
-        return names;
-    } catch {
-        return [];
-    }
-}
+// sysfs, read once per UPower change (no polling) on a worker thread (the firmware can take a few
+// milliseconds to answer): is AC online, is Lenovo conservation on
+const readValue = async path => (await readText(path))?.trim() ?? null;
+const listDir = async path => (await listFolder(path)).map(info => info.get_name());
 
 // The same rule as apps/common/mkcommon/hardware.py battery(): on AC with conservation on and
 // not charging is "Plugged In · Conservation", whatever status string the firmware reports.
-export function batteryState() {
+export async function batteryState() {
     const supplies = '/sys/class/power_supply';
     let ac = null, status = null;
-    for (const name of listDir(supplies)) {
-        const type = readText(`${supplies}/${name}/type`);
+    for (const name of await listDir(supplies)) {
+        const type = await readValue(`${supplies}/${name}/type`);
         if (type === 'Mains')
-            ac = ac || readText(`${supplies}/${name}/online`) === '1';
+            ac = ac || await readValue(`${supplies}/${name}/online`) === '1';
         else if (type === 'Battery' && status === null)
-            status = readText(`${supplies}/${name}/status`);
+            status = await readValue(`${supplies}/${name}/status`);
     }
     let conservation = null;
-    for (const dev of listDir('/sys/bus/platform/drivers/ideapad_acpi')) {
+    for (const dev of await listDir('/sys/bus/platform/drivers/ideapad_acpi')) {
         if (!dev.startsWith('VPC2004'))
             continue;
-        const v = readText(`/sys/bus/platform/drivers/ideapad_acpi/${dev}/conservation_mode`);
+        const v = await readValue(`/sys/bus/platform/drivers/ideapad_acpi/${dev}/conservation_mode`);
         if (v !== null)
             conservation = v === '1';
     }
@@ -687,11 +669,12 @@ class BatteryTint extends Module {
         return true;
     }
 
-    _sync() {
-        if (!usable(this._system))
+    async _sync() {
+        const turn = this._turn = (this._turn ?? 0) + 1;
+        const sys = await batteryState();
+        if (!this.alive || turn !== this._turn || !usable(this._system))      // (gone, or a newer look is on its way)
             return;
         const state = this._proxy.State, pct = this._proxy.Percentage ?? 100;
-        const sys = batteryState();
         // UPower: 1 charging, 4 fully charged, 5 pending-charge (plugged in, waiting)
         const tier = sys.held ? 'conservation'
             : state === 1 || state === 5 || (sys.ac && state !== 2) ? 'charging'

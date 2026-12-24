@@ -40,6 +40,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { Slider } from 'resource:///org/gnome/shell/ui/slider.js';
 import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js';
 import { dominantHue, hsvToRgb } from './colour.js';
+import { listFiles, removeLater, writeBytes } from './files.js';
 import { expectFocus } from './focus.js';
 
 const PREFIX = 'org.mpris.MediaPlayer2.';
@@ -628,19 +629,10 @@ export class MediaTile {
     // The art cache keeps the newest 200 pictures (YouTube Music, Netflix and
     // other streaming sites change art every track); older ones are deleted.
     _pruneArt() {
-        try {
-            const dir = Gio.File.new_for_path(ART_DIR);
-            const files = [];
-            const e = dir.enumerate_children('standard::name,time::modified', Gio.FileQueryInfoFlags.NONE, null);
-            let info;
-            while ((info = e.next_file(null)))
-                files.push([info.get_modification_date_time()?.to_unix() ?? 0, info.get_name()]);
-            files.sort((x, y) => y[0] - x[0]);
-            for (const [, fname] of files.slice(200))
-                dir.get_child(fname).delete(null);
-        } catch (e) {
-            // a missing or unreadable cache: nothing to prune
-        }
+        listFiles(ART_DIR).then(files => {
+            for (const {name} of files.sort((x, y) => y.time - x.time).slice(200))
+                removeLater(GLib.build_filenamev([ART_DIR, name]));
+        });
     }
 
     // Album art: local files directly, web addresses downloaded once. With none
@@ -711,13 +703,10 @@ export class MediaTile {
                 }
                 if (!isImage(all))
                     return;
-                try {
-                    GLib.file_set_contents(path, all);
-                } catch (e) {
-                    return;
-                }
-                if (this._artUrl === url)
-                    this._setArt(path);
+                writeBytes(path, all).then(() => {
+                    if (this._button && this._artUrl === url)
+                        this._setArt(path);
+                }).catch(() => {});                  // (a full disk: no art)
             });
             read();
         });

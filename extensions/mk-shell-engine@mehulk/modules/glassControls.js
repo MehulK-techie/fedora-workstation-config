@@ -14,6 +14,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { setFrost } from './blur.js';
 import { accentRGB, onAccentChanged } from './colour.js';
+import { writeText } from './files.js';
 
 const BASE = [15, 18, 26];             // the glass's own colour (rgba(15,18,26,0.72) in the stylesheet)
 const CSS = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'glass-tint.css']);
@@ -51,31 +52,37 @@ export class GlassControls {
 
     _applyTint() {
         const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
-        if (this._loaded) {
-            theme.unload_stylesheet(this._loaded);
-            this._loaded = null;
-        }
+        const turn = this._turn = (this._turn ?? 0) + 1;
         const k = this._settings.get_int('panel-tint-opacity') / 100;
-        if (k <= 0)
-            return;                                  // (no tint: the stylesheet's own glass)
+        const swap = file => {
+            if (this._loaded)
+                theme.unload_stylesheet(this._loaded);
+            this._loaded = file;
+            if (file)
+                theme.load_stylesheet(file);
+        };
+        if (k <= 0) {                                // (no tint: the stylesheet's own glass)
+            swap(null);
+            return;
+        }
         const tint = this._tintRGB();
         const [r, g, b] = BASE.map((v, i) => Math.round(v * (1 - k) + tint[i] * k * 0.55));
         const rim = tint.map(v => Math.round(255 * 0.75 + v * 0.25));
         const css = `/* MK glass tint (glassControls.js): generated, do not edit */\n${SURFACES.join(',\n')} {\n` +
             `  background-color: rgba(${r},${g},${b},0.80);\n  border-color: rgba(${rim.join(',')},${(0.12 + k * 0.4).toFixed(2)});\n` +
             '  transition-duration: 220ms;\n}\n';
-        try {
-            GLib.mkdir_with_parents(GLib.path_get_dirname(CSS), 0o755);
-            GLib.file_set_contents(CSS, css);
-            this._loaded = Gio.File.new_for_path(CSS);
-            theme.load_stylesheet(this._loaded);
-        } catch (e) {
+        // (written off the main thread, one after the other; only the latest is loaded)
+        this._writing = (this._writing ?? Promise.resolve()).then(() => turn === this._turn && writeText(CSS, css)).then(() => {
+            if (turn === this._turn)
+                swap(Gio.File.new_for_path(CSS));
+        }).catch(e => {
             console.warn(`mk-shell-engine: glass tint: ${e.message}`);
             this._loaded = null;
-        }
+        });
     }
 
     destroy() {
+        this._turn = -1;                             // (nothing still being written is loaded after this)
         this._settings.disconnectObject(this);
         this._accentOff?.();
         if (this._loaded) {

@@ -931,6 +931,54 @@ def check_overview_blur():
         quiet(s)
 
 
+SEARCH = """globalThis.mkProvider = {id: 'mk-test', isRemoteProvider: false, canLaunchSearch: false,
+    appInfo: Shell.AppSystem.get_default().lookup_app('org.mktest.Beta.desktop').get_app_info(),
+    getInitialResultSet: () => Promise.resolve(['one', 'two', 'three']), getSubsearchResultSet: () => Promise.resolve(['one', 'two', 'three']),
+    getResultMetas: ids => Promise.resolve(ids.map(id => ({id, name: `Result ${id}`, description: 'What it is, in a line',
+        createIcon: size => new St.Icon({icon_name: 'preferences-system-symbolic', icon_size: size})}))),
+    filterResults: ids => ids, activateResult() {}, launchSearch() {}};
+    Main.overview.searchController.addProvider(globalThis.mkProvider);"""
+FOLDERS = """const f = new Gio.Settings({schema_id: 'org.gnome.desktop.app-folders'});
+    const one = Gio.Settings.new_with_path('org.gnome.desktop.app-folders.folder', '/org/gnome/desktop/app-folders/folders/Utilities/');
+    one.set_string('name', 'Utilities'); one.set_strv('apps', ['org.mktest.Gamma.desktop', 'vim.desktop', 'debian-xterm.desktop', 'libreoffice-calc.desktop']);
+    f.set_strv('folder-children', ['Utilities']);"""
+
+
+def check_overview_glass():
+    """The Overview's parts are translucent glass with light, readable text, as GNOME 51 names them; no blur runs for them."""
+    inside = """const all = a => [a, ...a.get_children().flatMap(all)];
+        const named = name => all(Main.layoutManager.overviewGroup).filter(a => a.has_style_class_name?.(name) && a.mapped);
+        const look = a => (n => ({back: n.get_background_color().alpha, dark: n.get_background_color().red < 60, round: n.get_border_radius(St.Corner.TOPLEFT),
+            line: n.get_border_width(St.Side.LEFT), text: n.get_foreground_color().red, shade: !!n.get_text_shadow()}))(a.get_theme_node());
+        return """
+    with Shell() as s:
+        s.window("Alpha")            # (an Overview opened in the first second is closed again: startupDesktop.js)
+        s.run(FOLDERS + SEARCH)
+        s.run("Main.overview.showApps(); await sleep(1500);")
+        entry = s.run(inside + "look(named('search-entry')[0]);")
+        ok(entry["back"] == 112 and entry["dark"] and entry["round"] == 999 and entry["line"] == 1 and entry["text"] > 230, f"search bar: {entry}")
+        folder = s.run(inside + "look(named('app-folder')[0]);")
+        ok(folder["back"] == 107 and folder["dark"] and folder["line"] == 1 and folder["shade"], f"folder: {folder}")
+        s.point(*middle(s, "(function find(a) { return a.has_style_class_name?.('app-folder') && a.mapped ? a : a.get_children().reduce((f, c) => f ?? find(c), null); })(Main.layoutManager.overviewGroup)"), click=1)
+        s.run("await sleep(900);")
+        dialog = s.run(inside + "look(named('app-folder-dialog')[0]);")
+        ok(dialog["back"] == 199 and dialog["dark"] and dialog["line"] == 1, f"open folder: {dialog}")
+        s.key("esc")
+        s.run("await sleep(600);")
+        for key in "alp":
+            s.key(key)
+        s.run("await sleep(1200);")
+        section = s.run(inside + "look(named('search-section-content')[0]);")
+        ok(section["back"] == 122 and section["dark"] and section["round"] == 20, f"results: {section}")
+        row = s.run(inside + "look(named('list-search-result')[0]);")
+        ok(row["text"] > 230 and row["shade"], f"a result's text: {row}")
+        ok(s.run(inside + "all(Main.layoutManager.overviewGroup).flatMap(a => a.get_effects()).filter(e => e instanceof Shell.BlurEffect && e.enabled).length;") == 0,
+           "a live blur in the Overview")
+        s.key("esc")
+        s.run("Main.overview.hide(); await sleep(700);")
+        quiet(s)
+
+
 def some_pictures(home):
     folder = home / "Pictures/Wallpapers"
     folder.mkdir(parents=True)

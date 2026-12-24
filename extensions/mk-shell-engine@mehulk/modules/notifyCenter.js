@@ -121,7 +121,10 @@ export class NotifyCenter {
     _hideMedia(hide) {
         const view = this._list._messageView;
         const media = [...view?._playerToMessage?.values() ?? []];
-        media.forEach(msg => msg.get_parent() && (msg.get_parent().visible = !hide));
+        for (const card of media.map(msg => msg.get_parent()).filter(Boolean)) {
+            card.visible = !hide;
+            card.height = hide ? 0 : -1;             // (GNOME's list keeps a hidden card's place)
+        }
         if (view?.messages && this._list._placeholder)       // ("No Notifications", with only a song there)
             this._list._placeholder.visible = view.messages.length <= (hide ? media.length : 0);
     }

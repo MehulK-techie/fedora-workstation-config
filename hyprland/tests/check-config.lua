@@ -102,6 +102,11 @@ for ns, list in pairs(api.dispatchers) do
 end
 
 local exec_log = {}
+local strip, focused, cursor = {}, 2, { x = 1024, y = 10 }
+for i = 1, 3 do
+    strip[i] = { address = "0x" .. i, floating = false, fullscreen = 0, workspace = {},
+        layout = { name = "scrolling", column = { index = i - 1, width = 1, windows = { {} } } } }
+end
 local dispatched = {}
 
 hl = setmetatable({
@@ -146,8 +151,6 @@ hl = setmetatable({
             if not FLAGS[k] then err("hl.bind %s: unknown flag '%s'", keys, k) end
         end
         local norm = keys:upper():gsub("%s+", "")
-        -- a transparent bind (the switcher's "modifier let go") runs beside a normal one
-        if (flags or {}).transparent then norm = norm .. "#transparent" end
         if binds[norm] then err("hl.bind: '%s' is bound twice", keys) end
         binds[norm] = { action = action, flags = flags or {}, keys = keys }
         return { set_enabled = function() end }
@@ -157,6 +160,12 @@ hl = setmetatable({
         if getmetatable(d) ~= DSP then err("hl.dispatch: argument is not a dispatcher (did you call hl.dsp.*?)") end
         dispatched[#dispatched + 1] = d
     end,
+    -- a pretend desktop: three windows side by side on the strip, the middle one focused
+    get_active_window = function() return strip[focused] end,
+    get_workspace_windows = function() return strip end,
+    get_monitors = function() return { {} } end,
+    get_monitor_at_cursor = function() return { x = 0, y = 0, width = 2560, height = 1600, scale = 1.25 } end,
+    get_cursor_pos = function() return cursor end,
     notification = { create = function(t) if not t.text or not t.duration then err("hl.notification.create: text and duration required") end end },
 }, {
     __index = function(_, k) err("unknown function hl.%s", tostring(k)); return function() end end,
@@ -174,63 +183,44 @@ for _, fn in ipairs(start_handlers) do
     local ok2, e2 = pcall(fn)
     if not ok2 then errors[#errors + 1] = "hyprland.start handler: " .. tostring(e2) end
 end
--- Function binds, twice: with the MK shell running and without it (the ready file decides).
+-- Function binds: each one must do something, or hand the event on to the app
 local real_open = io.open
-local ready = false
-io.open = function(path, ...)
-    if tostring(path):find("mk%-shell/ready$") then
-        return ready and { close = function() end } or nil
-    end
-    return real_open(path, ...)
-end
 local function press(norm)
     local b = binds[norm]
+    if not b then errors[#errors + 1] = "missing bind " .. norm return "", 0 end
     local before = #dispatched
-    local ok3, e3 = pcall(b.action)
-    if not ok3 then errors[#errors + 1] = "bind " .. b.keys .. ": " .. tostring(e3) end
-    return dispatched[#dispatched], #dispatched - before
+    local ok3, result = pcall(b.action)
+    if not ok3 then errors[#errors + 1] = "bind " .. b.keys .. ": " .. tostring(result) end
+    local did = {}
+    for i = before + 1, #dispatched do did[#did + 1] = dispatched[i].dsp .. " " .. tostring((dispatched[i].args or {})[1]) end
+    return type(result) == "table" and result.pass_event and "passed on" or table.concat(did, ", ")
 end
-local globals = {}
-for _, state in ipairs({ true, false }) do
-    ready = state
-    for norm, b in pairs(binds) do
-        if type(b.action) == "function" then
-            local d, n = press(norm)
-            if n == 0 and not b.flags.transparent then errors[#errors + 1] = "bind " .. b.keys .. ": function dispatches nothing" end
-            if n > 0 and d.dsp == "global" then
-                globals[d.args[1]] = b.keys
-                if not state then errors[#errors + 1] = "bind " .. b.keys .. ": goes to the shell while the shell isn't running" end
-            end
-        end
+for norm, b in pairs(binds) do
+    if type(b.action) == "function" and press(norm) == "" then
+        errors[#errors + 1] = "bind " .. b.keys .. ": function dispatches nothing"
     end
-    -- leave the switcher closed before the next round
-    press("SUPER+SUPER_L#transparent")
 end
 
--- The switcher owns the arrows only between the first Tab and the modifier's release.
-ready = true
+-- Gliding stops at both ends of the strip, and a layout message is never sent for a floating window
+-- (Hyprland answers those with an error on the screen).
 local function expect(norm, want, what)
-    local d, n = press(norm)
-    local got = n > 0 and (d.dsp == "global" and d.args[1] or d.dsp) or "nothing"
-    if got ~= want then errors[#errors + 1] = what .. ": expected " .. want .. ", got " .. got end
+    local got = press(norm)
+    if not got:find(want) or (want == "^$" and got ~= "") then errors[#errors + 1] = what .. ": expected " .. want .. ", got '" .. got .. "'" end
 end
-expect("SUPER+DOWN", "focus", "Super+Down with no switcher")
-expect("SUPER+TAB", "mk:switcher-next", "Super+Tab")
-expect("SUPER+DOWN", "mk:switcher-down", "Super+Down in the switcher")
-expect("SUPER+ESCAPE", "mk:switcher-cancel", "Super+Esc in the switcher")
-expect("SUPER+SUPER_L#transparent", "mk:switcher-commit", "letting go of Super")
-expect("SUPER+DOWN", "focus", "Super+Down after the switcher")
-expect("SUPER+SUPER_L#transparent", "nothing", "a plain Super release")
+expect("SUPER+LEFT", "^layout focus l$", "Super+Left in the middle")
+expect("SUPER+SHIFT+RIGHT", "^layout swapcol r$", "Super+Shift+Right")
+focused = 3
+expect("SUPER+RIGHT", "^$", "Super+Right on the last window")
+focused = 1
+expect("SUPER+LEFT", "^$", "Super+Left on the first window")
+strip[1].floating = true
+expect("SUPER+LEFT", "^focus ", "Super+Left on a floating window")
+expect("SUPER+ALT+LEFT", "^window.resize ", "Super+Alt+Left on a floating window")
+strip[1].floating = false
+expect("SHIFT+MOUSE_UP", "^exec_cmd brightnessctl", "Shift+wheel over the pill")
+cursor.y = 500
+expect("SHIFT+MOUSE_UP", "^passed on$", "Shift+wheel over an app")
 
--- Every name sent to the shell must be one shell.qml registers, or the key is dead.
-local shell_file = real_open(here .. "../shell/shell.qml")
-local shell_src = shell_file and shell_file:read("a") or ""
-if shell_file then shell_file:close() end
-for name, keys in pairs(globals) do
-    if not shell_src:find('"' .. name:gsub("^mk:", ""):gsub("%-", "%%-") .. '"') then
-        errors[#errors + 1] = keys .. ": shell.qml has no shortcut called " .. name
-    end
-end
 -- Every MK program a key or the autostart runs must be in hyprland/bin or bin/, and everything
 -- else must be a program mk-hypr-doctor or setup-hyprland.sh knows.
 local known = set({ "gtk-launch", "loginctl", "kitty", "nautilus", "wpctl", "brightnessctl", "playerctl", "hyprshutdown", "hyprctl" })
@@ -248,10 +238,11 @@ local function check_cmd(cmd, where)
         if f then f:close() else errors[#errors + 1] = where .. ": there is no hyprland/bin/" .. name end
     end
 end
+local GROUPS = set({ "Essentials", "Windows", "Dial & Media", "Clipboard & Snip", "Wallpaper" })
 for _, b in pairs(binds) do
     if type(b.action) == "table" and b.action.dsp == "exec_cmd" then check_cmd(b.action.args[1], b.keys) end
-    if not b.flags.transparent and not b.keys:find("mouse_") and not (b.flags.description or ""):find("^[%a ]+ | %S") then
-        errors[#errors + 1] = b.keys .. ": needs a 'Group | What it does' description, or Super+/ can't list it"
+    if not GROUPS[(b.flags.description or ""):match("^(.-) | %S") or ""] then
+        errors[#errors + 1] = b.keys .. ": needs a 'Group | What it does' description with one of Super+/'s groups"
     end
 end
 for _, cmd in ipairs(exec_log) do check_cmd(cmd, "autostart") end
@@ -271,7 +262,7 @@ for norm, b in pairs(binds) do
     end
 end
 for _, need in ipairs({ "PRINT", "ALT+PRINT", "SUPER+SHIFT+S", "SUPER+SHIFT+T", "SUPER+GRAVE", "SUPER+V", "SUPER+TAB",
-    "ALT+TAB", "SUPER+SPACE", "SUPER+A", "SUPER+L", "SUPER+I", "SUPER+BACKSPACE", "SUPER+PERIOD", "SUPER+Z", "SUPER+SLASH",
+    "ALT+TAB", "SUPER+SPACE", "SUPER+A", "SUPER+L", "SUPER+I", "SUPER+BACKSPACE", "SUPER+W", "SUPER+SHIFT+W", "SUPER+PERIOD", "SUPER+Z", "SUPER+SLASH",
     "SUPER+RETURN", "SUPER+T", "SUPER+E", "SUPER+Q", "ALT+F4", "SUPER+F", "SUPER+M", "SUPER+SHIFT+F", "SUPER+SUPER_L" }) do
     if not binds[need] then errors[#errors + 1] = "missing bind " .. need end
 end

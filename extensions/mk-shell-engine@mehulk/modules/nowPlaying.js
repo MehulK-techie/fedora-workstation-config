@@ -1,20 +1,20 @@
 // MK Shell Engine: what's playing, inside the centre capsule (the Dynamic Island), left of the time:
-// the cover (or three dancing bars without one) and the title. Pointing at it opens it up with
-// Previous, Play / Pause and Next; a click opens the full player (seek bar, speakers, open the app)
+// a tiny record with the song's cover, turning while it plays (modules/disc.js), and the title. Pointing
+// at it shows Previous, Play / Pause and Next; a click opens the control card (modules/controlCard.js)
 // under it. Pause, stop or quit, and the capsule is the clean clock again.
 //
 // mk-indicator's media tile (mediaTile.js) decides which player counts, fetches covers and talks to the
 // player; it hands its state over here (Main.panel._mkNowPlaying.update) and keeps its own pill off
 // the right of the bar meanwhile. With this module off, that pill is back.
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Module } from './base.js';
+import { Disc } from './disc.js';
 import { isRealMedia, STEADY_MS } from './mediaFilter.js';
 
-const MORPH = 220, LINGER = 350;                  // ms: opening and closing; how long after the pointer left
+const FADE = 160, LINGER = 350;                   // ms: coming and going; how long after the pointer left
 const EASE = Clutter.AnimationMode.EASE_OUT_CUBIC;
 
 export class NowPlaying extends Module {
@@ -26,7 +26,6 @@ export class NowPlaying extends Module {
         this.onDestroy(() => {
             if (Main.panel._mkNowPlaying === this)
                 delete Main.panel._mkNowPlaying;
-            this._bars = [];
             Main.panel._mkMediaSource?.publish();     // (the pill on the right takes over)
         });
         Main.panel._mkMediaSource?.publish();
@@ -41,16 +40,10 @@ export class NowPlaying extends Module {
         this._face = new St.Button({style_class: 'mk-np-face', can_focus: true, y_align: Clutter.ActorAlign.CENTER,
             accessible_name: 'Open the player'});
         const face = new St.BoxLayout({style_class: 'mk-np-row'});
-        this._art = new St.Widget({style_class: 'mk-np-art', y_align: Clutter.ActorAlign.CENTER, visible: false});
-        this._eq = new St.BoxLayout({style_class: 'mk-eq', y_align: Clutter.ActorAlign.CENTER});
-        this._bars = [6, 10, 5].map(height => {
-            const bar = new St.Widget({style_class: 'mk-eq-bar', y_align: Clutter.ActorAlign.END, height});
-            this._eq.add_child(bar);
-            return bar;
-        });
+        this._disc = new Disc(this, 18);
         this._title = new St.Label({style_class: 'mk-np-title', y_align: Clutter.ActorAlign.CENTER});
         this._title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        [this._art, this._eq, this._title].forEach(a => face.add_child(a));
+        [this._disc.actor, this._title].forEach(a => face.add_child(a));
         this._face.set_child(face);
         this._pill.add_child(this._face);
         this._controls = new St.BoxLayout({style_class: 'mk-np-controls', visible: false, clip_to_allocation: true,
@@ -68,7 +61,13 @@ export class NowPlaying extends Module {
         this._pill.add_child(this._controls);
         this._pill.add_child(new St.Widget({style_class: 'mk-island-divider mk-np-divider', y_align: Clutter.ActorAlign.CENTER}));
         this.connect(this._pill, 'notify::hover', () => this._hovered());
-        this.connect(this._face, 'clicked', () => Main.panel._mkMediaSource?.openPlayer(this._face));
+        this.connect(this._face, 'clicked', () => (Main.panel._mkControlCard
+            ? Main.panel._mkControlCard.toggle() : Main.panel._mkMediaSource?.openPlayer(this._face)));
+        // the record turns only where you can see it: not under a full-screen window, not in the Overview
+        const seen = () => this._turn();
+        this.connect(global.display, 'in-fullscreen-changed', seen);
+        this.connect(Main.overview, 'showing', seen);
+        this.connect(Main.overview, 'hidden', seen);
         Main.panel._centerBox.insert_child_at_index(this.actor, 0);
     }
 
@@ -81,33 +80,24 @@ export class NowPlaying extends Module {
         if (show) {
             this._title.text = String(state.title);
             this._face.accessible_name = `Now playing: ${state.title}${state.artist ? `, ${state.artist}` : ''}`;
-            this._art.style = state.art || null;
-            this._art.visible = Boolean(state.art);
-            this._eq.visible = !state.art;
+            this._disc.setArt(state.art || '');
             this._play.child.icon_name = state.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
             this._play.accessible_name = state.playing ? 'Pause' : 'Play';
         }
-        this._dance(show && state.playing && !state.art);
+        this._playing = show && state.playing;
+        this._turn();
         if (show !== this._open) {
             this._open = show;
             if (!show)
                 this._widen(false, true);
-            this._morph(this.actor, this._pill, show);
+            this._show(this.actor, show);
         }
         return show;
     }
 
-    // the bars move only while there's no cover to show and something plays
-    _dance(on) {
-        if (!on) {
-            this._danceId = this.clearSource(this._danceId);
-        } else if (!this._danceId) {
-            this._danceId = this.timeout(180, () => {
-                for (const bar of this._bars)
-                    bar.ease({height: 3 + Math.round(Math.random() * 9), duration: 170, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-                return true;
-            }, GLib.PRIORITY_LOW);
-        }
+    _turn() {
+        const covered = Main.layoutManager.primaryMonitor?.inFullscreen || Main.overview.visible;
+        this._disc.turn(this._playing && !covered);
     }
 
     _hovered() {
@@ -126,32 +116,28 @@ export class NowPlaying extends Module {
         if (wide === this._wide || (wide && !this._open))
             return;
         this._wide = wide;
-        this._morph(this._controls, this._controls, wide, instant);
+        this._show(this._controls, wide, instant);
     }
 
-    // HOLDER opens from nothing to BODY's own width, or closes: the width is eased, then let go, so a
-    // longer title is never cut to the old one's width
-    _morph(holder, body, open, instant = false) {
-        body.remove_all_transitions();
-        const done = () => {
-            if (!this.alive)
-                return;
-            holder.visible = open;
-            body.set_width(-1);
-            body.opacity = 255;
-        };
-        const from = holder.visible ? body.width : 0;
-        if (instant || !St.Settings.get().enable_animations || !holder.get_parent()?.mapped) {
-            done();
+    // ACTOR comes and goes with a fade. (The bar is laid out once, when it appears or goes: easing its
+    // width laid the whole bar and the capsule's glass out again on every frame.)
+    _show(actor, show, instant = false) {
+        actor.remove_all_transitions();
+        if (instant || !St.Settings.get().enable_animations || !actor.get_parent()?.mapped) {
+            actor.visible = show;
+            actor.opacity = 255;
             return;
         }
-        body.set_width(-1);
-        holder.visible = true;
-        const [, natural] = body.get_preferred_width(-1);
-        if (from === 0)
-            body.opacity = 0;
-        body.set_width(from);
-        body.ease({width: open ? natural : 0, opacity: open ? 255 : 0, duration: MORPH, mode: EASE,
-            onStopped: finished => finished && done()});
+        if (show) {
+            if (!actor.visible)
+                actor.opacity = 0;
+            actor.visible = true;
+        }
+        actor.ease({opacity: show ? 255 : 0, duration: show ? FADE : FADE / 2, mode: EASE, onStopped: () => {
+            if (!this.alive)
+                return;
+            actor.visible = show;
+            actor.opacity = 255;
+        }});
     }
 }

@@ -107,11 +107,11 @@
 /* Quick Settings (modules/controlCenter.js): quiet frosted glass. Every colour stays inside its
    tile: no outer glow (it spilled past the tiles), the arrow is part of the same tile. On: a soft
    accent tint, a hairline accent border, the icon lit and a thin accent line along the bottom. */
-.quick-settings.mk-bento { border-radius: 14px; padding: 16px; background-color: rgba(14, 15, 20, 0.80);
+.quick-settings.mk-bento { border-radius: 14px; padding: 12px; background-color: rgba(14, 15, 20, 0.80);
   border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
-.mk-bento .quick-settings-grid { spacing-rows: 10px; spacing-columns: 10px; }
+.mk-bento .quick-settings-grid { spacing-rows: 8px; spacing-columns: 8px; }
 .mk-bento .quick-toggle, .mk-bento .quick-toggle-has-menu {
-  border-radius: 10px; min-width: 14.5em; max-width: 14.5em; min-height: 3.5em; box-shadow: none; }
+  border-radius: 10px; min-width: 14.5em; max-width: 14.5em; min-height: 3.1em; box-shadow: none; }
 .mk-bento .quick-toggle-has-menu .quick-toggle { min-width: 0; max-width: 10000px; }
 /* at rest */
 .mk-bento .quick-toggle { background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
@@ -144,7 +144,7 @@
 .mk-bento .quick-toggle-menu { border-radius: 16px; background-color: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.07); }
 /* sliders: slim, the filled part in the accent */
-.mk-bento .quick-slider { background-color: transparent; border-radius: 14px; padding: 2px 4px; }
+.mk-bento .quick-slider { background-color: transparent; border-radius: 14px; padding: 0 4px; }
 /* volume and brightness: matching 16 px pills, frosted white fill (above 100 % too: no red),
    the handle a small white dot inside the pill; the icon on the left follows the level */
 .mk-bento .slider { -barlevel-height: 16px; -slider-handle-radius: 6px; -barlevel-border-width: 0;
@@ -383,8 +383,6 @@
 
 
 /* the bars that stand in for a cover (modules/nowPlaying.js) */
-.mk-eq { spacing: 2px; height: 12px; }
-.mk-eq-bar { width: 3px; border-radius: 2px; background-color: -st-accent-color; }
 
 /* the calendar's math bar (calendarDeck.js, calc.js) */
 .mk-cal-math { spacing: 6px; margin-top: 8px; }
@@ -475,13 +473,16 @@
 .mk-np-pill { spacing: 6px; padding-left: 2px; }
 .mk-np-face { padding: 0 4px; border-radius: 999px; }
 .mk-np-row { spacing: 7px; }
-.mk-np-art { width: 18px; height: 18px; border-radius: 5px; background-size: cover; background-color: rgba(255, 255, 255, 0.08); }
 .mk-np-title { max-width: 190px; font-weight: 600; font-size: 0.94em; color: #f2f6ff; }
 .mk-np-face:hover .mk-np-title, .mk-np-face:focus .mk-np-title { color: #ffffff; }
 .mk-np-controls { spacing: 2px; }
 .mk-np-control { padding: 3px 5px; border-radius: 999px; color: rgba(255, 255, 255, 0.82); transition-duration: 130ms; }
 .mk-np-control:hover, .mk-np-control:focus { background-color: rgba(255, 255, 255, 0.16); color: #ffffff; }
 .mk-np-divider { margin: 0; }
+
+/* the record: a tiny one in the capsule, a big one in the control card (modules/disc.js) */
+.mk-disc { border-radius: 999px; }
+.mk-disc-spindle { background-color: #0b0c10; border: 1px solid rgba(255, 255, 255, 0.55); }
 
 /* ===== Obsidian pass: no stock GNOME blue, no pale panels =====================================
    One muted slate-indigo accent for the shell chrome (Quick Settings, bar buttons, calendar, the
@@ -535,3 +536,54 @@
 .mk-snap-panel { border: 1px solid rgba(124, 131, 196, 0.55); background-color: rgba(14, 15, 20, 0.92); }
 .mk-snap-card { background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); }
 .mk-snap-card:hover, .mk-snap-card:checked { background-color: rgba(124, 131, 196, 0.20); border-color: rgba(124, 131, 196, 0.6); }
+
+/* ===== the control card (Super+I, modules/controlCard.js): matte obsidian, hairlines, no blur ===== */
+.mk-card-pointer { -arrow-base: 0; -arrow-rise: 0; -boxpointer-gap: 8px; }
+.popup-menu-content.mk-card { background-color: #0d0e12; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px;
+  padding: 18px 20px 12px; margin: 0; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.mk-card-row { spacing: 20px; }
+.mk-card-line { width: 1px; margin: 10px 0; background-color: rgba(255, 255, 255, 0.07); }
+.mk-card-dial { spacing: 8px; }
+.mk-card-figure { font-size: 23pt; font-weight: 600; color: #f2f6ff; font-feature-settings: "tnum"; }
+.mk-card-figure-word { font-size: 14pt; }
+.mk-card-caption, .mk-card-artist, .mk-card-time { font-size: 9.5pt; color: rgba(242, 246, 255, 0.62); }
+.mk-card-time { font-feature-settings: "tnum"; }
+.mk-card-inner { spacing: 6px; }
+.mk-card-button { border-radius: 8px; border: 1px solid transparent; color: #f2f6ff; background-color: transparent; transition-duration: 110ms; }
+.mk-card-button:hover { background-color: rgba(255, 255, 255, 0.08); }
+.mk-card-button:focus { border-color: rgba(242, 246, 255, 0.55); }
+.mk-card-button:checked { background-color: rgb(124, 131, 196); border-color: rgb(124, 131, 196); color: #ffffff; }
+.mk-card-modes { spacing: 6px; }
+.mk-card-mode { width: 36px; height: 34px; }
+.mk-card-player { spacing: 16px; }
+.mk-card-song { width: 232px; spacing: 5px; }
+.mk-card-title { font-size: 12pt; font-weight: 600; color: #f2f6ff; }
+.mk-card-seek { height: 16px; -slider-handle-radius: 6px; color: #f2f6ff; -barlevel-height: 4px;
+  -barlevel-background-color: rgba(255, 255, 255, 0.12); -barlevel-active-background-color: rgb(124, 131, 196); }
+.mk-card-transport { spacing: 12px; }
+.mk-card-small, .mk-card-play { width: 36px; height: 36px; }
+.mk-card-play { background-color: rgba(124, 131, 196, 0.30); border-color: rgba(124, 131, 196, 0.45); }
+.mk-card-output { padding: 4px 10px; font-size: 9.5pt; max-width: 210px; color: rgba(242, 246, 255, 0.8); }
+.mk-card-switches, .mk-card-switch-row { spacing: 8px; }
+.mk-card-switch { width: 74px; height: 66px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.78); }
+.mk-card-footer { spacing: 6px; margin-top: 12px; padding-top: 8px; }
+.mk-card-link { padding: 6px 12px; font-size: 9.5pt; color: rgba(242, 246, 255, 0.82); }
+
+/* the shortcuts list (Super+/) */
+.mk-keys-back { background-color: rgba(0, 0, 0, 0.35); }
+.mk-keys { background-color: #0d0e12; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 18px 20px; spacing: 14px;
+  color: #f2f6ff; }
+.mk-keys-head { spacing: 16px; }
+.mk-keys-title { font-size: 15pt; font-weight: 600; }
+.mk-keys-search { padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.10); background-color: rgba(255, 255, 255, 0.05);
+  color: #f2f6ff; box-shadow: none; }
+.mk-keys-search:focus { border-color: rgb(124, 131, 196); }
+.mk-keys-change { padding: 7px 14px; border-radius: 8px; background-color: rgba(255, 255, 255, 0.08); }
+.mk-keys-change:hover, .mk-keys-change:focus { background-color: rgba(255, 255, 255, 0.15); }
+.mk-keys-columns { spacing: 28px; padding-right: 12px; }
+.mk-keys-column { spacing: 3px; width: 372px; }
+.mk-keys-group { font-size: 10.5pt; font-weight: 700; color: rgb(164, 171, 232); padding: 8px 0 4px; }
+.mk-keys-row { spacing: 6px; min-height: 26px; }
+.mk-keys-name { font-size: 10pt; color: rgba(242, 246, 255, 0.86); }
+.mk-keys-cap { font-size: 9pt; font-weight: 600; padding: 2px 7px; border-radius: 6px; background-color: rgba(255, 255, 255, 0.09); }
+.mk-keys-clash { color: #ffb35c; }

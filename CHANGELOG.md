@@ -2,14 +2,33 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Faster, lighter, both desktops
+- **MK Notes and Notes Studio no longer eat memory.** Notes Studio kept every pasted picture at full size, never let go of a note you had left, and wrote whole pictures and ink into each undo step (12 large pictures, five visits: over 1 GB). Pictures are now drawn from copies the size you see, off-screen ones and closed notes are released, and undo shares what didn't change and has a limit.
+- **The Overview has no blur to work out.** The wallpaper is blurred once into a small picture when it changes (`overviewBlur.js`, `softBlur.js`), and the Overview only stretches it. The system monitor, the music bars and the battery pulse wait while the Overview is up.
+- **The dock no longer stutters as the pointer sweeps over it.** A mouse can move a thousand times a second and each movement restarted every icon's spring; now it's once a frame, without the overshoot.
+
+### The control card, on both desktops
+- **Super+I, or a click on the time or the song, opens a card** under the centre capsule: a dial you drag, scroll or turn with the arrows (volume, brightness, the song, the power mode), a round player with its progress as a ring, a seek bar and the sound output, and eight switches that show what the system reports. The record turns only while a song plays and you can see it. A click on the date opens the calendar and notifications; one always closes the other.
+- **Without opening it:** the wheel over the capsule is volume, with Shift brightness.
+- **Settings moved from Super+I to Super+,** (a sync moves it for you, unless your own `shortcuts.conf` names it).
+- **Super+Shift+W shuffles the wallpaper** and the Overview's blurred copy follows; Super+W still picks one.
+- **Super+/ lists every key that works now**, in five groups, with the mouse, the touchpad and the keys inside the card and the clipboard. It's read from the settings as it opens, and marks a key that does two things. "Change…" opens the Shortcuts window.
+
+### Clipboard, on both desktops
+- **Every key it shows works, and only those are shown:** arrows, Enter, 1 to 9, P to pin, Delete or Backspace, Tab for the next tab, Esc, and typing searches. On GNOME Enter and the digits paste into the window you came from; on Hyprland they copy.
+- **The wheel and two fingers scroll it**, also from the search box. Cards are one line tall, so a dozen fit. A picture's preview is loaded at the size you see, not at 4K.
+
+### Fixed
+- **The thin blue line under the top-left pill** (seen on Spotify) was the outline of the focused window, drawn around one that fills the screen without being maximized.
+
 ### Hyprland, as an everyday desktop
-- **One MK shell on Hyprland** ([docs/HYPRLAND.md](docs/HYPRLAND.md)): a three-pill bar, a dock, an app launcher, the Super+Tab switcher, an Overview with live previews, Quick Settings, a calendar, clipboard, emoji, snap presets and a Dynamic Island with a dial for volume, brightness, media and power. Quickshell, from Fedora. Waybar and swaync are now only the fallback.
-- **Apps launch.** The panel that said "Enter to run" was the Super+O wheel, not a launcher, and an app started from the login screen's environment could miss `~/.local/bin` and Flatpak's launchers. Super, Super+Space, Super+A, the MK button and the dock's grid all open a real search now; `>` runs a command, `=` calculates.
-- **The right end of the bar fits.** "=77%" was Waybar's charging label cut short; "Airplane" was its label for Wi-Fi off.
-- **Wi-Fi, Bluetooth and Airplane are three switches.** Airplane is something you turn on (two clicks), not a guess from Wi-Fi being off; off puts each radio back as it was. nm-applet's pop-ups are gone.
-- **It keeps going.** A crashed shell starts again; after three crashes you get the simple desktop and a message. The lock screen is a separate program that a shell restart can't open.
-- **Keys:** Super alone opens the Overview, Super+M maximizes, Super+Z snaps, Super+V the clipboard, Super+/ lists every key. Super+L locks, so the H/J/K/L focus keys are gone (arrows do that); Super+N opens MK Notes, Quick Settings moved to Super+Shift+A; resize is Super+Alt+arrows.
-- `scripts/sync-hyprland.sh` (`just hypr-sync`) installs it without touching GNOME; `mk-hypr-doctor` (`just hypr-doctor`) says what is wrong and how to fix it. CI checks the packages, the config with the real Hyprland, and every panel on Fedora 45.
+- **Noctalia is the shell** ([docs/HYPRLAND.md](docs/HYPRLAND.md)), from Fedora's own packages, with a thin MK layer: a matte palette, one settings file and one plugin. It replaces the Quickshell desktop MK drew itself; bar, tray, network, Bluetooth, notifications and password prompts are now upstream's. Waybar and swaync stay only as the fallback after three quick crashes.
+- **Every app opens as wide as the screen**, on a strip you glide along (Super+← / →, three fingers, Super+wheel). Super+Z splits the screen when you ask.
+- **Screenshots can be pasted at once.** The picture is on the clipboard before it's compressed: about 70 ms instead of 775 at 2560x1600 on a test machine.
+- **Super+W is a strip of wallpapers**, Super a live Overview with search, Super+Tab shows previews.
+- **It keeps going.** Only one shell runs; a crashed one starts again. The lock screen (hyprlock) is a separate program that a shell restart can't open.
+- **Keys:** Super+L locks, so there are no H/J/K/L focus keys (arrows do that); Ctrl+Alt+arrows stay free for Zen Browser.
+- `scripts/sync-hyprland.sh` (`just hypr-sync`) installs it without touching GNOME and removes the old shell's files; `mk-hypr-doctor` (`just hypr-doctor`) says what is wrong and how to fix it. CI checks the packages, the config with the real Hyprland, and every panel on Fedora 45.
 
 ### Clipboard, Super+Tab, Overview, island, notes, keys
 - **The Clipboard Deck and the calendar's Recent Clipboard take clicks.** The deck stopped the press on its way to its own cards, so only the keyboard worked; one damaged history entry also kept it from opening at all. `Super+V` now closes the deck too, and works while a top-bar menu is open. A pick copies, highlights, closes, gives the window its focus back and says "Copied". The calendar's shelf has four equal tiles with whole pictures. The wallpaper grid and Alt+Tab had the same dead clicks.

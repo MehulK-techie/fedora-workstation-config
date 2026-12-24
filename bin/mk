@@ -1027,7 +1027,7 @@ KEYRING
         echo "  restore    Undo the last sync: restore the settings snapshot it saved"
         echo "  doctor     Check system health: updates, codecs, extensions, face unlock"
         echo "  face       Set up face unlock (add --models N or --user NAME)"
-        echo "  shortcuts  Keyboard shortcuts: see, change, add or reset them (also Super+/)"
+        echo "  shortcuts  Keyboard shortcuts: see, change, add or reset them (Super+/ lists them)"
         echo "  note       Add a note to the Companion: mk note \"idea\" [when]"
         echo "  task       Add a task: mk task \"pay rent\" [when]   (when: 30m, 2h, 18:00, tomorrow 9:00)"
         echo "  remind     Same as task, with a reminder: mk remind \"stretch\" 45m"

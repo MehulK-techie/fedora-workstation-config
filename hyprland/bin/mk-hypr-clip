@@ -8,6 +8,8 @@
   mk-hypr-clip delete ID
   mk-hypr-clip wipe          clear the history; pins stay
   mk-hypr-clip menu          a plain fuzzel menu, for when the shell isn't running
+  mk-hypr-clip store         keep the picture on stdin (what wl-paste --watch runs)
+  mk-hypr-clip squeeze A B   write picture A to B as a compressed PNG (what mk-hypr-shot runs)
 
 An ID is a cliphist number, or pin:NAME for a pinned entry.
 """
@@ -24,6 +26,8 @@ PINS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "mk-hyprland/clip"
 IMAGE = re.compile(r"^\[\[ binary data (.+) (png|jpe?g|webp|bmp|gif) (\d+x\d+) \]\]$")
 LIMIT = 250
+THUMB = 480                 # px: a list never needs the whole picture
+NOTE = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mk-shot/skip"
 
 
 def cliphist(*args, data=None):
@@ -59,8 +63,61 @@ def private_dir(path):
     path.chmod(0o700)   # what you copy is nobody else's business
 
 
+def pixbuf():
+    """GdkPixbuf, only where a picture has to be made smaller: it is most of the start-up time."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    return GdkPixbuf.Pixbuf
+
+
+def write_thumb(data, dest):
+    """A small copy of a picture; False when it can't be read."""
+    source = dest.with_suffix(".tmp")
+    source.write_bytes(data)
+    try:
+        small = pixbuf().new_from_file_at_scale(str(source), THUMB, THUMB, True)
+        small.savev(str(source), "png", ["compression"], ["1"])
+        source.replace(dest)
+        return True
+    except Exception as e:                      # (GLib.Error, or no GdkPixbuf at all)
+        print(f"mk-hypr-clip: no thumbnail: {e}", file=sys.stderr)
+        source.unlink(missing_ok=True)
+        return False
+
+
+def squeeze(source, dest):
+    try:
+        pixbuf().new_from_file(source).savev(dest, "png", ["compression"], ["6"])
+        return 0
+    except Exception as e:                      # (the caller keeps the uncompressed one)
+        print(f"mk-hypr-clip: {e}", file=sys.stderr)
+        return 1
+
+
+def store():
+    data = sys.stdin.buffer.read()
+    try:
+        # a screenshot mk-hypr-shot has just copied: it stores the compressed one itself
+        if data and int(NOTE.read_text()) == len(data):
+            NOTE.unlink(missing_ok=True)
+            return 0
+    except (OSError, ValueError):
+        pass
+    cliphist("store", data=data)
+    return 0
+
+
+def pin_thumb(p):
+    thumb = CACHE / f"pin-{p.stem}.png"
+    if thumb.exists() or write_thumb(p.read_bytes(), thumb):
+        return str(thumb)
+    return ""
+
+
 def entries():
     out, pinned_text = [], set()
+    private_dir(CACHE)
     if PINS.is_dir():
         for p in sorted(PINS.iterdir(), key=lambda p: -p.stat().st_mtime):
             if p.suffix == ".txt":
@@ -68,17 +125,14 @@ def entries():
                 pinned_text.add(text.strip())
                 out.append({"id": f"pin:{p.name}", "kind": "text", "text": " ".join(text.split())[:300], "pinned": True})
             elif re.fullmatch(r"\.(png|jpe?g|webp|bmp|gif)", p.suffix):
-                out.append({"id": f"pin:{p.name}", "kind": "image", "text": "Pinned image", "thumb": str(p), "pinned": True})
-    private_dir(CACHE)
-    keep = set()
+                out.append({"id": f"pin:{p.name}", "kind": "image", "text": "Pinned image", "thumb": pin_thumb(p), "pinned": True})
+    keep = {f"pin-{p.stem}.png" for p in PINS.iterdir()} if PINS.is_dir() else set()
     for num, text in history():
         m = IMAGE.match(text)
         if m:
-            thumb = CACHE / f"{num}.{m[2]}"
-            if not thumb.exists():
-                tmp = thumb.with_suffix(".tmp")
-                tmp.write_bytes(decode(num))
-                tmp.replace(thumb)
+            thumb = CACHE / f"{num}.png"
+            if not thumb.exists() and not write_thumb(decode(num), thumb):
+                continue
             keep.add(thumb.name)
             out.append({"id": num, "kind": "image", "text": f"{m[3].replace('x', ' × ')}\n{m[1]}", "thumb": str(thumb), "pinned": False})
         elif text.strip() and text.strip() not in pinned_text:
@@ -160,6 +214,10 @@ def main(argv):
         return 0
     if verb == "menu":
         return menu()
+    if verb == "store":
+        return store()
+    if verb == "squeeze" and len(rest) == 2:
+        return squeeze(*rest)
     actions = {"copy": copy, "pin": pin, "unpin": delete, "delete": delete}
     if verb in actions and len(rest) == 1:
         return actions[verb](rest[0])

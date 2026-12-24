@@ -66,6 +66,8 @@ export class TimerPill {
         this._button.visible = running && !Main.sessionMode.isLocked;
         if (running && !this._tickId) {
             this._tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+                if (Main.overview.animationInProgress)
+                    return GLib.SOURCE_CONTINUE;         // (the next second catches up)
                 this._update();
                 return GLib.SOURCE_CONTINUE;
             });

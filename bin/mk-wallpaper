@@ -7,6 +7,8 @@
   mk-wallpaper set FILE        set FILE as the wallpaper
   mk-wallpaper list            the pictures it cycles through
   mk-wallpaper random [--json] any one of them (Shuffle)
+  mk-wallpaper previous        the one before
+                               (next, previous and random take --path too: set it and print its path)
   mk-wallpaper list --json     the same for the Super+W carousel: each with a 360x225 thumbnail and a
                                8-colour palette (cached in ~/.cache/mk-workstation/wallpaper-thumbs)
   mk-wallpaper prepare FILE --json   the contour trace of FILE (as `next --json`, for a picked one)
@@ -78,14 +80,14 @@ def current():
     return Path(unquote(uri[len("file://"):])) if uri.startswith("file://") else None
 
 
-def next_picture():
+def next_picture(step=1):
     pics = pictures()
     if not pics:
         return None
     now = current()
     names = [p.resolve() for p in pics]
     i = names.index(now.resolve()) if now and now.exists() and now.resolve() in names else -1
-    return pics[(i + 1) % len(pics)]
+    return pics[(i + step) % len(pics)] if i >= 0 or step > 0 else pics[-1]
 
 
 def set_wallpaper(path):
@@ -205,6 +207,11 @@ def thumb_and_palette(path):
     return str(thumb), palette
 
 
+def announce(pic, argv):
+    set_wallpaper(pic)
+    print(pic.resolve() if "--path" in argv else f"Wallpaper: {pic.name}")
+
+
 def main(argv):
     cmd = argv[0] if argv else "next"
     if cmd in ("-h", "--help"):
@@ -231,9 +238,13 @@ def main(argv):
         now = current()
         pool = [p for p in pics if not (now and p.resolve() == now.resolve())] or pics
         if not pool:
-            print(json.dumps({"error": "no pictures"}))
+            print(json.dumps({"error": "no pictures"}), file=sys.stdout if "--json" in argv else sys.stderr)
             return 1
-        print(json.dumps(prepare(random.choice(pool))) if "--json" in argv else set_wallpaper(random.choice(pool)))
+        pic = random.choice(pool)
+        if "--json" in argv:
+            print(json.dumps(prepare(pic)))
+        else:
+            announce(pic, argv)
         return 0
     if cmd == "prepare" and len(argv) > 1:
         print(json.dumps(prepare(Path(argv[1]))))
@@ -241,17 +252,16 @@ def main(argv):
     if cmd == "set" and len(argv) > 1:
         set_wallpaper(argv[1])
         return 0
-    if cmd == "next":
-        pic = next_picture()
+    if cmd in ("next", "previous"):
+        pic = next_picture(1 if cmd == "next" else -1)
         if not pic:
             print(json.dumps({"error": "no pictures in ~/Pictures/Wallpapers"}) if "--json" in argv
-                  else "No pictures: put some in ~/Pictures/Wallpapers.")
+                  else "No pictures: put some in ~/Pictures/Wallpapers.", file=sys.stdout if "--json" in argv else sys.stderr)
             return 1
         if "--json" in argv:
             print(json.dumps(prepare(pic)))
         else:
-            set_wallpaper(pic)
-            print(f"Wallpaper: {pic.name}")
+            announce(pic, argv)
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hyprland/tests/fedora.sh: the CI check in a throwaway Fedora container, as root. It installs the
 # packages setup-hyprland.sh names (so a wrong name fails here, not on the laptop), then checks the
-# config with the real Hyprland, runs the sync twice, and opens every panel of the shell.
+# config with the real Hyprland, runs the sync twice, and uses every panel in the real Noctalia.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [[ -n "${CI:-}" ]] || { echo "Only for CI: this installs packages." >&2; exit 2; }
@@ -12,7 +12,7 @@ eval "$(sed -n '/^COPR=/p; /^HYPR_PACKAGES=(/,/)/p; /^SESSION_PACKAGES=(/,/)/p' 
 dnf install -y --setopt=install_weak_deps=False dnf-plugins-core
 dnf copr enable -y "$COPR"
 dnf install -y --setopt=install_weak_deps=False "${HYPR_PACKAGES[@]}" "${SESSION_PACKAGES[@]}" \
-    sway lua nodejs ShellCheck gtk3 qt6-qtdeclarative-devel diffutils findutils glib2 procps-ng util-linux libcap \
+    sway wtype lua ShellCheck gtk3 diffutils findutils glib2 procps-ng util-linux libcap \
     dbus-daemon systemd nautilus NetworkManager bluez wireplumber gnome-session-wayland-session mesa-dri-drivers
 # a container may not run programs that carry a capability (both ask for cap_sys_nice)
 for program in sway Hyprland; do
@@ -20,8 +20,9 @@ for program in sway Hyprland; do
 done
 echo "::endgroup::"
 
+command -v noctalia
 hyprland/tests/validate.sh
-hyprland/tests/shell-load.sh
+hyprland/tests/noctalia-load.sh
 
 useradd -m mk
 cp -r . /home/mk/repo

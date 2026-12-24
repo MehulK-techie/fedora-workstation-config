@@ -1,12 +1,14 @@
 # The MK Hyprland session
 
-A second desktop beside GNOME: the same top bar, dock, launcher, switcher, Overview, Dynamic Island
-and Quick Settings, on Hyprland. You choose one at the login screen. GNOME stays installed, stays the
-default, and nothing here changes its settings or its extensions.
+A second desktop beside GNOME, on Hyprland: a slim bar, a dock, one window filling the screen at a time,
+and MK's card, clipboard, Overview and wallpapers. The shell is [Noctalia](https://noctalia.dev), packaged by
+Fedora; MK adds a colour palette, one settings file and one plugin. You choose the desktop at the login
+screen. GNOME stays installed, stays the default, and nothing here changes its settings or its extensions
+(the wallpaper is shared).
 
-- [Install](#install) · [Log in](#log-in) · [Keys](#keys) · [The island's dial](#the-islands-dial)
+- [Install](#install) · [Log in](#log-in) · [Windows](#windows) · [Keys](#keys) · [The card](#the-card)
 - [Everyday use](#everyday-use) · [Change things](#change-things) · [If something is wrong](#if-something-is-wrong)
-- [Undo it](#undo-it) · [Packages](#packages) · [How it fits together](#how-it-fits-together)
+- [Undo it](#undo-it) · [Packages](#packages) · [How it fits together](#how-it-fits-together) · [Why Noctalia](#why-noctalia)
 
 ## Install
 
@@ -33,68 +35,81 @@ Log out. On the login screen click your name, then the gear at the bottom right:
 
 The login screen remembers the last choice.
 
+## Windows
+
+Every app opens as wide as the screen, on a strip. Nothing is split until you ask.
+
+- **Glide** along the strip: Super+← / →, three fingers sideways, or Super+wheel (also the wheel over the bar).
+- **Put windows side by side**: Super+Z, then a number: halves, wide and narrow, thirds, a stack, a floating
+  card, full width again, or everything back to full width.
+- Dialogs, calculators and settings windows float.
+
 ## Keys
 
-`Super+/` lists every shortcut that works right now, read from Hyprland itself.
+`Super+/` lists every shortcut that works right now, read from Hyprland itself, with the mouse, the touchpad and
+the keys inside each panel.
 
 | Keys | What it does |
 | :--- | :--- |
-| **Super** (tap) or Super+S | Overview: search, workspaces, live window previews |
+| **Super** (tap) or Super+S | Overview: every window, live, and search |
 | Super+Space, Super+A, Super+R | Apps |
 | Super+Enter, Super+T | Terminal |
 | Super+E · Super+B · Super+N | Files · web browser · MK Notes |
 | Super+Shift+N · Super+C | Companion · Photo Booth |
 | Super+\` | Scratchpad terminal |
 | Ctrl+Shift+Esc | System monitor |
-| Super+I, Super+Backspace | Dynamic Island and its dial |
+| Super+I, Super+Backspace | The card: dial, player, switches |
 | Super+V · Super+. | Clipboard history · emoji |
-| Super+Shift+A · Super+Shift+D | Quick Settings and notifications · calendar |
+| Super+W · Super+Shift+W | Pick a wallpaper from the strip · shuffle |
+| Super+Shift+A · Super+Shift+D | Quick Settings · calendar and notifications |
 | Super+O | Quick-action wheel |
-| Super+Tab, Alt+Tab (Shift goes back) | Switch apps; hold, then arrows; **↓** opens the app's windows; let go to choose |
+| Super+Tab, Alt+Tab (Shift goes back) | Switch windows; hold it, let go to choose |
+| Super+←/→ | Glide to the next window on the strip |
+| Super+↑/↓ | Focus in a stack |
+| Super+Shift+arrows · Super+Alt+arrows | Move the window · resize it |
+| Super+Z, then 1 to 8 | Split the screen |
+| Super+J | Stack the window under its neighbour, or take it out |
+| Super+M, Super+Shift+F · Super+F | Maximize or restore · fullscreen |
+| Super+Shift+Space | Float, or put back |
 | Super+Q, Alt+F4 | Close |
-| Super+F | Fullscreen |
-| Super+M, Super+Shift+F | Maximize or restore |
-| Super+Z, then 1 to 9 | Snap: halves, thirds, card, back to tiling |
-| Super+Shift+Space | Float or tile |
-| Super+J · Super+P | Change the split's direction · keep the window's own size |
-| Super+arrows | Focus; **+Shift** moves the window, **+Alt** resizes it |
 | Super+drag · Super+right-drag | Move · resize |
 | Super+1 … 9, 0 | Workspace 1 to 10; **+Shift** sends the window there |
-| Super+Ctrl+←/→, Super+Page Up/Down, Super+scroll | Previous / next workspace |
+| Super+Ctrl+←/→, Super+Page Up/Down, four fingers | Previous / next workspace |
 | Super+L, Super+Esc | Lock |
 | Super+Shift+Esc, Super+Shift+X | Log out, sleep, restart, shut down |
 | Print · Alt+Print · Super+Shift+S | Screenshot: screen · window · area |
 | Super+Shift+T | Copy the text in an area (OCR) |
-| Volume, brightness, mic and media keys | As printed; the island shows the level |
+| Volume, brightness, mic and media keys | As printed |
 
 **Ctrl+Alt+Arrow is free for Zen Browser**, and plain F9 and F11 are left to apps; a check in
 `hyprland/tests` keeps the first one that way.
 
-## The island's dial
+## The card
 
-The pill in the middle of the bar shows the time, the song, or the level you're changing. Click it or
-press Super+I and it opens into a card with a dial.
+The pill in the middle of the bar shows the song and the time. Click it, or press Super+I. A click on its
+date opens the calendar and notifications instead; only one panel is ever open.
 
-| On the dial | |
+| In the card | |
 | :--- | :--- |
-| Drag round it, scroll on it, ← / → | Turn it |
-| Click the middle, Space, Enter | The mode's own action: mute, play or pause … |
-| Tab, or 1 to 4 | Volume, Brightness, Media, Power |
+| Drag round the dial, turn the wheel over it, ← / → | Turn it |
+| ↑ / ↓, or 1 to 4 | What it turns: volume, brightness, the song, the power mode |
+| Space · N · P · M | Play or pause · next · previous · mute |
 | Esc, or a click outside | Close |
 
-Without opening it: **scroll on the pill** for volume, **Shift+scroll** for brightness.
+The record turns only while a song plays and you can see it. The eight switches show what the system
+reports: Wi-Fi, Bluetooth, Do Not Disturb, Caffeine, Night Light, screenshot, wallpaper shuffle, lock.
+
+Without opening it: **wheel on the pill** for volume, **Shift+wheel** for brightness.
 
 ## Everyday use
 
-- **Launcher.** Type to search apps from Fedora, Flatpak and `~/.local/share/applications`, MK's own
-  included. `>` runs a command, `=` calculates (`=200*15%`), arrows and Enter choose, Esc closes.
-- **Dock.** Hides under windows and slides out at the bottom edge. Right-click an icon for its windows,
-  its own actions, Pin and Quit. The grid icon opens the launcher.
-- **Clipboard.** Text, images and pinned items. Enter pastes, Ctrl+Enter only copies, Ctrl+P pins,
-  Ctrl+D deletes. Pins stay when the history is cleared.
-- **Wi-Fi, Bluetooth, Airplane.** Each switch changes its own radio and shows what the system reports.
-  Airplane asks "Sure?" and needs a second click to go on; turning it off puts each radio back as it
-  was. "Wi-Fi off" is never shown as Airplane mode.
+- **Screenshots** are on the clipboard before they're compressed or saved, so you can paste at once. The file, the
+  clipboard history, the sound and the message follow in the background.
+- **Wallpapers.** Super+W is a strip of `~/Pictures/Wallpapers`; ← / → and Enter choose, R shuffles. The picture is
+  the same on both desktops.
+- **Clipboard.** Text, pictures and pinned items. Enter copies, 1 to 9 copy that one, P pins, Delete removes, Tab
+  filters, any letter searches. Pins stay when the history is cleared.
+- **Dock.** Hidden until the pointer rests on the bottom edge. Pinned apps come from GNOME's favourites.
 - **Settings** opens GNOME Settings. Things that belong to GNOME Shell (its extensions, its keyboard
   shortcuts) have no effect here.
 - **Lock.** hyprlock, with your password. If a fingerprint is enrolled when you sync, the reader works
@@ -102,6 +117,8 @@ Without opening it: **scroll on the pill** for volume, **Shift+scroll** for brig
   the shell can't unlock the screen.
 - **Idle.** Dims at 4.5 minutes, locks at 5, screen off at 5.5, sleeps at 20. Fullscreen video, games
   and the Caffeine switch hold that off.
+- **Alt+Tab** shows a live picture of the windows Hyprland can capture; one far along the strip may show
+  its icon instead.
 
 ## Change things
 
@@ -110,7 +127,8 @@ These files are yours. A sync never overwrites them:
 | File | For |
 | :--- | :--- |
 | `~/.config/hypr/user.lua` | Your own keys, monitors, rules, autostart. It loads last, so it wins |
-| `~/.config/mk-hyprland/shell.json` | Pinned apps, dock behaviour, terminal (the shell writes it too) |
+| `~/.config/noctalia/yours.toml` | Your own shell settings, over MK's `mk.toml` beside it |
+| Noctalia's Settings window | The same, by clicking; it wins over both files |
 | `~/.config/mk-hyprland/kitty/user.conf` | kitty, in this session only |
 
 The accent colour and the wallpaper come from GNOME, and are read at each sync.
@@ -137,7 +155,7 @@ hyprctl configerrors    # empty when the config is fine
 sudo ./scripts/setup-hyprland.sh --remove   # the packages and the COPR
 ```
 
-Your files stay. To clear them too: `rm -r ~/.config/mk-hyprland ~/.local/bin/mk-hypr-*`, and in
+Your files stay. To clear them too: `rm -r ~/.config/mk-hyprland ~/.config/noctalia ~/.local/share/noctalia/plugins/mk-edition ~/.local/bin/mk-hypr-*`, and in
 `~/.config/hypr` rename any `FILE.bak` back. To go back to GNOME for a day, just pick it at login.
 
 ## Packages
@@ -145,8 +163,8 @@ Your files stay. To clear them too: `rm -r ~/.config/mk-hyprland ~/.local/bin/mk
 | From | What |
 | :--- | :--- |
 | COPR `ashbuk/Hyprland-Fedora` (Fedora has no Hyprland) | hyprland 0.57, hyprlock, hypridle, hyprpaper, hyprlauncher, hyprshutdown, hyprland-guiutils, xdg-desktop-portal-hyprland |
-| Fedora | quickshell (the shell), kitty, cliphist, wl-clipboard, grim, slurp, tesseract, playerctl, brightnessctl, gammastep (Night Light), mate-polkit (password prompts), pavucontrol, blueman, xdg-desktop-portal-gtk, fonts |
-| Fedora, for the simple desktop | waybar, SwayNotificationCenter, fuzzel, network-manager-applet |
+| Fedora | noctalia (the shell), kitty, cliphist, wl-clipboard, grim, slurp, tesseract, playerctl, brightnessctl, pavucontrol, blueman, xdg-desktop-portal-gtk, fonts |
+| Fedora, for the simple desktop | waybar, SwayNotificationCenter, fuzzel, network-manager-applet, mate-polkit |
 | Built into `/usr/local` | nwg-dock-hyprland 0.4.11, because Fedora has none; only the simple desktop uses it |
 
 SELinux stays Enforcing. Nothing here edits GRUB, PAM or `/etc/environment`.
@@ -156,12 +174,20 @@ SELinux stays Enforcing. Nothing here edits GRUB, PAM or `/etc/environment`.
 | Part | Where |
 | :--- | :--- |
 | Keys, window rules, look | `hyprland/hypr/hyprland.lua` |
-| The shell (Quickshell, QML): `bar/`, `panels/`, `widgets/`, `services/`, `lib/` | `hyprland/shell/` |
+| The shell's settings and colours | `hyprland/noctalia/mk.toml.in`, `palettes/` |
+| MK's plugin: pill, card, Overview, clipboard, wallpapers, split, shortcuts | `hyprland/noctalia/plugin/` |
 | Helpers, one job each | `hyprland/bin/mk-hypr-*` |
-| Checks, all offline | `hyprland/tests/validate.sh`, `shell-load.sh` |
+| Checks, all offline | `hyprland/tests/validate.sh`, `noctalia-load.sh` |
 
 At login `mk-hypr-session start` gives the session's environment to systemd and D-Bus, then starts the
-portals, the polkit agent, the clipboard watcher, hypridle, the wallpaper and the shell, each only if it
-isn't already running. One process draws the bar, the dock, the panels and the notifications, and only one
-panel can be open at a time. Keys reach it as Hyprland global shortcuts, so they work without
-starting a program. More detail and the Fedora 45 notes: [hyprland/README.md](../hyprland/README.md).
+portals, the clipboard watcher, hypridle and the shell, each only if it isn't already running. Noctalia draws the
+bar, the dock, the panels, the notifications and the wallpaper, and asks for passwords; only one panel can be open
+at a time. More detail and the Fedora 45 notes: [hyprland/README.md](../hyprland/README.md).
+
+## Why Noctalia
+
+MK used to draw this whole desktop itself. Keeping a bar, a tray, Wi-Fi, Bluetooth, notifications and
+password prompts working is a project of its own, and Noctalia is one: maintained, in Fedora's own
+repositories, one native program, MIT licensed, with a plugin system. MK keeps only what is its own: the matte
+look, the card with the dial and the record, the clipboard keys, the Overview, the wallpaper strip and the
+split chooser. The strip of windows is Hyprland's own scrolling layout, with no plugin.

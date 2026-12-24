@@ -26,29 +26,10 @@ local bin = home .. "/.local/bin/"
 local terminal = "kitty"
 local fileManager = "nautilus --new-window"
 
--- The MK shell (Quickshell) is up while this file exists; mk-hypr-shell creates and removes it.
--- Every key that opens a panel checks it, so the key still does its job on the simple desktop.
-local ready_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/mk-shell/ready"
-local function shell_ready()
-    local f = io.open(ready_file)
-    if f then
-        f:close()
-        return true
-    end
-    return false
-end
-local function shell(name)
-    hl.dispatch(hl.dsp.global("mk:" .. name))
-end
--- A key for one of the shell's panels
-local function panel(name, shortcut)
-    return function()
-        if shell_ready() then
-            shell(shortcut or name)
-        else
-            hl.dispatch(hl.dsp.exec_cmd(bin .. "mk-hypr-shell open " .. name))
-        end
-    end
+-- A key for one of the shell's panels (mk-hypr-shell knows which program draws it, Noctalia or,
+-- after a crash, the simple desktop)
+local function panel(name)
+    return hl.dsp.exec_cmd(bin .. "mk-hypr-shell open " .. name)
 end
 
 ------------------
@@ -112,10 +93,10 @@ hl.env("KITTY_CONFIG_DIRECTORY", home .. "/.config/mk-hyprland/kitty")
 -- hyprland.start fires once per login, never on a reload, and every helper checks that it isn't
 -- running already, so nothing is ever started twice.
 hl.on("hyprland.start", function()
-    -- Environment for D-Bus and systemd, portals (screen sharing, file pickers, dark theme), the
-    -- polkit agent, clipboard history, wallpaper and idle/lock
+    -- Environment for D-Bus and systemd, portals (screen sharing, file pickers, dark theme),
+    -- clipboard history and idle/lock
     hl.exec_cmd(bin .. "mk-hypr-session start")
-    -- Bar, dock, launcher, notifications. Falls back to Waybar + swaync if it can't run.
+    -- Noctalia: bar, dock, launcher, notifications, wallpaper. Falls back to Waybar + swaync if it can't run.
     hl.exec_cmd(bin .. "mk-hypr-shell start")
 end)
 -- Leave nothing behind for the next login (GNOME, usually)
@@ -129,38 +110,34 @@ end)
 
 hl.config({
     general = {
-        gaps_in = 8,
-        gaps_out = 10,
-        border_size = 2,
+        gaps_in = 3,
+        gaps_out = 6,
+        border_size = 1,
         col = {
             active_border = colors.accent,
             inactive_border = colors.inactive,
         },
         resize_on_border = true,
         allow_tearing = false,
-        layout = "dwindle",
+        -- Every window opens as wide as the screen, on a strip you glide along. Nothing is ever
+        -- split until you ask for it (Super+Z).
+        layout = "scrolling",
     },
 
     decoration = {
-        rounding = 14,
+        rounding = 8,
         rounding_power = 2,
         active_opacity = 1.0,
         inactive_opacity = 1.0,
         shadow = {
             enabled = true,
-            range = 18,
+            range = 12,
             render_power = 3,
             color = 0x55000000,
         },
-        -- Two small passes, drawn only behind the bar, the dock and open panels (never behind
-        -- windows), so an idle desktop costs the GPU nothing.
+        -- Panels are matte, not glass: no blur pass anywhere, on battery or off it.
         blur = {
-            enabled = true,
-            size = 5,
-            passes = 2,
-            vibrancy = 0.12,
-            new_optimizations = true,
-            xray = false,
+            enabled = false,
         },
         -- 0.57 can wobble windows while you drag them. Off: the brief asks for crisp, not jelly.
         wobble = {
@@ -213,8 +190,16 @@ hl.window_rule({
 })
 
 hl.config({
-    dwindle = {
-        preserve_split = true,
+    scrolling = {
+        column_width = 1.0,
+        fullscreen_on_one_column = true,
+        -- glide just far enough to show the whole window, and follow whatever gets the focus
+        focus_fit_method = 1,
+        follow_focus = true,
+        -- the first and the last window are ends, not a loop
+        wrap_focus = false,
+        wrap_swapcol = false,
+        explicit_column_widths = "0.333, 0.5, 0.667, 1.0",
     },
 })
 
@@ -264,7 +249,151 @@ hl.config({
     },
 })
 
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- Touchpad. Super+/ lists these too: `hyprctl binds` doesn't know gestures, so they are noted in a
+-- small file for it.
+local gestures = {}
+local function gesture(spec, keys, text)
+    hl.gesture(spec)
+    gestures[#gestures + 1] = keys .. "\t" .. text
+end
+gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" }, "3-finger swipe", "Windows | Glide along the windows")
+gesture({ fingers = 4, direction = "horizontal", action = "workspace" }, "4-finger swipe", "Windows | Next or previous workspace")
+gesture({ fingers = 3, direction = "up", action = function() hl.dispatch(panel("overview")) end }, "3-finger swipe up",
+    "Essentials | Overview: windows and search")
+gesture({ fingers = 4, direction = "up", action = function() hl.dispatch(panel("overview")) end }, "4-finger swipe up",
+    "Essentials | Overview: windows and search")
+local notes = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/mk-gestures", "w")
+if notes then
+    notes:write(table.concat(gestures, "\n"), "\n")
+    notes:close()
+end
+
+---------------------------
+---- GLIDING, SPLITTING ----
+---------------------------
+-- What the arrow keys, the wheel over the bar and Super+Z do. Global on purpose: the bar and the
+-- panels call these with `hyprctl eval 'mk.glide("right")'` (mk-hypr-window).
+mk = {}
+
+local function msg(text)
+    hl.dispatch(hl.dsp.layout(text))
+end
+
+-- The column of a window on the strip, or nil for a floating or fullscreen one: layout messages
+-- only make sense for the first kind, and are errors for the rest.
+local function column(window)
+    local layout = window and not window.floating and window.layout
+    return layout and layout.name == "scrolling" and layout.column or nil
+end
+
+local function last_column(window)
+    local last = 0
+    for _, other in ipairs(hl.get_workspace_windows(window.workspace) or {}) do
+        local c = column(other)
+        last = c and math.max(last, c.index) or last
+    end
+    return last
+end
+
+-- To the window on the left or right. Past the end of the strip: the next monitor, if there is one.
+function mk.glide(direction)
+    local window = hl.get_active_window()
+    local c = column(window)
+    if c and (direction == "left" and c.index > 0 or direction == "right" and c.index < last_column(window)) then
+        msg("focus " .. direction:sub(1, 1))
+    elseif window and window.floating or #hl.get_monitors() > 1 then
+        hl.dispatch(hl.dsp.focus({ direction = direction }))
+    end
+end
+
+-- The window itself moves: along the strip, or by 40 px when it floats
+function mk.carry(direction)
+    local window = hl.get_active_window()
+    if column(window) and (direction == "left" or direction == "right") then
+        msg("swapcol " .. direction:sub(1, 1))
+    elseif window then
+        hl.dispatch(hl.dsp.window.move({ direction = direction }))
+    end
+end
+
+-- Narrower or wider: a column in steps of a tenth of the screen, a floating window by 40 px
+local grow = { left = { -40, 0 }, right = { 40, 0 }, up = { 0, -40 }, down = { 0, 40 } }
+function mk.resize(direction)
+    local window = hl.get_active_window()
+    if column(window) and (direction == "left" or direction == "right") then
+        msg("colresize " .. (direction == "left" and "-0.1" or "+0.1"))
+    elseif window then
+        hl.dispatch(hl.dsp.window.resize({ x = grow[direction][1], y = grow[direction][2], relative = true }))
+    end
+end
+
+-- Super+Z. NAME is one of the choices of the split panel; this window and the ones after it on the
+-- strip (or before it, at the end) take part.
+local splits = { halves = { 0.5, 0.5 }, wide = { 0.667, 0.333 }, narrow = { 0.333, 0.667 }, thirds = { 0.333, 0.333, 0.333 } }
+function mk.place(name)
+    local window = hl.get_active_window()
+    if not window then
+        return
+    end
+    if name == "card" then
+        hl.dispatch(hl.dsp.window.float({ action = "enable" }))
+        local monitor = window.monitor
+        hl.dispatch(hl.dsp.window.resize({ x = math.floor(monitor.width / monitor.scale * 0.6),
+            y = math.floor(monitor.height / monitor.scale * 0.72), relative = false }))
+        hl.dispatch(hl.dsp.window.center())
+        return
+    end
+    if window.floating then
+        hl.dispatch(hl.dsp.window.float({ action = "disable" }))
+        window = hl.get_active_window()
+    end
+    if window.fullscreen and window.fullscreen ~= 0 then
+        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "unset" }))
+    end
+    local c = column(window)
+    if not c then
+        return
+    end
+    if name == "full" then
+        msg("colresize 1.0")
+    elseif name == "stack" then
+        -- under the window before it, or back out again
+        if #c.windows > 1 or c.index > 0 then
+            msg("consume_or_expel prev")
+        end
+    elseif name == "reset" then
+        for _ = 1, 20 do
+            local stacked = nil
+            for _, other in ipairs(hl.get_workspace_windows(window.workspace) or {}) do
+                local oc = column(other)
+                stacked = oc and #oc.windows > 1 and other or stacked
+            end
+            if not stacked then
+                break
+            end
+            hl.dispatch(hl.dsp.focus({ window = "address:" .. stacked.address }))
+            msg("expel")
+        end
+        msg("colresize all 1.0")
+        hl.dispatch(hl.dsp.focus({ window = "address:" .. window.address }))
+    elseif splits[name] then
+        local widths, last = splits[name], last_column(window)
+        -- far enough from the end for every part
+        local first = math.max(0, math.min(c.index, last - #widths + 1))
+        for _ = first, c.index - 1 do
+            msg("focus l")
+        end
+        for i, width in ipairs(widths) do
+            msg("colresize " .. width)
+            if i < #widths and first + i <= last then
+                msg("focus r")
+            elseif i < #widths then
+                break
+            end
+        end
+        hl.dispatch(hl.dsp.focus({ window = "address:" .. window.address }))
+    end
+end
 
 ---------------------
 ---- KEYBINDINGS ----
@@ -282,82 +411,49 @@ local function run(cmd)
     return hl.dsp.exec_cmd(cmd)
 end
 
--- Super+Tab / Alt+Tab. `switching` is true from the first Tab until the modifier is let go:
--- meanwhile Super+arrows, Enter and Esc belong to the switcher.
-local switching = false
-local function switch(forward)
-    return function()
-        if shell_ready() then
-            switching = true
-            shell(forward and "switcher-next" or "switcher-previous")
-        else
-            hl.dispatch(hl.dsp.window.cycle_next({ next = forward }))
-            hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
-        end
-    end
-end
--- NAME goes to the switcher while it is open, otherwise the key does its usual job
-local function unless_switching(name, action)
-    return function()
-        if switching then
-            shell(name)
-        elseif type(action) == "function" then
-            action()
-        else
-            hl.dispatch(action)
-        end
-    end
-end
-key(mod .. " + Tab", switch(true), "Windows | Switch apps (hold, then Tab or arrows, down for its windows)")
-key(mod .. " + SHIFT + Tab", switch(false), "Windows | Switch apps backward")
-key("ALT + Tab", switch(true), "Windows | Switch apps (hold, then Tab or arrows, down for its windows)")
-key("ALT + SHIFT + Tab", switch(false), "Windows | Switch apps backward")
-for _, k in ipairs({ "SUPER + Super_L", "SUPER + Super_R", "ALT + Alt_L" }) do
-    -- transparent: runs even though Tab was pressed in between
-    hl.bind(k, function()
-        if switching then
-            switching = false
-            shell("switcher-commit")
-        end
-    end, { release = true, transparent = true })
+-- Alt+Tab / Super+Tab: Noctalia's switcher, with live previews, the last used window first. It
+-- follows the held key by itself: a quick tap goes straight to the previous window.
+for _, held in ipairs({ "ALT", mod }) do
+    key(held .. " + Tab", panel("switcher"), "Windows | Switch windows (hold it)")
+    key(held .. " + SHIFT + Tab", panel("switcher-back"), "Windows | Switch back")
 end
 
--- Launcher and panels. A tap on Super alone opens the overview, with its search ready for typing.
-key("SUPER + Super_L", panel("overview", "super-tap"), "Launch | Overview: search, workspaces and windows", { release = true })
-key(mod .. " + S", panel("overview"), "Launch | Overview: search, workspaces and windows")
-key(mod .. " + Space", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")
-key(mod .. " + A", panel("launcher"), "Launch | Apps (type >command to run, =sum to calculate)")
-key(mod .. " + R", panel("launcher"), "Launch | Apps (another key)")
-key(mod .. " + Return", unless_switching("switcher-commit", run(terminal)), "Launch | Terminal")
-key(mod .. " + T", run(terminal), "Launch | Terminal")
-key(mod .. " + E", run(fileManager), "Launch | Files")
-key(mod .. " + B", run("gtk-launch \"$(xdg-settings get default-web-browser)\""), "Launch | Web browser")
-key(mod .. " + N", run(bin .. "mk-notes"), "Launch | MK Notes")
-key(mod .. " + SHIFT + N", run(bin .. "mk-companion"), "Launch | Companion: reminders and tasks")
-key(mod .. " + C", run(bin .. "camera-controls"), "Launch | Photo Booth")
-key(mod .. " + grave", run(bin .. "mk-hypr-scratch"), "Launch | Scratchpad terminal")
-key("CTRL + SHIFT + Escape", run(bin .. "mk-hypr-pulse --open"), "Launch | System Monitor")
+-- Essentials. A tap on Super alone opens the overview, with its search ready for typing.
+key("SUPER + Super_L", panel("overview"), "Essentials | Overview: windows and search", { release = true })
+key(mod .. " + S", panel("overview"), "Essentials | Overview: windows and search")
+key(mod .. " + Space", panel("launcher"), "Essentials | Apps")
+key(mod .. " + A", panel("launcher"), "Essentials | Apps")
+key(mod .. " + R", panel("launcher"), "Essentials | Apps")
+key(mod .. " + Return", run(terminal), "Essentials | Terminal")
+key(mod .. " + T", run(terminal), "Essentials | Terminal")
+key(mod .. " + E", run(fileManager), "Essentials | Files")
+key(mod .. " + B", run("gtk-launch \"$(xdg-settings get default-web-browser)\""), "Essentials | Web browser")
+key(mod .. " + N", run(bin .. "mk-notes"), "Essentials | MK Notes")
+key(mod .. " + SHIFT + N", run(bin .. "mk-companion"), "Essentials | Companion: reminders and tasks")
+key(mod .. " + C", run(bin .. "camera-controls"), "Essentials | Photo Booth")
+key(mod .. " + grave", run(bin .. "mk-hypr-scratch"), "Essentials | Scratchpad terminal")
+key("CTRL + SHIFT + Escape", run(bin .. "mk-hypr-pulse --open"), "Essentials | System Monitor")
+key(mod .. " + SHIFT + A", panel("quick"), "Essentials | Quick Settings")
+key(mod .. " + SHIFT + D", panel("calendar"), "Essentials | Calendar")
+key(mod .. " + period", panel("emoji"), "Essentials | Emoji")
+key(mod .. " + O", run(bin .. "mk-hypr-wheel"), "Essentials | Quick-action wheel")
+key(mod .. " + slash", panel("shortcuts"), "Essentials | This list")
+key(mod .. " + L", run("loginctl lock-session"), "Essentials | Lock")
+key(mod .. " + Escape", run("loginctl lock-session"), "Essentials | Lock")
+key(mod .. " + SHIFT + Escape", panel("power"), "Essentials | Log out, sleep, restart, shut down")
+key(mod .. " + SHIFT + X", panel("power"), "Essentials | Log out, sleep, restart, shut down")
 
-key(mod .. " + I", panel("island"), "Panels | Dynamic Island and its dial")
-key(mod .. " + BackSpace", panel("island"), "Panels | Dynamic Island and its dial")
-key(mod .. " + V", panel("clipboard"), "Panels | Clipboard history")
-key(mod .. " + period", panel("emoji"), "Panels | Emoji")
-key(mod .. " + SHIFT + A", panel("quick"), "Panels | Quick Settings and notifications")
-key(mod .. " + SHIFT + D", panel("calendar"), "Panels | Calendar")
-key(mod .. " + slash", panel("shortcuts"), "Panels | This list")
-key(mod .. " + O", run(bin .. "mk-hypr-wheel"), "Panels | Quick-action wheel")
+-- Clipboard and screenshots. The picture is on the clipboard first; saving it to
+-- ~/Pictures/Screenshots and the notification come after.
+key(mod .. " + V", panel("clipboard"), "Clipboard & Snip | Clipboard history")
+key("Print", run(bin .. "mk-hypr-shot screen"), "Clipboard & Snip | Screenshot: whole screen")
+key("ALT + Print", run(bin .. "mk-hypr-shot window"), "Clipboard & Snip | Screenshot: this window")
+key(mod .. " + SHIFT + S", run(bin .. "mk-hypr-shot area"), "Clipboard & Snip | Screenshot: pick an area")
+key(mod .. " + SHIFT + T", run(bin .. "mk-hypr-shot ocr"), "Clipboard & Snip | Copy the text in an area")
 
--- Session
-key(mod .. " + L", run("loginctl lock-session"), "Session | Lock")
-key(mod .. " + Escape", unless_switching("switcher-cancel", run("loginctl lock-session")), "Session | Lock")
-key(mod .. " + SHIFT + Escape", panel("power"), "Session | Log out, sleep, restart, shut down")
-key(mod .. " + SHIFT + X", panel("power"), "Session | Log out, sleep, restart, shut down")
-
--- Screenshots: always saved to ~/Pictures/Screenshots and copied to the clipboard.
-key("Print", run(bin .. "mk-hypr-shot screen"), "Screenshots | Whole screen")
-key("ALT + Print", run(bin .. "mk-hypr-shot window"), "Screenshots | This window")
-key(mod .. " + SHIFT + S", run(bin .. "mk-hypr-shot area"), "Screenshots | Pick an area")
-key(mod .. " + SHIFT + T", run(bin .. "mk-hypr-shot ocr"), "Screenshots | Copy the text in an area")
+-- Wallpaper
+key(mod .. " + SHIFT + W", run(bin .. "mk-hypr-wallpaper random"), "Wallpaper | Shuffle: another picture")
+key(mod .. " + W", panel("wallpapers"), "Wallpaper | Pick from the strip")
 
 -- Windows
 key(mod .. " + Q", hl.dsp.window.close(), "Windows | Close")
@@ -365,46 +461,65 @@ key("ALT + F4", hl.dsp.window.close(), "Windows | Close")
 key(mod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }), "Windows | Fullscreen")
 key(mod .. " + M", hl.dsp.window.fullscreen({ mode = "maximized" }), "Windows | Maximize or restore")
 key(mod .. " + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }), "Windows | Maximize or restore")
-key(mod .. " + Z", panel("snap"), "Windows | Snap presets (halves, thirds, card)")
-key(mod .. " + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }), "Windows | Float or tile")
-key(mod .. " + J", hl.dsp.layout("togglesplit"), "Windows | Split sideways or downward")
-key(mod .. " + P", hl.dsp.window.pseudo(), "Windows | Keep its own size inside the tile")
+key(mod .. " + Z", panel("split"), "Windows | Split the screen")
+key(mod .. " + J", function() mk.place("stack") end, "Windows | Stack or unstack")
+key(mod .. " + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }), "Windows | Float or put back")
 
--- Super + arrows focus, + Shift moves the window that way, + Alt resizes it.
-local grow = { left = { -40, 0 }, right = { 40, 0 }, up = { 0, -40 }, down = { 0, 40 } }
-local to_switcher = { left = "switcher-previous", right = "switcher-next", up = "switcher-up", down = "switcher-down" }
+-- Super + arrows glide, + Shift moves the window that way, + Alt resizes it.
 for _, arrow in ipairs({ "Left", "Right", "Up", "Down" }) do
     local dir = arrow:lower()
-    key(mod .. " + " .. arrow, unless_switching(to_switcher[dir], hl.dsp.focus({ direction = dir })), "Windows | Focus " .. dir)
-    key(mod .. " + SHIFT + " .. arrow, hl.dsp.window.move({ direction = dir }), "Windows | Move " .. dir)
-    key(mod .. " + ALT + " .. arrow, hl.dsp.window.resize({ x = grow[dir][1], y = grow[dir][2], relative = true }),
-        "Windows | Resize " .. dir, { repeating = true })
+    local sideways = dir == "left" or dir == "right"
+    key(mod .. " + " .. arrow, sideways and function() mk.glide(dir) end or hl.dsp.focus({ direction = dir }),
+        sideways and "Windows | Glide to the window on the " .. dir or "Windows | Focus the one " .. (dir == "up" and "above" or "below"))
+    key(mod .. " + SHIFT + " .. arrow, function() mk.carry(dir) end, "Windows | Move the window " .. dir)
+    key(mod .. " + ALT + " .. arrow, function() mk.resize(dir) end, "Windows | Resize " .. dir, { repeating = true })
 end
 
 -- Workspaces: Super+1..9 (0 is 10) goes there, with Shift the window goes there.
 for i = 1, 10 do
     local n = i % 10
-    key(mod .. " + " .. n, hl.dsp.focus({ workspace = i }), "Workspaces | Go to " .. i)
-    key(mod .. " + SHIFT + " .. n, hl.dsp.window.move({ workspace = i }), "Workspaces | Move the window to " .. i)
+    key(mod .. " + " .. n, hl.dsp.focus({ workspace = i }), "Windows | Workspace " .. i)
+    key(mod .. " + SHIFT + " .. n, hl.dsp.window.move({ workspace = i }), "Windows | Send the window to workspace " .. i)
 end
 -- 1-5 always exist, so these step through them cleanly.
-key(mod .. " + CTRL + Right", hl.dsp.focus({ workspace = "e+1" }), "Workspaces | Next")
-key(mod .. " + CTRL + Left", hl.dsp.focus({ workspace = "e-1" }), "Workspaces | Previous")
-key(mod .. " + Page_Down", hl.dsp.focus({ workspace = "e+1" }), "Workspaces | Next")
-key(mod .. " + Page_Up", hl.dsp.focus({ workspace = "e-1" }), "Workspaces | Previous")
-hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
+key(mod .. " + CTRL + Right", hl.dsp.focus({ workspace = "e+1" }), "Windows | Next workspace")
+key(mod .. " + CTRL + Left", hl.dsp.focus({ workspace = "e-1" }), "Windows | Previous workspace")
+key(mod .. " + Page_Down", hl.dsp.focus({ workspace = "e+1" }), "Windows | Next workspace")
+key(mod .. " + Page_Up", hl.dsp.focus({ workspace = "e-1" }), "Windows | Previous workspace")
+key(mod .. " + mouse_down", function() mk.glide("right") end, "Windows | Glide along the windows")
+key(mod .. " + mouse_up", function() mk.glide("left") end, "Windows | Glide along the windows")
 
 -- Mouse: Super + drag moves, Super + right-drag resizes.
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows | Move with the mouse" })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows | Resize with the mouse" })
 
+-- The card under the pill, and the pill itself. A bar can't see Shift, so Shift + wheel is caught here:
+-- over the pill it is brightness, anywhere else the app gets it as always (sideways scrolling).
+key(mod .. " + I", panel("card"), "Dial & Media | The card: dial, player, switches")
+key(mod .. " + BackSpace", panel("card"), "Dial & Media | The card: dial, player, switches")
+local function over_pill()
+    local at, monitor = hl.get_cursor_pos(), hl.get_monitor_at_cursor()
+    if not at or not monitor then
+        return false
+    end
+    local width = monitor.width / monitor.scale
+    return at.y - monitor.y < 34 and math.abs(at.x - monitor.x - width / 2) < 220
+end
+for wheel, step in pairs({ mouse_up = "5%+", mouse_down = "5%-" }) do
+    key("SHIFT + " .. wheel, function()
+        if not over_pill() then
+            return { pass_event = true }
+        end
+        hl.dispatch(run("brightnessctl -e4 -n2 set " .. step))
+    end, "Dial & Media | Brightness, on the pill")
+end
+
 -- Volume and brightness repeat when held; they also work on the lock screen.
--- The island shows the new level by itself: it follows PipeWire and the backlight, not the keys.
+-- Noctalia shows the new level by itself: it follows PipeWire and the backlight, not the keys.
 local held = { locked = true, repeating = true }
 local once = { locked = true }
 local function media(keys, cmd, text, flags)
-    key(keys, run(cmd), "Media | " .. text, { locked = flags.locked, repeating = flags.repeating })
+    key(keys, run(cmd), "Dial & Media | " .. text, { locked = flags.locked, repeating = flags.repeating })
 end
 media("XF86AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", "Volume up", held)
 media("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", "Volume down", held)
@@ -437,7 +552,22 @@ hl.window_rule({
 -- Small utility windows float, centred.
 hl.window_rule({
     name = "mk-float-utilities",
-    match = { class = "^(pavucontrol|org.pulseaudio.pavucontrol|blueman-manager|nm-connection-editor|org.gnome.Calculator|zenity|hyprland-run)$" },
+    match = { class = "^(pavucontrol|org.pulseaudio.pavucontrol|blueman-manager|nm-connection-editor|org.gnome.Calculator|qalculate-gtk|zenity|hyprland-run|org.gnome.clocks|org.gnome.Characters|org.gnome.font-viewer|nm-applet|xdg-desktop-portal-gtk|file-roller|org.gnome.FileRoller)$" },
+    float = true,
+    center = true,
+})
+-- Settings windows float too, at a size that fits their two columns.
+hl.window_rule({
+    name = "mk-float-settings",
+    match = { class = "^(org.gnome.Settings|dev.noctalia.Noctalia|org.gnome.tweaks|com.mattjakeman.ExtensionManager)$" },
+    float = true,
+    center = true,
+    size = "monitor_w*0.62 monitor_h*0.74",
+})
+-- Dialogs that don't say they are one
+hl.window_rule({
+    name = "mk-float-file-dialogs",
+    match = { title = "^(Open File|Open Folder|Save File|Save As|Select a File|Choose Files|File Upload|Enter name of file to save to…?)( .*)?$" },
     float = true,
     center = true,
 })
@@ -478,16 +608,11 @@ hl.window_rule({
     no_focus = true,
 })
 
--- Glass: blur behind the bar, notifications, the launcher and the menus.
--- The MK shell animates its own panels, so Hyprland doesn't animate them a second time. The bar
--- only ever has the wallpaper behind it: xray reuses the blurred wallpaper instead of redoing it.
-hl.layer_rule({ match = { namespace = "mk-bar" }, blur = true, ignore_alpha = 0.2, no_anim = true, xray = true })
-for _, ns in ipairs({ "mk-dock", "mk-overlay", "mk-toasts" }) do
-    hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.2, no_anim = true })
-end
-for _, ns in ipairs({ "waybar", "nwg-dock", "swaync-control-center", "swaync-notification-window", "launcher", "hyprlauncher", "mk-wheel" }) do
-    hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.2 })
-end
+-- Noctalia animates its own bar and panels: Hyprland doesn't animate them a second time.
+hl.layer_rule({
+    match = { namespace = "^noctalia-(bar-.+|notification|dock|panel|attached-panel|osd|window-switcher)$" },
+    no_anim = true,
+})
 
 -------------------
 ---- YOUR BITS ----

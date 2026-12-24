@@ -37,6 +37,14 @@ def quiet(shell):
     ok(not errors, f"{len(errors)} errors in the shell's log, the first:\n{errors[0] if errors else ''}")
 
 
+def wait(condition, what, seconds=12):
+    """CONDITION() true within SECONDS (a loaded machine is slow: wait for the state, not a time)."""
+    end = time.monotonic() + seconds
+    while not condition():
+        ok(time.monotonic() < end, what)
+        time.sleep(0.1)
+
+
 def leaks(uuid):
     """On and off three times: no timer, signal, actor or effect of ours is left in the shell."""
     def flat(groups):
@@ -344,6 +352,156 @@ def check_now_playing():
         quiet(s)
 
 
+def check_control_card():
+    """Super+I, or a click on the capsule's time or song: the dial turns by key, wheel and drag, the switches show and change
+    the real thing, the record turns only while it plays and is seen. The date opens the calendar; never both at once."""
+    card, date = "Main.panel._mkControlCard", "Main.panel.statusArea.dateMenu"
+    level = "Main.brightnessManager.globalScale.value"
+    opened, closed = f"{card}.isOpen && Main.modalCount === 1", f"!{card}.isOpen && Main.modalCount === 0"
+    dial = f"(([x, y]) => [x + 88, y + 88])({card}._dial.get_transformed_position())"
+    with Shell() as s:
+        s.run((HERE / "backlight.js").read_text())
+        s.run(f"{level} = 0.5; await sleep(300);")
+        s.key("super+i")
+        s.wait(opened)
+        s.run("await sleep(300);")
+        s.key("2")
+        ok(s.js(f"{card}._caption.text") == "Brightness", "2 isn't brightness")
+        s.key("right")
+        ok(abs(s.js(level) - 0.55) < 0.011, f"Right: {s.js(level)}")
+        s.key("left")
+        s.key("left")
+        ok(abs(s.js(level) - 0.45) < 0.011, f"Left twice: {s.js(level)}")
+        x, y = s.js(dial)
+        s.point(x, y - 80, scroll=-2)
+        ok(abs(s.js(level) - 0.55) < 0.011, f"the wheel over the dial: {s.js(level)}")
+        s.point(x, y - 80, click=1)
+        ok(abs(s.js(level) - 0.5) < 0.02, f"a click at the top of the ring: {s.js(level)}")
+        s.run(f"""const now = () => GLib.get_monotonic_time(), to = async (dx, dy) => {{
+                __ptr.notify_absolute_motion(now(), {x} + dx, {y} + dy); await sleep(40); }};
+            await to(0, -80); __ptr.notify_button(now(), 1, Clutter.ButtonState.PRESSED); await sleep(40);
+            await to(40, -69); await to(80, 0); await to(57, 57); await to(10, 90); await to(-57, 57);
+            __ptr.notify_button(now(), 1, Clutter.ButtonState.RELEASED); await sleep(100);""")
+        ok(s.js(level) > 0.98 and s.js(f"{card}._drag === null"), f"dragged past the end it isn't at 100 %: {s.js(level)}")
+        # the switches
+        dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'})"
+        quiet_button = f"{card}._switches[2].button"
+        ok(not s.js(f"{quiet_button}.has_style_pseudo_class('checked')"), "Quiet is lit while notifications are on")
+        s.point(*middle(s, quiet_button), click=1)
+        s.wait(f"!{dnd}.get_boolean('show-banners') && {quiet_button}.has_style_pseudo_class('checked')", 3)
+        s.run(f"{dnd}.set_boolean('show-banners', true);")           # (changed elsewhere: it follows)
+        s.wait(f"!{quiet_button}.has_style_pseudo_class('checked')", 3)
+        # the pointer over the time (it's part of the calendar's button) keeps the card; over the date, the calendar
+        s.point(*middle(s, "Main.panel._mkClockTime"))
+        s.run("await sleep(300);")
+        ok(s.js(opened), "moving over the time closed the card")
+        s.key("esc")
+        s.wait(closed)
+        s.point(*middle(s, "Main.panel._mkClockTime"), click=1)
+        s.wait(opened, 3)
+        s.key("esc")
+        s.wait(closed)
+        s.point(*s.js("(([x, y]) => [x + 20, y + 8])(Main.panel._mkClockTime.get_previous_sibling().get_transformed_position())"), click=1)
+        s.wait(f"{date}.menu.isOpen && !{card}.isOpen && Main.modalCount === 1", 3)
+        s.key("super+i")
+        s.wait(f"!{date}.menu.isOpen && {opened}", 3)
+        s.point(60, 900, click=1)
+        s.wait(closed, 3)
+        # the wheel over the closed capsule: with Shift, brightness
+        s.run(f"{level} = 0.5; await sleep(200);")
+        s.hold("Shift_L")
+        s.point(*middle(s, "Main.panel._mkClockTime"), scroll=1)
+        s.hold("Shift_L", False)
+        ok(abs(s.js(level) - 0.45) < 0.011, f"Shift and the wheel over the capsule: {s.js(level)}")
+        # the record (GNOME switches animations off without a GPU, and then it stays still: on again here)
+        s.run("St.Settings.get().uninhibit_animations(); await sleep(100);")
+        big, tiny = f"{card}._disc.turning", "Main.panel._mkNowPlaying._disc.turning"
+        player = s.player(title="After Dark")
+        s.wait(tiny)
+        ok(not s.js(big), "the big record turns behind a closed card")
+        s.key("super+i")
+        s.wait(f"{big} && {card}._title.text === 'After Dark' && {card}._position === 30000000", 4)
+        turned = s.js(f"{card}._disc._face.rotation_angle_z")
+        s.run("await sleep(400);")
+        ok(s.js(f"{card}._disc._face.rotation_angle_z") != turned, "it says it turns, but it doesn't")
+        s.key("space")
+        s.wait(f"!{big} && !{tiny}", 3)
+        s.run("await sleep(9000);")                    # (a paused player stays in the open card)
+        ok(s.js(f"{card}._title.text") == "After Dark", "the paused song left the open card")
+        s.key("space")
+        s.wait(big, 3)
+        s.key("esc")
+        s.wait(f"!{big} && {tiny}", 3)
+        player.kill()
+        s.wait(f"!{tiny}", 4)
+        quiet(s)
+
+
+def check_shortcuts_list():
+    """Super+/ lists the keys as they are now, in five groups, finds one by typing, marks a clash, and lets go of everything."""
+    hud = f"Main.extensionManager.lookup('{ENGINE}').stateObj._hud"
+    seen = f"{hud}._lines.filter(l => l.actor.visible).map(l => l.row.label + ' = ' + l.row.keys.join(', '))"
+    wm = "new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'})"
+    opened, closed = f"{hud}.isOpen && Main.modalCount === 1", f"!{hud}.isOpen && Main.modalCount === 0"
+
+    def names(home):
+        folder = home / ".local/share/mk-workstation/config"
+        folder.mkdir(parents=True)
+        (folder / "shortcuts.conf").write_text((HERE.parent.parent / "config/shortcuts.conf").read_text())
+
+    with Shell(setup=names) as s:
+        s.window("Alpha")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        lines = s.js(seen)
+        for line in ("Control card: dial, player, switches = Super I", "Shuffle the wallpaper = Super Shift W",
+                     "In the clipboard: pin = P", "In the card: mute = M"):
+            ok(line in lines, f"{line} isn't in the list")
+        ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")
+        ok(s.js(f"new Set({hud}._lines.map(l => l.title.text)).size") == 5, "not five groups")
+        cut = s.js(f"{hud}._lines.filter(l => l.actor.width > l.actor.get_parent().width || l.actor.get_first_child().width < 90)"
+                   ".map(l => l.row.label)")
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/keys.png")
+        ok(not cut, f"cut short: {cut}")
+        for key in "shuffle":
+            s.key(key)
+        ok(s.js(seen) == ["Shuffle the wallpaper = Super Shift W"], f"typing shuffle: {s.js(seen)}")
+        s.key("super+slash")                          # (the key closes it too)
+        s.wait(closed, 3)
+        # a key changed in Settings is the key it shows; two actions on it are marked
+        s.run(f"{wm}.set_strv('close', ['<Super><Shift>w']);")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        ok(s.js(f"{hud}._lines.filter(l => l.row.clash && l.row.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
+        s.key("esc")
+        s.wait(closed, 3)
+        s.run(f"{wm}.reset('close');")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        s.point(20, 700, click=1)
+        s.wait(closed, 3)
+        s.wait("global.display.focus_window?.title === 'org.mktest.Alpha'", 3)
+        quiet(s)
+
+
+def check_focus_ring():
+    """An outline round a floating window, inside the work area; none on a window as big as the screen that doesn't call itself
+    maximized (Spotify): only its top edge showed, a blue line under the bar."""
+    ring = "global.window_group.get_children().find(c => c.name === 'mk-focus-ring')"
+    with Shell() as s:
+        s.window("Alpha")
+        s.wait(f"{ring}.visible")
+        place = "const w = global.display.focus_window, a = w.get_work_area_current_monitor(); w.move_resize_frame(true, a.x, a.y, {}, a.height); await sleep(500);"
+        s.run(place.format("a.width"))
+        ok(not s.js("global.display.focus_window.maximized_horizontally") and not s.js(f"{ring}.visible"), "a blue line under the bar")
+        s.run(place.format("a.width / 2"))
+        ok(s.js(f"{ring}.visible && {ring}.y >= global.display.focus_window.get_work_area_current_monitor().y"),
+           "the outline of a tiled window reaches into the bar")
+        quiet(s)
+
+
 def check_snap():
     """Super+Z, 1 on a maximized window: let go first, then exactly its half, inside the work area, the first time."""
     with Shell() as s:
@@ -458,6 +616,108 @@ def check_clipboard_clicks():
         quiet(s)
 
 
+def check_clipboard_keys():
+    """Every key the deck's bottom line names does what it says, and the wheel and two fingers scroll it, wherever they are."""
+    ids = f"{CLIP}._shownItems.map(i => i.id).join()"
+    current, typed = f"{CLIP}._current()?.id", f"{CLIP}._entry.get_text()"
+    closed = f"!{CLIP}._shown && Main.modalCount === 0"
+
+    def history(home):
+        a_history(home)
+        file = home / ".cache/mk-workstation/clipboard/history.json"
+        items = [i for i in json.loads(file.read_text()) if i["id"] != "nothing"]
+        file.write_text(json.dumps(items + [{"id": f"t{i}", "text": f"entry number {i}", "time": 1} for i in range(30)]))
+
+    with Shell(setup=history) as s:
+        s.window("Alpha")
+        s.run("await sleep(500);")
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.wait(f"{CLIP}._cards.size === 33 && !{CLIP}._fillId", 10)
+        ok(s.js(current) == "a", "the first card isn't the current one")
+        # scrolling: a wheel over the list and over the search box, two fingers on a touchpad
+        at = f"{CLIP}._scroll.vadjustment.value"
+        s.point(*middle(s, f"{CLIP}._scroll"), scroll=3)
+        s.run("await sleep(300);")
+        first = s.js(at)
+        ok(first > 60, f"the wheel over the list doesn't scroll: {first}")
+        s.point(*middle(s, f"{CLIP}._entry"), scroll=2)
+        s.run("await sleep(300);")
+        second = s.js(at)
+        ok(second > first, "the wheel over the search box doesn't scroll")
+        s.point(*middle(s, f"{CLIP}._scroll"))
+        s.run("""const now = () => GLib.get_monotonic_time();
+            for (let i = 0; i < 10; i++) { __ptr.notify_scroll_continuous(now(), 0, 5, Clutter.ScrollSource.FINGER, 0); await sleep(20); }""")
+        ok(s.js(at) > second, "two fingers don't scroll")
+        # moving, deleting, pinning
+        for key in ("down", "down", "up"):
+            s.key(key)
+        ok(s.js(current) == "p", f"down, down, up: {s.js(current)}")
+        s.key("Page_Down")
+        ok(s.js(current) == "t4", f"Page Down: {s.js(current)}")
+        ok(s.js(f"(([a, b]) => a[1] >= b[1] - 1)([{CLIP}._cards.get('t4'), {CLIP}._scroll].map(a => a.get_transformed_position()))"),
+           "the current card is out of view")
+        s.key("delete")
+        ok("t4" not in s.js(ids).split(",") and s.js(current) == "t5", "Delete")
+        s.key("BackSpace")
+        ok("t5" not in s.js(ids).split(",") and s.js(current) == "t6", "Backspace")
+        s.key("p")
+        s.wait(f"{CLIP}._items.find(i => i.id === 't6').pinned", 2)
+        ok(s.js(typed) == "" and s.js(current) == "t6", "P typed, or lost the card")
+        s.key("p")
+        s.wait(f"!{CLIP}._items.find(i => i.id === 't6').pinned", 2)
+        s.key("p")
+        s.wait(f"{CLIP}._items.find(i => i.id === 't6').pinned", 2)
+        # tabs
+        for tab in ("text", "images", "pinned", "all"):
+            s.key("tab")
+            ok(s.js(f"{CLIP}._tab") == tab, f"Tab: {s.js(f'{CLIP}._tab')}, not {tab}")
+        s.key("shift+tab")
+        ok(s.js(f"{CLIP}._tab") == "pinned", "Shift+Tab")
+        # typing searches, also a word with a p first, and then letters, digits and Backspace are the search's
+        s.key("tab")
+        for key in "pic":
+            s.key(key)
+        ok(s.js(typed) == "pic" and s.js(ids) == "p", f"typing pic: {s.js(typed)!r}, {s.js(ids)}")
+        for _ in "pic":
+            s.key("BackSpace")
+        ok(s.js(typed) == "", "Backspace doesn't correct the search")
+        for key in ("n", "u", "m", "space", "2"):
+            s.key(key)
+        s.key("BackSpace")
+        s.key("1")
+        ok(s.js(typed) == "num 1", f"digits in a search: {s.js(typed)!r}")
+        for _ in range(5):
+            s.key("BackSpace")
+        s.run("await sleep(500);")
+        ok(s.js(f"{CLIP}._items.length") == 31, "a key of the search pinned or deleted something")
+        # a picture larger, and Esc back to the list; then Esc closes
+        s.run(f"{CLIP}._preview({CLIP}._items.find(i => i.image));")
+        s.wait(f"{CLIP}._viewFile", 3)
+        view = s.js(f"{CLIP}._viewFile")
+        s.key("esc")
+        ok(s.js(f"{CLIP}._shown && !{CLIP}._aside && {CLIP}._shownItems.length > 5"), "Esc on a picture isn't back to the list")
+        ok(not Path(view).exists(), "the preview's file stayed")
+        s.key("esc")
+        s.wait(closed, 3)
+        # Enter and the digits copy, close, and go back to the window
+        third = s.js(f"{CLIP}._shownItems[2].text")
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("3")
+        s.wait(closed, 3)
+        ok(s.run(COPIED) == third, "3 isn't the third entry")
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("down")
+        second_text = s.js(f"{CLIP}._current().text")
+        s.key("enter")
+        s.wait(closed, 3)
+        s.run("await sleep(400);")
+        ok(s.run(COPIED) == second_text, "Enter isn't the current entry")
+        quiet(s)
+
+
 def check_wallpaper_clicks():
     """Super+W's buttons take a click."""
     with Shell() as s:
@@ -473,29 +733,64 @@ def check_wallpaper_clicks():
 
 
 def check_overview_blur():
-    """The wallpaper, blurred, behind the Overview on every monitor: as the wallpaper and the monitors change, and gone when off."""
+    """The wallpaper, blurred once into a picture, behind the Overview on every monitor: no live blur runs;
+    it follows the wallpaper and the monitors, falls back when it can't be read, and is gone when off."""
     panes = "Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur')"
-    blur = f"{panes}.every(p => p.get_effect('mk-overview-blur').enabled)"
+    still = f"{panes}.every(p => p.get_first_child()?.name === 'mk-overview-still' && !p.get_effect('mk-overview-blur'))"
+    pictures = sorted((HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))
+    use = "const s = new Gio.Settings({schema_id: 'org.gnome.desktop.background'}); s.set_string('picture-uri', '%s'); s.set_string('picture-uri-dark', '%s');"
     with Shell() as s:
         s.window("Alpha")
         time.sleep(1)
         ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length && Main.layoutManager.overviewGroup.get_first_child() === {panes}[0]"),
            "not one pane a monitor, at the bottom of the Overview")
-        ok(not s.js(blur), "the blur runs with the Overview closed")
+        s.run(use % ((pictures[0].as_uri(),) * 2))
+        wait(lambda: s.js(still), "the wallpaper was not made into a still picture")
         for _ in range(2):
             s.run("Main.overview.show(); await sleep(700);")
-            ok(s.js(f"{blur} && {panes}.every(p => p.mapped && p.get_first_child()?.content)"), "no blurred wallpaper behind the Overview")
+            ok(s.js(f"{still} && {panes}.every(p => p.mapped)"), "no blurred wallpaper behind the Overview")
             s.key("super+right")
             s.run("Main.overview.hide(); await sleep(700);")
-        s.run(f"""const s = new Gio.Settings({{schema_id: 'org.gnome.desktop.background'}});
-            s.set_string('picture-uri', 'file://{HERE.parents[1]}/assets/wallpapers/{sorted(p.name for p in (HERE.parents[1] / "assets/wallpapers").glob("*.jpg"))[0]}');
-            await sleep(2500);""")
-        ok(s.js(f"{panes}[0].get_n_children()") == 1, "the old wallpaper stayed")
+        s.run(f"globalThis.mkStill = {panes}[0].get_first_child().content;")
+        s.run(use % ((pictures[1].as_uri(),) * 2))
+        wait(lambda: s.js(f"{still} && {panes}[0].get_first_child().content !== globalThis.mkStill"), "the old wallpaper stayed")
+        ok(s.js(f"{panes}[0].get_n_children()") == 1, "two pictures in one pane")
         s.run("for (let i = 0; i < 3; i++) Main.layoutManager.emit('monitors-changed'); await sleep(500);")
-        ok(s.js(f"{panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        ok(s.js(f"{still} && {panes}.length === Main.layoutManager.monitors.length"), "panes piled up as the monitors changed")
+        s.run(use % (("file:///nowhere/slides.xml",) * 2))
+        wait(lambda: s.js(f"{panes}.every(p => p.get_effect('mk-overview-blur') && !p.get_effect('mk-overview-blur').enabled)"),
+             "no fallback for a wallpaper that isn't one picture, or its blur runs with the Overview closed")
         s.disable(ENGINE)
         s.run("await sleep(400);")
         ok(s.js(f"{panes}.length") == 0, "a pane was left behind")
+        quiet(s)
+
+
+def check_wallpaper_shuffle():
+    """Super+Shift+W shows another picture at once, and the Overview's cached blur follows it."""
+    root = HERE.parents[1]
+    uri = "new Gio.Settings({schema_id: 'org.gnome.desktop.background'}).get_string('picture-uri')"
+    still = ("Main.layoutManager.overviewGroup.get_children().filter(c => c.name === 'mk-overview-blur' "
+             "&& c.get_first_child()?.name === 'mk-overview-still')[0]?.get_first_child().content")
+
+    def pictures(home):
+        folder, bin_dir = home / "Pictures/Wallpapers", home / ".local/bin"
+        folder.mkdir(parents=True)
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for picture in sorted((root / "assets/wallpapers").glob("*.jpg"))[:3]:
+            (folder / picture.name).write_bytes(picture.read_bytes())
+        helper = bin_dir / "mk-wallpaper"
+        helper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{root}/bin/mk-wallpaper" "$@"\n')
+        helper.chmod(0o755)
+
+    with Shell(setup=pictures) as s:
+        s.window("Alpha")
+        for _ in range(2):
+            before = s.js(uri)
+            s.run(f"await sleep(600); globalThis.mkStill = {still};")
+            s.key("super+shift+w")
+            wait(lambda: s.js(uri) != before, "the wallpaper is the same")
+            wait(lambda: s.js(f"{still} && {still} !== globalThis.mkStill"), "the Overview kept the old picture's blur")
         quiet(s)
 
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# mk-hypr-shell: start and watch the MK desktop shell (Quickshell) in the Hyprland session.
+# mk-hypr-shell: start and watch the desktop shell of the Hyprland session: Noctalia, with MK's
+# config, palette and plugin (hyprland/noctalia).
 #
 #   mk-hypr-shell start         run it, restart it if it dies, and after three quick crashes
 #                               switch to the simple desktop (Waybar, swaync, nwg-dock) so you
@@ -7,22 +8,22 @@
 #   mk-hypr-shell restart       reload it (after a sync, or to leave the simple desktop)
 #   mk-hypr-shell stop          stop it and stay stopped
 #   mk-hypr-shell simple        use the simple desktop now
-#   mk-hypr-shell open NAME     open a panel: launcher, overview, island, quick, calendar, pulse,
-#                               clipboard, emoji, snap, shortcuts, power
-#   mk-hypr-shell dnd         turn Do Not Disturb on or off
+#   mk-hypr-shell open NAME     open or close a panel: overview, launcher, card, quick, calendar,
+#                               clipboard, emoji, wallpapers, split, shortcuts, power, pulse, and
+#                               switcher, switcher-back (Alt+Tab)
+#   mk-hypr-shell dnd           turn Do Not Disturb on or off
 #   mk-hypr-shell status        ready, simple or stopped
 #   mk-hypr-shell log           its messages since it last started
 #
-# While it is up, $XDG_RUNTIME_DIR/mk-shell/ready exists: hyprland.lua looks at that to decide
-# whether a key opens the shell's panel or the plain program that does the same job.
+# While it is up, $XDG_RUNTIME_DIR/mk-shell/ready exists: that decides whether a key opens the
+# shell's panel or the plain program that does the same job.
 set -uo pipefail
 RUN="${XDG_RUNTIME_DIR:-/run/user/$UID}/mk-shell"
-DIR="${MK_SHELL_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mk-hyprland/shell}"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/noctalia/mk.toml"
 BIN="$HOME/.local/bin"
 mkdir -p "$RUN"
 
-QS=$(command -v qs || command -v quickshell || true)
-ipc() { [[ -n "$QS" ]] && timeout 5 "$QS" -p "$DIR" ipc --any-display call mk "$@" 2> /dev/null; }
+msg() { timeout 5 noctalia msg "$@" 2> /dev/null; }
 detached() { setsid -f "$@" > /dev/null 2>&1 9>&-; }
 running() { pgrep -u "$UID" -x "$1" > /dev/null; }
 
@@ -31,7 +32,9 @@ running() { pgrep -u "$UID" -x "$1" > /dev/null; }
 # in a way GNOME could notice: there GNOME Shell owns the name.
 quiet_others() {
     systemctl --user mask --runtime --now swaync.service dunst.service mako.service > /dev/null 2>&1
-    pkill -u "$UID" -x 'swaync|dunst|mako|waybar|nwg-dock-hyprla|nm-applet' 2> /dev/null
+    pkill -u "$UID" -x 'swaync|dunst|mako|waybar|nwg-dock-hyprla|nm-applet|hyprpaper' 2> /dev/null
+    # Noctalia asks for passwords itself, and only one agent can
+    pkill -u "$UID" -f '^/usr/libexec/(polkit-(mate|gnome)-authentication-agent-1|hyprpolkitagent|xfce-polkit)' 2> /dev/null
     return 0
 }
 
@@ -44,20 +47,29 @@ simple() {
     "$BIN/mk-hypr-dock"
     running nm-applet || detached nm-applet --indicator
     command -v hyprlauncher > /dev/null && ! running hyprlauncher && detached hyprlauncher -d
+    command -v hyprpaper > /dev/null && ! running hyprpaper && detached hyprpaper
+    local agent
+    for agent in /usr/libexec/hyprpolkitagent /usr/libexec/polkit-mate-authentication-agent-1 \
+        /usr/libexec/polkit-gnome-authentication-agent-1 /usr/libexec/xfce-polkit; do
+        if [[ -x "$agent" ]]; then
+            pgrep -u "$UID" -f "^$agent" > /dev/null || detached "$agent"
+            break
+        fi
+    done
     return 0
 }
 
 say_simple() {
     command -v notify-send > /dev/null || return 0
     (sleep 2; notify-send -a "MK" -u critical "Using the simple desktop" \
-        "$1 Run mk-hypr-shell restart to try the MK shell again; mk-hypr-shell log shows why.") > /dev/null 2>&1 9>&- &
+        "$1 Run mk-hypr-shell restart to try Noctalia again; mk-hypr-shell log shows why.") > /dev/null 2>&1 9>&- &
 }
 
 stop_shell() {
     local pid
-    pid=$(cat "$RUN/qs.pid" 2> /dev/null) || return 0
+    pid=$(cat "$RUN/shell.pid" 2> /dev/null) || return 0
     # only ever the process this script started
-    if [[ -n "$pid" ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null | grep -qF -- "$DIR"; then
+    if [[ -n "$pid" ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null | grep -q noctalia; then
         kill "$pid" 2> /dev/null
         for _ in {1..30}; do
             kill -0 "$pid" 2> /dev/null || return 0
@@ -72,29 +84,27 @@ start() {
     exec 9> "$RUN/lock"
     flock -n 9 || { echo "already running" >&2; return 0; }
     rm -f "$RUN/simple" "$RUN/stop" "$RUN/ready"
-    if [[ -z "$QS" || ! -f "$DIR/shell.qml" ]]; then
+    if ! command -v noctalia > /dev/null; then
         simple
-        say_simple "Quickshell isn't installed yet (sudo dnf install quickshell)."
+        say_simple "Noctalia isn't installed yet (sudo dnf install noctalia)."
         return 0
     fi
+    [[ -f "$CONFIG" ]] || echo "mk-hypr-shell: no $CONFIG, run ./scripts/sync-hyprland.sh" >&2
     quiet_others
-    # Qt finds app icons through the icon theme you chose in GNOME
-    local theme
-    theme=$(gsettings get org.gnome.desktop.interface icon-theme 2> /dev/null | tr -d "'")
-    export QS_ICON_THEME="${theme:-Adwaita}"
-
     local quick=0 began pid
     while :; do
         began=$SECONDS
-        "$QS" -p "$DIR" > "$RUN/log" 2>&1 9>&- &
+        noctalia > "$RUN/log" 2>&1 9>&- &
         pid=$!
-        echo "$pid" > "$RUN/qs.pid"
-        # shell.qml writes "ready" once everything has loaded; one that never does (a config error
-        # leaves Quickshell running with nothing on screen) is as good as crashed
+        echo "$pid" > "$RUN/shell.pid"
+        # up once it answers; one that never does is as good as crashed
         (
             for (( i = 0; i < ${MK_SHELL_TIMEOUT:-20} * 5; i++ )); do
-                [[ -e "$RUN/ready" ]] && exit
                 kill -0 "$pid" 2> /dev/null || exit
+                if timeout 2 noctalia msg notification-dnd-status > /dev/null 2>&1; then
+                    : > "$RUN/ready"
+                    exit
+                fi
                 sleep 0.2
             done
             kill "$pid" 2> /dev/null
@@ -102,7 +112,7 @@ start() {
         local waiter=$!
         wait "$pid"
         kill "$waiter" 2> /dev/null
-        rm -f "$RUN/ready" "$RUN/qs.pid"
+        rm -f "$RUN/ready" "$RUN/shell.pid"
         # leaving the session, stopped by you, or switched to the simple desktop
         [[ -e "$RUN/stop" ]] && { rm -f "$RUN/stop"; return 0; }
         hyprctl version > /dev/null 2>&1 || return 0
@@ -115,7 +125,7 @@ start() {
         cp -f "$RUN/log" "$RUN/crash.log" 2> /dev/null
         if (( quick >= 3 )); then
             simple
-            say_simple "The MK shell stopped three times in a row."
+            say_simple "Noctalia stopped three times in a row."
             return 0
         fi
         sleep 0.5
@@ -123,7 +133,7 @@ start() {
 }
 
 restart() {
-    if [[ -e "$RUN/qs.pid" ]]; then
+    if [[ -e "$RUN/shell.pid" ]]; then
         : > "$RUN/restart"
         stop_shell
     else
@@ -133,16 +143,33 @@ restart() {
 
 open_panel() {
     if [[ -e "$RUN/ready" ]]; then
-        ipc toggle "$1"
-        return
+        case "$1" in
+            overview | card | split) exec noctalia msg panel-toggle "mk/edition:$1" ;;
+            clipboard) exec noctalia msg panel-toggle mk/edition:clips ;;
+            wallpapers) exec noctalia msg panel-toggle mk/edition:walls ;;
+            shortcuts) exec noctalia msg panel-toggle mk/edition:keys ;;
+            launcher) exec noctalia msg panel-toggle launcher ;;
+            emoji) exec noctalia msg panel-toggle launcher /emo ;;
+            quick) exec noctalia msg panel-toggle control-center ;;
+            calendar) exec noctalia msg panel-toggle control-center calendar ;;
+            power) exec noctalia msg panel-toggle session ;;
+            switcher) exec noctalia msg window-switcher hold ;;
+            switcher-back) exec noctalia msg window-switcher hold reverse ;;
+            pulse) exec "$BIN/mk-hypr-pulse" --open ;;
+            *) echo "mk-hypr-shell: no panel called $1" >&2; exit 2 ;;
+        esac
     fi
     # the simple desktop's version of the same thing
     case "$1" in
         launcher | overview) exec hyprlauncher ;;
-        quick | calendar | island) exec swaync-client -t -sw ;;
+        quick | calendar | card) exec swaync-client -t -sw ;;
         clipboard) exec "$BIN/mk-hypr-clip" menu ;;
         pulse) exec "$BIN/mk-hypr-pulse" --open ;;
         power) exec hyprshutdown ;;
+        switcher | switcher-back)
+            [[ "$1" == switcher ]] && next=true || next=false
+            exec hyprctl eval "hl.dispatch(hl.dsp.window.cycle_next({ next = $next })); hl.dispatch(hl.dsp.window.alter_zorder({ mode = \"top\" }))"
+            ;;
         *) notify-send -a "MK" -e "Not available" "The simple desktop has no $1 panel." ;;
     esac
 }
@@ -160,7 +187,7 @@ case "${1:-}" in
         simple
         ;;
     open) open_panel "${2:?which panel?}" ;;
-    dnd) if [[ -e "$RUN/ready" ]]; then ipc toggleDnd; else exec swaync-client -d -sw; fi ;;
+    dnd) if [[ -e "$RUN/ready" ]]; then msg notification-dnd-toggle; else exec swaync-client -d -sw; fi ;;
     status) if [[ -e "$RUN/ready" ]]; then echo ready; elif [[ -e "$RUN/simple" ]]; then echo simple; else echo stopped; fi ;;
     log) cat "$RUN/log" 2> /dev/null; [[ -e "$RUN/crash.log" ]] && { echo "--- last crash"; cat "$RUN/crash.log"; } ;;
     *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

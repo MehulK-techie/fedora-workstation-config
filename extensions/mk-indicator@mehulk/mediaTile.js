@@ -380,10 +380,10 @@ export class MediaTile {
             (n === this._current && (title(n) === this._meta.title || skipped));
         const playing = names.filter(n => info[n].PlaybackStatus === 'Playing' && steady(n));
         const pausedFor = n => now - this._seen.get(n).since;
-        const paused = names.filter(n => info[n].PlaybackStatus === 'Paused' && pausedFor(n) < PAUSED_LINGER_MS &&
-            (!browser(n) || (n === this._current && title(n) === this._meta.title)));
+        const paused = names.filter(n => info[n].PlaybackStatus === 'Paused' && (this._attended || pausedFor(n) < PAUSED_LINGER_MS) &&
+            (!browser(n) || this._attended || (n === this._current && title(n) === this._meta.title)));
         // look again when the newest pause runs out, so the tile goes without waiting for a signal
-        if (paused.length && !this._lingerId) {
+        if (paused.length && !this._lingerId && !this._attended) {
             const left = Math.min(...paused.map(n => PAUSED_LINGER_MS - pausedFor(n)));
             this._lingerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(left) + 100, () => {
                 this._lingerId = 0;
@@ -562,6 +562,8 @@ export class MediaTile {
             });
         }
         const keep = playing || this._button.menu.isOpen || gap > 0;
+        Main.panel._mkControlCard?.media(known ? {title: this._meta.title, artist: this._meta.artist, playing,
+            art: this._hasArt ? this._artStyle : '', lengthUs: this._meta.length} : null);
         view?.update(known && keep ? {title: this._meta.title, artist: this._meta.artist, art: this._hasArt ? this._artStyle : '',
             playing, busName: this._current, lengthUs: this._meta.length, volume: this._meta.volume} : null);
         this._showTile(!view && known && this._status !== 'Stopped');
@@ -570,6 +572,26 @@ export class MediaTile {
     // the capsule's buttons, and a click on it: the full player, hanging from ACTOR
     control(method) {
         this._call(method);
+    }
+
+    // the engine's control card, while it's open: a paused player stays (else it's let go after a moment)
+    attend(on) {
+        this._attended = on;
+        if (this._button)
+            this._choose();
+    }
+
+    // where the song is, in microseconds (null: the player doesn't say)
+    position(cb) {
+        if (this._current && !this._locked)
+            this._get(this._current, 'Position', cb);
+        else
+            cb(null);
+    }
+
+    seekTo(fraction) {
+        this._slider.value = fraction;
+        this._seek();
     }
 
     openPlayer(actor) {
@@ -999,6 +1021,7 @@ export class MediaTile {
         if (Main.panel._mkMediaSource === this)
             delete Main.panel._mkMediaSource;
         Main.panel._mkNowPlaying?.update(null);
+        Main.panel._mkControlCard?.media(null);
         for (const id of ['_nameId', '_propsId']) {
             if (this[id])
                 this._bus.signal_unsubscribe(this[id]);

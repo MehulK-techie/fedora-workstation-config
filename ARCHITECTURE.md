@@ -44,10 +44,10 @@ assets/                  launchers, icons, polkit policies and rules, root helpe
 scripts/                 verify.sh, lint.sh, setup-*.sh (setup-hyprland.sh: the optional Hyprland session), repair-*.sh ...
 hyprland/                the optional Hyprland 0.57 session (docs/HYPRLAND.md), installed by scripts/sync-hyprland.sh
   hypr/                  hyprland.lua, hyprlock, hypridle, hyprpaper
-  shell/                 the bar, dock, panels and island: QML for Quickshell; services/ hold the state
-  bin/mk-hypr-*          helpers (shell, session, radio, clip, shot, doctor ...)
+  noctalia/              Noctalia (the shell) as MK Edition: mk.toml.in, palettes/, plugin/ (one file a panel)
+  bin/mk-hypr-*          helpers (shell, session, clip, shot, window, doctor ...)
   waybar/ swaync/ dock/  the simple desktop, used when the shell can't run
-  tests/                 validate.sh (offline), shell-load.sh (every panel, headless), fedora.sh (CI)
+  tests/                 validate.sh (offline), noctalia-load.sh (every panel, headless), fedora.sh (CI)
 tests/                   unit tests (stdlib unittest); gui/ (the apps in headless windows), shell/ (both
                          extensions in a private GNOME Shell, sync.sh in a throwaway home), js/
 docs/                    user guides, internals, REGRESSION-CHECKLIST.md; archive/ (old, not maintained)

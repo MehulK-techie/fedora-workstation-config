@@ -1,0 +1,77 @@
+#!/usr/bin/python3 -I
+"""mk-hypr-apps: every app you can start, as JSON, for the overview's search.
+
+  [{"id": "org.gnome.Nautilus", "name": "Files", "words": "folder manager explore disk"}, ...]
+
+What the desktop entry spec asks of a launcher: entries in your own ~/.local/share win over the
+system's, hidden ones and ones for another desktop are left out. `gtk-launch ID` starts one.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+DATA = [Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")]
+DATA += [Path(p) for p in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if p]
+DATA += [Path("/var/lib/flatpak/exports/share"), HOME / ".local/share/flatpak/exports/share"]
+DESKTOPS = set((os.environ.get("XDG_CURRENT_DESKTOP") or "Hyprland").split(":"))
+LANG = (os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
+
+
+def entry(path):
+    """The [Desktop Entry] group as a dict, names in your language where the file has them."""
+    out, inside = {}, False
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("["):
+            if inside:
+                break
+            inside = line.strip() == "[Desktop Entry]"
+        elif inside and "=" in line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            out[key.strip()] = value.strip()
+    for key in ("Name", "GenericName", "Keywords"):
+        for lang in (LANG, LANG.split("_")[0]):
+            if lang and f"{key}[{lang}]" in out:
+                out[key] = out[f"{key}[{lang}]"]
+                break
+    return out
+
+
+def names(value):
+    return {n for n in value.split(";") if n}
+
+
+def shown(e):
+    if e.get("Type") != "Application" or "Exec" not in e or not e.get("Name"):
+        return False
+    if e.get("NoDisplay") == "true" or e.get("Hidden") == "true":
+        return False
+    if "OnlyShowIn" in e and not names(e["OnlyShowIn"]) & DESKTOPS:
+        return False
+    return not names(e.get("NotShowIn", "")) & DESKTOPS
+
+
+def main():
+    seen, apps = set(), []
+    for base in DATA:
+        folder = base / "applications"
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("*.desktop"):
+            ident = str(path.relative_to(folder)).replace("/", "-").removesuffix(".desktop")
+            if ident in seen:
+                continue
+            seen.add(ident)
+            try:
+                e = entry(path)
+            except OSError:
+                continue
+            if shown(e):
+                words = " ".join([e.get("GenericName", ""), e.get("Keywords", "").replace(";", " ")]).strip()
+                apps.append({"id": ident, "name": e["Name"], "words": words, "icon": e.get("Icon", "")})
+    json.dump(sorted(apps, key=lambda a: a["name"].lower()), sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

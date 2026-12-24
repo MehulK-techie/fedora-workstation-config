@@ -114,7 +114,9 @@ gsettings reset org.gnome.shell.keybindings toggle-message-tray
 gsettings set $KEYS custom-keybindings "$(gsettings get $KEYS custom-keybindings | sed "s|]|, '${MINE/mine/copyq}']|")"
 gsettings set "$KEYS.custom-keybinding:${MINE/mine/copyq}" binding '<Super>v'
 gsettings set "$KEYS.custom-keybinding:${MINE/mine/copyq}" command 'copyq toggle'
-sed -i '/screensaver$/d; / minimize$/d' .config/mk-workstation/shortcuts-applied
+gsettings set $KEYS control-center "['<Super>i']"         # (Settings' key, before the control card)
+gsettings set "$KEYS.custom-keybinding:${MINE/custom-mine/mk-hud}" binding '<Super>slash'
+sed -i '/screensaver$/d; / minimize$/d; / control-card$/d; / shortcuts-hud$/d; / wallpaper-random$/d' .config/mk-workstation/shortcuts-applied
 check "the old keys do clash" eval '! no_clashes > /dev/null'
 check "a sync after that finishes" sync third.log
 check "no two actions on one key after it" no_clashes
@@ -123,6 +125,8 @@ check "Super+Right still tiles" has org.gnome.mutter.keybindings toggle-tiled-ri
 check "Super+H tiles left" has org.gnome.mutter.keybindings toggle-tiled-left '<Super>h'
 check "Minimize has its own key" has $WM minimize '<Super><Shift>h'
 check "Alt+\` switches this app's windows" has $WM switch-group '<Alt>Above_Tab'
+check "Settings moved to Super+, for the control card's Super+I" has $KEYS control-center '<Super>comma'
+check "Super+/ is the shortcuts list's alone" test "$(gsettings get "$KEYS.custom-keybinding:${MINE/custom-mine/mk-hud}" binding)" = "''"
 check "your own shortcut still stays" has "$KEYS.custom-keybinding:$MINE" binding '<Super>F12'
 
 for id in MkNotes MkNotesStudio; do

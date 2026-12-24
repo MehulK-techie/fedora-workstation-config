@@ -1,6 +1,8 @@
 """Notes Studio in a real window: pictures (paste, move, resize, turn, undo), text, saving, tables, journal."""
+import gc
 import math
 import tempfile
+import weakref
 from pathlib import Path
 
 from harness import Gesture, check, load, picture, run, spin
@@ -39,6 +41,53 @@ def contrast(a, b):
         return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
     low, high = sorted((light(a), light(b)))
     return (high + 0.05) / (low + 0.05)
+
+
+def held():
+    """MB of this process's own memory."""
+    return int(Path("/proc/self/smaps_rollup").read_text().split("Private_Dirty:")[1].split()[0]) / 1024
+
+
+def memory(w, vault):
+    """What made python3 grow to gigabytes: pictures of notes left behind, and undo steps."""
+    for i in range(8):
+        picture(vault.attachments / f"shot{i}.png", 3840, 2400)
+    pics = vault.create("", "Screenshots", "".join(f"shot {i}\n![[shot{i}.png]]\n" for i in range(8)))
+    plain = vault.create("", "Plain", "no pictures")
+    w.open_note(pics)
+    spin(3000, lambda: w.canvas_images and w.canvas_images[0]._surf is not None)
+    spin(300)
+    one = weakref.ref(w.canvas_images[0])
+    pixels = [p._surf.get_width() * p._surf.get_height() * 4 for p in w.canvas_images if p._surf]
+    check("a 4K picture is kept at the size it's shown, not at 37 MB", pixels and max(pixels) < 4 * 2**20, pixels)
+    check("pictures far below the window hold no pixels", len(pixels) < len(w.canvas_images),
+          (len(pixels), len(w.canvas_images)))
+    adj = w.page_scroll.get_vadjustment()
+    adj.set_value(w.canvas_images[-1].data["y"] * w.zoom)
+    spin(3000, lambda: w.canvas_images[-1]._surf is not None)
+    check("scrolled to, a picture is there; the first one gave its pixels back",
+          w.canvas_images[-1]._surf is not None and w.canvas_images[0]._surf is None,
+          (adj.get_value(), adj.get_upper(), adj.get_page_size(), [(p.data["y"], p._near, p._surf is not None) for p in w.canvas_images]))
+    w.open_note(plain)
+    spin(400)
+    gc.collect()
+    check("another note: the last one's pictures are gone from memory", one() is None)
+    before = held()
+    for _ in range(4):
+        w.open_note(pics)
+        spin(500)
+        w.open_note(plain)
+        spin(200)
+    check("switching notes back and forth doesn't grow", held() - before < 40, f"{held() - before:.0f} MB")
+    ink = w.ink_canvas.strokes
+    for i in range(120):
+        ink.append({"tool": "pen", "color": "#ffffff", "width": 4.0, "points": [[i + n / 7, n / 3, 0.5] for n in range(200)]})
+        w.save_note_meta()
+    parts = {id(part): len(part) for step in w._journal for part in step[0]}
+    check("120 strokes with undo cost what the ink costs, not 120 pages",
+          sum(parts.values()) < 3 * sum(len(p) for p in w._obj_last), sum(parts.values()))
+    w.undo_all()
+    check("Ctrl+Z takes the last stroke back", len(w.ink_canvas.strokes) == 119)
 
 
 def test(app):
@@ -178,6 +227,7 @@ def test(app):
     w.canvas_images[0].data["angle"] = 45
     w._do_export(TMP / "out.pdf", "pdf")
     check("PDF export", (TMP / "out.pdf").read_bytes()[:4] == b"%PDF")
+    memory(w, vault)
     w.nb_toggle.set_active(True)
     w.list_toggle.set_active(True)
     spin(400)

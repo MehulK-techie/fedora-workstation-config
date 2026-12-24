@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# mk-hypr-state: what the centre card shows, read from the system itself, as "key value" lines.
+#
+#   mk-hypr-state          volume, muted, brightness, power (and the modes there are), wifi, bluetooth,
+#                          dnd, caffeine, output
+#   mk-hypr-state set KEY VALUE     volume or brightness 0-100, power NAME, caffeine true|false
+#
+# Everything here answers in a few milliseconds and nothing starts Python: the card asks every two
+# seconds while it is open, and never when it is closed.
+set -uo pipefail
+export LC_ALL=C
+
+prop() { busctl --system --timeout=1 get-property "$@" 2> /dev/null; }
+POWER=(net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles)
+
+read_all() {
+    local out
+    out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2> /dev/null) \
+        && awk '{ printf "volume %d\nmuted %s\n", $2 * 100 + 0.5, /MUTED/ ? "true" : "false" }' <<< "$out"
+    out=$(brightnessctl -m -c backlight 2> /dev/null) && awk -F, 'NR == 1 { print "brightness", $4 + 0 }' <<< "$out"
+    out=$(prop "${POWER[@]}" ActiveProfile) && { out=${out#s \"}; echo "power ${out%\"}"; }
+    out=$(prop "${POWER[@]}" Profiles) \
+        && echo "powers $(grep -oE '"(power-saver|balanced|performance)"' <<< "$out" | tr -d '"' | sort -u | tr '\n' ' ')"
+    out=$(prop org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled) \
+        && echo "wifi ${out#b }"
+    # any adapter that is powered counts
+    out=$(busctl --system --timeout=1 tree --list org.bluez 2> /dev/null | grep -E '^/org/bluez/hci[0-9]+$' | head -n 1) \
+        && [[ -n "$out" ]] && out=$(prop org.bluez "$out" org.bluez.Adapter1 Powered) && echo "bluetooth ${out#b }"
+    out=$(noctalia msg notification-dnd-status 2> /dev/null) && echo "dnd $(grep -qiE 'on|true|enabled' <<< "$out" && echo true || echo false)"
+    systemctl --user --quiet is-active mk-caffeine.service && echo "caffeine true" || echo "caffeine false"
+    out=$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2> /dev/null | sed -n 's/.*node\.description = "\(.*\)"/\1/p' | head -n 1)
+    [[ -n "$out" ]] && echo "output $out"
+    return 0
+}
+
+case "${1:-}:${2:-}" in
+    :) read_all ;;
+    set:volume) [[ "${3:-}" =~ ^[0-9]{1,3}$ ]] || exit 2; wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; exec wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ "$3%" ;;
+    # (never to black)
+    set:brightness) [[ "${3:-}" =~ ^[0-9]{1,3}$ ]] || exit 2; exec brightnessctl -q -c backlight -n2 set "$(( $3 < 1 ? 1 : $3 ))%" ;;
+    set:power)
+        [[ "${3:-}" =~ ^(power-saver|balanced|performance)$ ]] || exit 2
+        exec busctl --system set-property "${POWER[@]}" ActiveProfile s "$3" ;;
+    # hypridle honours systemd's idle inhibitors, and the unit is the state: nothing to get out of step
+    set:caffeine)
+        systemctl --user stop mk-caffeine.service 2> /dev/null
+        [[ "${3:-}" == true ]] || exit 0
+        exec systemd-run --user --quiet --collect --unit=mk-caffeine \
+            systemd-inhibit --what=idle --who="MK" --why="Caffeine is on" sleep infinity ;;
+    *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

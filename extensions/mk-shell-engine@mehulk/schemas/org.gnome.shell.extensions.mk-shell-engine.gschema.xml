@@ -45,6 +45,21 @@
       <summary>Finder label text</summary>
       <description>Finder, MK, Workspace, your name... Empty: the logo only.</description>
     </key>
+    <key name="control-card" type="as">
+      <default><![CDATA[['<Super>i']]]></default>
+      <summary>Control card</summary>
+      <description>The card under the top bar's centre capsule: a dial (volume, brightness, song, power mode), the record that plays, and eight switches.</description>
+    </key>
+    <key name="shortcuts-hud" type="as">
+      <default><![CDATA[['<Super>slash']]]></default>
+      <summary>Shortcuts and gestures</summary>
+      <description>Every shortcut that works right now, read from the live key bindings, with the mouse and touchpad actions.</description>
+    </key>
+    <key name="wallpaper-random" type="as">
+      <default><![CDATA[['<Shift><Super>w']]]></default>
+      <summary>Shuffle the wallpaper</summary>
+      <description>Another picture from ~/Pictures/Wallpapers and MK's own, at once (Super+W opens the grid to pick one).</description>
+    </key>
     <key name="calendar-quick-add" type="as">
       <default><![CDATA[['<Super><Alt>a']]]></default>
       <summary>Calendar quick add</summary>

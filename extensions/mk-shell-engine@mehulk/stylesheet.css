@@ -73,10 +73,12 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 
 /* The Super+Tab app switcher (modules/appSwitcher.js) */
-.mk-appsw-panel { border-radius: 14px; background-color: rgba(14, 15, 20, 0.80); border: 1px solid rgba(255, 255, 255, 0.10); }
-.mk-appsw-ring { border-width: 1.5px; border-style: solid; border-radius: 12px; }
+.mk-appsw-panel { border-radius: 20px; background-color: rgba(14, 16, 22, 0.88); border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 40px 0 rgba(0, 0, 0, 0.42); }
+.mk-appsw-ring { border-radius: 14px; background-color: rgba(255, 255, 255, 0.12); }
+.mk-appsw-bar { width: 28px; height: 2px; border-radius: 1px; }
 .mk-appsw-title { color: #f2f6ff; font-weight: 600; font-size: 10pt; }
-.mk-appsw-caption { color: rgba(242, 246, 255, 0.72); font-size: 10pt; }
+.mk-appsw-caption { color: rgba(242, 246, 255, 0.86); font-size: 10pt; padding: 4px 12px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.07); }
 .mk-appsw-more { border-radius: 999px; background-color: rgba(255, 255, 255, 0.12); color: rgba(242, 246, 255, 0.85); spacing: 2px; }
 .mk-appsw-count { font-size: 8.5pt; font-weight: 700; font-feature-settings: "tnum"; }
 .mk-appsw-thumb { border-radius: 9px; background-color: rgba(255, 255, 255, 0.05); }

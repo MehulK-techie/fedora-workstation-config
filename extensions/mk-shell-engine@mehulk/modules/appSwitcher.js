@@ -1,6 +1,7 @@
 // MK Shell Engine: the Super+Tab app switcher. One pane of frosted obsidian
-// glass: your apps' 56 px icons with their names, the picked app's window and
-// desktop in a line below, and one highlight that glides between them.
+// glass: your apps' 52 px icons with their names, the picked app's window and
+// desktop in a pill below, and one soft highlight, with a thin line of the accent
+// colour under it, that glides between them.
 //
 // An app with two or more windows has a small count and a chevron under its
 // name. Down (or a click on the chevron) opens the pane downwards with a row
@@ -29,11 +30,11 @@ import { accentRGB } from './colour.js';
 import { throttle } from './wheelMath.js';
 import { moving } from './motion.js';
 
-const ICON = 56, TILE_W = 104, TILE_H = 124, GAP = 6, MARGIN = 18, RADIUS = 14;
+const ICON = 52, TILE_W = 104, TILE_H = 120, GAP = 6, MARGIN = 18, RADIUS = 20;
 const MORE_H = 24;                              // the count and chevron, at the bottom of a tile
-const CAPTION_H = 30;
+const CAPTION_H = 32;
 const THUMB_W = 208, THUMB_MIN = 104, THUMB_GAP = 10, THUMB_TITLE = 26;
-const GLIDE = 120, OPEN = 180;                  // ms, ease-out cubic
+const GLIDE = 110, OPEN = 180;                  // ms, ease-out cubic
 const SWITCHER_GLASS = {sigma: 30, brightness: 0.6};
 
 const proto = AppSwitcherPopup.prototype;
@@ -83,25 +84,35 @@ class AppGrid {
     _build(popup) {
         this._monitor = Main.layoutManager.currentMonitor ?? Main.layoutManager.primaryMonitor;
         const fixed = props => new St.Widget({reactive: false, can_focus: false, layout_manager: new Clutter.FixedLayout(), ...props});
-        this.actor = fixed({style_class: 'mk-appsw-panel', clip_to_allocation: true});
+        this.actor = fixed({style_class: 'mk-appsw-panel'});
+        // (what's on the card is cut at its edges while it opens and closes; the card's shadow isn't)
+        this._inside = fixed({clip_to_allocation: true});
+        this._inside.add_constraint(new Clutter.BindConstraint({source: this.actor, coordinate: Clutter.BindCoordinate.SIZE}));
+        this.actor.add_child(this._inside);
         const [r, g, b] = accentRGB();
-        const ring = () => new St.Widget({reactive: false, can_focus: false, style_class: 'mk-appsw-ring',
-            style: `border-color: rgba(${r},${g},${b},0.9); background-color: rgba(${r},${g},${b},0.18);`});
+        const ring = () => {
+            const pill = new St.Widget({reactive: false, can_focus: false, style_class: 'mk-appsw-ring',
+                layout_manager: new Clutter.BinLayout()});
+            pill.add_child(new St.Widget({style_class: 'mk-appsw-bar', style: `background-color: rgba(${r},${g},${b},0.95);`,
+                x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.END}));
+            return pill;
+        };
         this._apps = fixed();
         this._ring = ring();
         this._apps.add_child(this._ring);
-        this.actor.add_child(this._apps);
+        this._inside.add_child(this._apps);
         this._caption = centred('', 'mk-appsw-caption', {});
-        this.actor.add_child(this._caption);
+        this._inside.add_child(this._caption);
         this._row = fixed({opacity: 0, visible: false});
         this._rowRing = ring();
         this._row.add_child(this._rowRing);
-        this.actor.add_child(this._row);
+        this._inside.add_child(this._row);
 
         Main.uiGroup.add_child(this.actor);
         Main.uiGroup.set_child_above_sibling(this.actor, popup);
         // glass over whatever is behind the card: windows and wallpaper, blurred
-        this._unblur = addWallpaperGlass(this.actor, this.actor, SWITCHER_GLASS, RADIUS + 5, desktopCopy,
+        // (the blur's corners come out smaller than asked for: 7 px more keeps them inside the card's)
+        this._unblur = addWallpaperGlass(this.actor, this.actor, SWITCHER_GLASS, RADIUS + 7, desktopCopy,
             {overOverview: true});
         this._cards = popup._items.map(item => {
             const card = this._card(item);
@@ -130,7 +141,7 @@ class AppGrid {
         icon.style = '-st-icon-style: requested;';        // the app's own colours
         icon.set_position((TILE_W - ICON) / 2, 12);
         card.add_child(icon);
-        card.add_child(centred(item.app.get_name(), 'mk-appsw-title', {x: 6, y: 74, width: TILE_W - 12}));
+        card.add_child(centred(item.app.get_name(), 'mk-appsw-title', {x: 6, y: 70, width: TILE_W - 12}));
         // two or more windows: how many, and that Down opens them
         card._more = new St.BoxLayout({style_class: 'mk-appsw-more', y: TILE_H - MORE_H - 2, width: 40, height: 18,
             x: (TILE_W - 40) / 2});
@@ -522,9 +533,9 @@ export class AppSwitcher {
             return undefined;
         };
 
-        // key repeat (Tab or an arrow held) steps at most once per 75 ms: the highlight glides one
+        // key repeat (Tab or an arrow held) steps at most once per 70 ms: the highlight glides one
         // card at a time instead of racing through four apps faster than it can draw
-        const stepOk = throttle(75);
+        const stepOk = throttle(70);
         const STEPS = [Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab, Clutter.KEY_Left, Clutter.KEY_Right];
         proto._keyPressHandler = function (keysym, action) {
             if (!this._mkEngineOwned || !this._mkAppGrid)

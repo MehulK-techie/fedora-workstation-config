@@ -1,7 +1,7 @@
 // MK window switcher (Alt+Tab and the 3-finger swipe): a compact card in the
 // middle of the screen, not a full-screen overlay. Each window is a small live
-// preview with its app icon, title and which desktop it's on; a ring marks
-// the selected one. It appears at once (no fade, no delay) and the desktop
+// preview with its app icon, title and which desktop it's on; a soft pill with
+// a thin line of the accent colour marks the selected one. It appears at once (no fade, no delay) and the desktop
 // behind stays as it is.
 // Hover a card to select it, click to open it; 1-9 sends the selected window
 // to that desktop without leaving the switcher.
@@ -18,6 +18,8 @@ import { gateEffect, rect } from './geometry.js';
 
 const GAP = 12, PAD = 4, MARGIN = 16;
 const THUMB_W = 280, MAX_COLS = 6;
+const FROST_INSET = 6;          // px, for the card's 20 px corners
+const GLIDE = 110;              // ms, as Super+Tab's
 
 export class WindowGrid {
     constructor(popup) {
@@ -33,16 +35,23 @@ export class WindowGrid {
         // GNOME's switcher holds the input grab, so the pointer is read here,
         // before it's dispatched: hover selects, click opens, a click outside
         // closes. Keys go to GNOME's switcher as always.
-        // Frosted card only: the blur covers the card, not the screen, and runs only while the
-        // card is mapped on the stage.
-        const blur = new Shell.BlurEffect({radius: 24, brightness: 0.8, mode: Shell.BlurMode.BACKGROUND, enabled: false});
-        this.actor.add_effect(blur);
+        // Frosted card only: the blur covers the card, not the screen, and runs only while the card is mapped
+        // on the stage. (A blur has square corners: it sits just far enough inside
+        // the card's round ones, and at full brightness, so its edge doesn't show.)
+        const frost = new St.Widget({reactive: false, x: FROST_INSET, y: FROST_INSET});
+        const blur = new Shell.BlurEffect({radius: 24, brightness: 1, mode: Shell.BlurMode.BACKGROUND, enabled: false});
+        frost.add_effect(blur);
+        frost.add_constraint(new Clutter.BindConstraint({source: this.actor, coordinate: Clutter.BindCoordinate.SIZE,
+            offset: -2 * FROST_INSET}));
         Main.uiGroup.add_child(this.actor);
         Main.uiGroup.set_child_above_sibling(this.actor, popup);
-        this._blurGate = gateEffect(this.actor, blur);
+        this.actor.add_child(frost);
+        this._blurGate = gateEffect(frost, blur);
 
-        this._ring = new St.Widget({style_class: 'mk-switch-ring', reactive: false, can_focus: false});
-        this._paintRing();
+        this._ring = new St.Widget({style_class: 'mk-switch-ring', reactive: false, can_focus: false,
+            layout_manager: new Clutter.BinLayout()});
+        this._ring.add_child(new St.Widget({style_class: 'mk-switch-bar', style: `background-color: rgba(${accentRGB().join(',')},0.95);`,
+            x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.END}));
         this.actor.add_child(this._ring);
         this._layout();
         // (connected last: a card that failed to build leaves no handler behind)
@@ -186,13 +195,7 @@ export class WindowGrid {
         return Clutter.EVENT_STOP;
     }
 
-    _paintRing() {
-        const c = accentRGB().join(',');
-        this._ring.style = `border-radius: 16px; border: 1px solid rgba(${c},0.55);
-            background-color: rgba(${c},0.12);`;
-    }
-
-    // One highlight actor glides to the selected card (140ms); the first
+    // One highlight actor glides to the selected card (GLIDE ms); the first
     // placement and any placement while hidden snaps.
     _placeRing() {
         const card = this._cards?.[this._popup._selectedIndex];
@@ -208,7 +211,7 @@ export class WindowGrid {
         }
         this._ring.remove_all_transitions();
         this._ring.ease({
-            x, y, width: w, height: h, duration: 140,
+            x, y, width: w, height: h, duration: GLIDE,
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
         });
     }

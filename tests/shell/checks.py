@@ -258,6 +258,17 @@ def check_super_tab_windows():
         ok(s.js(f"(g => g._ring.x === g._cards[g._popup._selectedIndex].x)({grid})"), "the highlight isn't on the picked app")
         s.hold("Super_L", False)
         s.wait("Main.modalCount === 0", 3)
+        # Alt+Tab: the same card and highlight
+        look = "(n => [n.get_border_radius(St.Corner.TOPLEFT), n.get_background_color().alpha])({}.get_theme_node())"
+        s.hold("Alt_L")
+        s.key("tab")
+        s.wait("Main.modalCount === 1", 3)
+        s.run("await sleep(300);")
+        panel = "Main.uiGroup.get_children().find(c => c.style_class === 'mk-switch-panel')"
+        ok(s.js(look.format(panel)) == [20, 224], f"Alt+Tab's card: {s.js(look.format(panel))}")
+        ok(s.js(look.format(f"{panel}.get_children().find(c => c.style_class === 'mk-switch-ring')")) == [16, 31], "Alt+Tab's highlight")
+        s.hold("Alt_L", False)
+        s.wait("Main.modalCount === 0", 3)
         quiet(s)
 
 
@@ -634,6 +645,24 @@ def check_focus_ring():
         s.run(place.format("a.width / 2"))
         ok(s.js(f"{ring}.visible && {ring}.y >= global.display.focus_window.get_work_area_current_monitor().y"),
            "the outline of a tiled window reaches into the bar")
+        # its look, live, from the settings
+        key = lambda name, value: s.run(f"Main.extensionManager.lookup('{ENGINE}').stateObj._settings.set_value('{name}', new GLib.Variant({value})); await sleep(300);")
+        border = f"(n => [n.get_border_width(St.Side.LEFT), n.get_border_color(St.Side.LEFT)])({ring}.get_theme_node()).map(v => v.alpha === undefined ? v : [v.red, v.green, v.blue, v.alpha])"
+        width, colour = s.js(border)
+        ok(width == 1 and 60 <= colour[3] <= 90, f"the default isn't a subtle hairline: {width} px, {colour}")
+        key("focus-ring-style", "'s', 'accent'")
+        key("focus-ring-color", "'s', '#5ac8fa'")
+        key("focus-ring-width", "'i', 3")
+        key("focus-ring-opacity", "'i', 80")
+        ok(s.js(border) == [3, [90, 200, 250, 204]], f"the accent border: {s.js(border)}")
+        key("focus-ring-style", "'s', 'glow'")
+        ok(s.js(f"{ring}.get_n_children()") == 5, "no glow")
+        key("focus-ring-style", "'s', 'off'")
+        ok(not s.js(f"{ring}.visible"), "off, and still there")
+        key("focus-ring-style", "'s', 'hairline'")
+        ok(s.js(f"{ring}.visible && {ring}.get_n_children() === 0"), "the hairline didn't come back")
+        s.run("global.display.focus_window.maximize(); await sleep(600);")
+        ok(not s.js(f"{ring}.visible"), "a border on a maximized window")
         quiet(s)
 
 

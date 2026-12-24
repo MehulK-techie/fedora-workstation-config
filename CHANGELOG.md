@@ -2,6 +2,16 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### GNOME, polished for every day
+- **One island.** Click anywhere on the centre capsule and it opens with three tabs: Island (dial, player, six buttons), Calendar (month and that day's tasks) and Notifications (with recent copies). Nothing overlaps, and what Quick Settings already has isn't repeated. Covers and titles slide and fade as the song changes.
+- **Quick Settings reads at a glance:** matte dark tiles when off, solid with white text when on. Night Light's warmth moved into its own menu; the loose slider is gone.
+- **The wallpaper grid keeps its keys** (arrows, Enter, R, /, Esc), makes its small pictures in the background and no longer needs OpenCV. A shuffle never lands on the picture you have, and fades in over 240 ms.
+- **A click on a key in Super+/ changes that key.** Rows of extensions that are off and programs that aren't installed are gone.
+- **The window border is yours:** Off, Subtle hairline (the new default, 1 px), Soft accent or Glow, with colour, width and opacity, live, in MK Settings › Shell & Presets.
+- **Super+Tab and Alt+Tab are one card:** dark, round, with a soft gliding pill.
+- **The Overview is frosted glass:** search bar, folders, tiles, results, page arrows. It's a tint over the wallpaper that's blurred already, so it costs no blur.
+- **Fewer hitches:** copied pictures, the clipboard list, cover art, thumbnails and the battery's state are read and written off the main thread. Windows open in 160 ms and close in 130.
+
 ### Faster, lighter, both desktops
 - **MK Notes and Notes Studio no longer eat memory.** Notes Studio kept every pasted picture at full size, never let go of a note you had left, and wrote whole pictures and ink into each undo step (12 large pictures, five visits: over 1 GB). Pictures are now drawn from copies the size you see, off-screen ones and closed notes are released, and undo shares what didn't change and has a limit.
 - **The Overview has no blur to work out.** The wallpaper is blurred once into a small picture when it changes (`overviewBlur.js`, `softBlur.js`), and the Overview only stretches it. The system monitor, the music bars and the battery pulse wait while the Overview is up.

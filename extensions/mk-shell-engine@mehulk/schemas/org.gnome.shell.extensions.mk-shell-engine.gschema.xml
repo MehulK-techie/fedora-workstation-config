@@ -152,8 +152,8 @@
     </key>
     <key name="wallpaper-shuffle" type="as">
       <default><![CDATA[['<Super>w']]]></default>
-      <summary>Next wallpaper</summary>
-      <description>Shows the next picture from Pictures/Wallpapers (and MK's own) with the contour-trace transition.</description>
+      <summary>Wallpaper grid</summary>
+      <description>Opens the grid of pictures from Pictures/Wallpapers (and MK's own).</description>
     </key>
     <key name="wallpaper-shuffle-minutes" type="i">
       <range min="0" max="1440"/>

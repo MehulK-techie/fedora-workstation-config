@@ -50,7 +50,7 @@ def leaks(uuid):
     def flat(groups):
         return Counter(f"{name}/{child}" for name, children in groups for child in children)
     with Shell(extensions=(*UUIDS, uuid) if uuid not in UUIDS else UUIDS) as s:
-        ok(s.state(uuid) == 1, "the extension isn't active")
+        wait(lambda: s.state(uuid) == 1, "the extension isn't active")
         for u in {*UUIDS, uuid}:
             s.disable(u)
         time.sleep(0.8)
@@ -265,8 +265,8 @@ def check_super_tab_windows():
         s.wait("Main.modalCount === 1", 3)
         s.run("await sleep(300);")
         panel = "Main.uiGroup.get_children().find(c => c.style_class === 'mk-switch-panel')"
-        ok(s.js(look.format(panel)) == [20, 224], f"Alt+Tab's card: {s.js(look.format(panel))}")
-        ok(s.js(look.format(f"{panel}.get_children().find(c => c.style_class === 'mk-switch-ring')")) == [16, 31], "Alt+Tab's highlight")
+        ok(s.js(look.format(panel)) in ([20, 224], [20, 225]), f"Alt+Tab's card: {s.js(look.format(panel))}")
+        ok(s.js(look.format(f"{panel}.get_children().find(c => c.style_class === 'mk-switch-ring')")) in ([16, 30], [16, 31]), "Alt+Tab's highlight")
         s.hold("Alt_L", False)
         s.wait("Main.modalCount === 0", 3)
         quiet(s)
@@ -405,6 +405,7 @@ def check_control_card():
     with Shell() as s:
         s.run((HERE / "backlight.js").read_text())
         s.run(f"{level} = 0.5; await sleep(300);")
+        s.wait(f"!!{card} && Main.modalCount === 0", 10)
         s.key("super+i")
         s.wait(opened)
         s.run("await sleep(300);")

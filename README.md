@@ -69,7 +69,7 @@ log out and in when it tells you to.
 | <img src="docs/assets/screens/notes-editor.jpg" width="420"><br><sub>Notes Studio</sub> | <img src="docs/assets/screens/command-centre.jpg" width="420"><br><sub>MK Command Centre, with a live preview</sub> |
 
 **The desktop.** A dock that steps aside for your windows, a glass top bar with your workspaces and a small system
-monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song show in the clock's capsule; click it (or `Super+I`) for a card with a dial, a player and eight switches. In `Super+Tab`, Down shows an app's windows. Screenshots are taken the
+monitor, and snap layouts on `Super+Z`. Volume, brightness and the current song show in the clock's capsule; click it (or `Super+I`) and it opens: a dial, a player and six buttons, your calendar and tasks, your notifications. In `Super+Tab`, Down shows an app's windows. Screenshots are taken the
 moment you let go, saved and copied.
 
 **Clipboard.** `Super+V` opens your last copies at the text cursor. Copies from password managers are never kept.
@@ -99,7 +99,7 @@ Every feature is listed in [docs/FEATURES.md](docs/FEATURES.md).
 | `Alt+Tab` · `Super+Tab` | Windows · apps |
 | `Super+V` · `Super+.` | Clipboard · emoji |
 | `PrtSc` · `Super+Shift+S` | Whole screen · an area |
-| `Super+I` | The control card: dial, player, switches |
+| `Super+I` | The island: dial, player, calendar, notifications |
 | `Super+E` · `Super+,` · `Super+D` | Files · Settings · desktop |
 | `Super+N` · `Super+C` | Notes · Photo Booth |
 | `Super+W` · `Super+Shift+W` | Pick a wallpaper · shuffle |

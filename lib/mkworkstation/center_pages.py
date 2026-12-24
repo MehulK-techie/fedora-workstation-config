@@ -44,7 +44,7 @@ MODULES = [
     ("colorPicker", "Colour picker", "The eyedropper in the top bar"),
     ("glassControls", "Glass controls", "Frost and tint for the shell's glass"),
     ("deepFocus", "Deep Focus", "Super+Alt+F: DND, quiet dock, paused wallpaper"),
-    ("wallpaperShuffle", "Wallpaper shuffle", "Super+W, with the contour transition"),
+    ("wallpaperShuffle", "Wallpaper shuffle", "Super+W picks one, Super+Shift+W shows the next"),
     ("liveWallpaper", "Live wallpaper", "A video as the desktop (when the lock screen suite isn't playing it)"),
     ("snip", "Area screenshots", "Fresh selection, taken on release"),
     ("screenshotActions", "Screenshot actions", "Annotate, OCR, Open Folder on the notification"),

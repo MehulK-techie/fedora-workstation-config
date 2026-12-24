@@ -20,6 +20,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { isWallpaperWindow, restoreActor } from './wallpaperWindow.js';
 import { MAGIC_LAMP, isActive, watch } from './conflicts.js';
+import { moving } from './motion.js';
 
 const MINIMIZE = 220, UNMINIMIZE = 220, DISSOLVE = 60;   // ms (ease-out cubic)
 
@@ -90,7 +91,7 @@ export class MagicLamp {
 
     _fits(actor) {
         const win = actor.meta_window;
-        return win && St.Settings.get().enable_animations && actor.get_texture?.() && !win.is_monitor_sized() &&
+        return win && moving() && actor.get_texture?.() && !win.is_monitor_sized() &&
             [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG].includes(win.window_type) &&
             actor.width > 0 && actor.height > 0;
     }

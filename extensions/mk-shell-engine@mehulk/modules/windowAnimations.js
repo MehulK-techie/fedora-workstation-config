@@ -17,6 +17,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { BURN_MY_WINDOWS, isActive, watch } from './conflicts.js';
 import { isWallpaperWindow, restoreActor } from './wallpaperWindow.js';
+import { moving } from './motion.js';
 
 const OPEN = 220, CLOSE = 130, FADE_IN = 100;   // ms: opening eases out (cubic) over 220
 const SAFETY = 400;                             // ms after a window opens: it must be whole and visible
@@ -85,7 +86,7 @@ export class WindowAnimations {
 
     _fits(actor) {
         const win = actor.meta_window;
-        return win && St.Settings.get().enable_animations && TYPES.includes(win.window_type) &&
+        return win && moving() && TYPES.includes(win.window_type) &&
             !win.is_monitor_sized() && !Main.overview.visible && actor.width > 0 && actor.height > 0;
     }
 

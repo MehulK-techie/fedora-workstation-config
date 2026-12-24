@@ -27,6 +27,7 @@ import { addWallpaperGlass, desktopCopy } from './blur.js';
 import { rect } from './geometry.js';
 import { accentRGB } from './colour.js';
 import { throttle } from './wheelMath.js';
+import { moving } from './motion.js';
 
 const ICON = 56, TILE_W = 104, TILE_H = 124, GAP = 6, MARGIN = 18, RADIUS = 14;
 const MORE_H = 24;                              // the count and chevron, at the bottom of a tile
@@ -211,7 +212,7 @@ class AppGrid {
 
     _glide(ring, to, instant) {
         ring.remove_all_transitions();            // (it carries on from where it is)
-        if (instant || !St.Settings.get().enable_animations)
+        if (instant || !moving())
             ring.set_position(to.x, to.y);
         else
             ease(ring, {x: to.x, y: to.y});

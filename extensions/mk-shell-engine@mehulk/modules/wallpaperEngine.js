@@ -25,6 +25,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import { WallpaperGrid } from './wallpaperGrid.js';
 import { addKey, removeKey } from './keys.js';
+import { moving } from './motion.js';
 
 const HELPER = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mk-wallpaper']);
 const STAGE1 = 300, STAGE2 = 380, HOLD = 700, OUT = 300;
@@ -216,7 +217,7 @@ export class WallpaperEngine {
 
     _transition(info) {
         const layer = Main.layoutManager._backgroundGroup;
-        if (!St.Settings.get().enable_animations || !layer) {
+        if (!moving() || !layer) {
             this._apply(info.path);
             this._busy = false;
             this._notice(info.name);

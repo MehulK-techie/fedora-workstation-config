@@ -597,7 +597,7 @@
 .mk-deck .mk-deck-side { width: 398px; height: 414px; spacing: 10px; }
 .mk-deck .datemenu-calendar-column { width: 348px; }
 .mk-deck .mk-deck-agenda { width: 466px; }
-.mk-deck .calendar .calendar-day { width: 38px; height: 38px; margin: 2px 4px; }
+.mk-deck .calendar .calendar-day { width: 36px; height: 36px; margin: 1px 5px; }
 .mk-deck .datemenu-today-button .day-label { color: rgb(164, 171, 232); }
 .mk-deck .datemenu-today-button .date-label { color: #f2f6ff; }
 .mk-deck .calendar { margin: 0; padding: 6px 8px; }

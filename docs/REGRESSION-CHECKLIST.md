@@ -42,6 +42,10 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
 | One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py`, `shell/sync.sh` | `Super+L` locks |
+| Wallpaper keys leaked, or a shuffle showed the same picture | `wallpaper_keys`, `wallpaper_shuffle` | Super+W: arrows, Enter; Super+Shift+W three times |
+| Calendar and notifications ran into each other | `island_tabs` | Click the date, then each tab |
+| Super+Shift+Right kept the window here | `move_to_workspace` | On the last workspace, twice |
+| The Overview's search bar and folders were flat grey | `overview_glass` | Super, type "set", open a folder |
 | The shortcuts list showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, then change a key and look again |
 | `Ctrl+Alt+←/→` taken from Zen | `test_shortcuts.py` | Switch Zen's workspaces with it |
 | A sync switched off your own extensions or erased your shortcuts | `shell/sync.sh` | |

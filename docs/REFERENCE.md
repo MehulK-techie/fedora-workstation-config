@@ -15,7 +15,7 @@ Every command, file and format. How the parts fit together is in
 | `mk restore [FILE]` | Restore the settings snapshot taken before the last sync |
 | `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock |
 | `mk face [--models N] [--user NAME] [--tune-only]` | Face unlock wizard (sudo) |
-| `mk shortcuts` | Shortcuts window (Super+/ lists them; Change… opens this) |
+| `mk shortcuts` | Shortcuts window (Super+/ lists them; a click on one opens it here) |
 | `mk note "TEXT" [WHEN]` | Add a Companion note; the first line is its title |
 | `mk task "TEXT" [WHEN]` | Add a Companion task |
 | `mk remind "TEXT" WHEN` | Add a task with a reminder |
@@ -30,7 +30,7 @@ Every command, file and format. How the parts fit together is in
 | `mk power [status\|comfort\|quiet\|performance\|smart on\|off\|boot PROFILE]` | Power profiles on laptops (config.json `power`) |
 | `mk screensaver [on \| off \| show [SCENE] \| scene NAME \| delay SECONDS \| list]` | Screensaver scenes when you step away |
 | `mk welcome variety on\|off` · `birthday [YYYY-]MM-DD` · `lines` | A different greeting each time; a birthday greeting and countdown; edit your own lines |
-| `mk wallpaper [next \| set FILE \| list]` | The still wallpaper: Pictures/Wallpapers, the pictures directly in Pictures, then MK's own six (`Super+W` opens the 3 x 3 grid to pick one; `random` takes any one; with the contour-trace transition; `wallpaper-shuffle-minutes` shuffles on a timer) |
+| `mk wallpaper [next \| set FILE \| list]` | The still wallpaper: Pictures/Wallpapers, the pictures directly in Pictures, then MK's own six (`Super+W` opens the 3 x 3 grid to pick one; `random` takes any one, with a 240 ms fade; `wallpaper-shuffle-minutes` shuffles on a timer) |
 | `mk accent [auto \| #rrggbb \| system on\|off \| status]` | Accent colour: from the wallpaper, or fixed; also sets GNOME's accent |
 | `mk rename "NAME" [TAG]` | Rename MK's windows, notifications and top-bar tag |
 | `mk lock app NAME` · `mk unlock app NAME` | The app's launcher asks for your fingerprint or password before it starts (polkit `auth_self`) · stop asking |

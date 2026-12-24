@@ -29,7 +29,7 @@ There are two ways to customize:
 | Media tile | `MEDIA=off`, `TICKER=off` or `PLAYERS=spotify` in `~/.config/mk-workstation/media.conf`; or the Spotify only switch under More | `config/media.conf` |
 | Zen Browser look | your own lines in the profile's `chrome/userChrome.css`, outside the MK block | `config/browser/zen-userChrome.css` |
 | Browser touchpad prefs | your profile's `user.js`, outside the MK block | `config/browser/user.js` |
-| Keyboard shortcuts | Super+/ › Change… › click a shortcut | `config/shortcuts.conf` |
+| Keyboard shortcuts | Super+/ › click a shortcut | `config/shortcuts.conf` |
 | Your own command shortcuts | Super+/ › Change… › **+** | `config/shortcuts.conf` (`custom:` lines) |
 | Apps installed | Install them, then `mk save` | `apps/dnf-packages.txt`, `apps/flatpaks.txt` |
 | Extensions and their settings | Extension Manager, then `mk save` | `config/enabled-extensions.txt`, `config/extension-settings/` |
@@ -65,7 +65,7 @@ SHORT=RW
 
 ## Shortcuts
 
-Press **Super+/**, then **Change…**. Every shortcut is listed with its status:
+Press **Super+/** and click a shortcut, or **Change…** for all of them. Every shortcut is listed with its status:
 
 | Mark | Meaning |
 | :--- | :--- |

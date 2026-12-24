@@ -1,36 +1,44 @@
 // MK Shell Engine: Quick Settings as a bento grid. GNOME's menu, its toggles
 // and sliders stay as they are (and whatever other extensions add to it); the
-// engine restyles them: a wider menu so no toggle title is cut short, rounded
-// dark cards that light up in your accent colour when on, thicker slider
-// tracks, and frosted glass over what's behind while it's open. All the look
+// engine restyles them: a wider menu so no toggle title is cut short, matte dark
+// tiles that are solid slate-indigo when on, sliders of one size, and frosted
+// glass over what's behind while it's open. All the look
 // is in stylesheet.css under .mk-bento, so switching the engine off restores
 // GNOME's at once.
 //
 // It also leaves out what you rarely need there (qs-hidden): by default Dark
 // Style and the Welcome light toggle (never the battery: GNOME shows the top
-// bar's battery icon only while that tile is there), so the toggles are a clean 2 x 4: Wi-Fi,
-// Bluetooth, Power Mode, Night Light, Do Not Disturb, Airplane Mode, Microphone
-// (the engine's own) and Caffeine (when installed), in that order. (The live wallpaper's
+// bar's battery icon only while that tile is there), so the toggles are a clean 2 x 3: Wi-Fi,
+// Bluetooth, Power Mode, Night Light (the engine's own: its menu holds the warmth), Airplane
+// Mode and Microphone (the engine's own), in that order. Do Not Disturb, Deep Focus and Caffeine
+// are in the island (controlCard.js); with that module off they're here again. (The live wallpaper's
 // sound needs no tile: it's heard only on the bare desktop; MK Command Centre sets it.)
 // The header row keeps the battery and the Settings gear, plus a button for MK Command
 // Centre; GNOME's screenshot, lock and power buttons leave it (Lock and power live in the
 // Finder menu; screenshots on Print and Super+Shift+S).
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { track, usable } from './base.js';
-import { QuickSlider, QuickToggle, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import { QuickMenuToggle, QuickSlider, QuickToggle, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import { Slider } from 'resource:///org/gnome/shell/ui/slider.js';
+import { readJson } from './files.js';
 import { suiteSettings } from './notifyCenter.js';
 import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
 
 // The grid's order, two by two: Wi-Fi, Bluetooth / Power Mode, Night Light /
-// Do Not Disturb, Airplane Mode / Microphone, Caffeine. (What else is there
+// Airplane Mode, Microphone / Do Not Disturb, Caffeine. (What else is there
 // follows; whatever isn't there is skipped.)
-const ORDER = ['NMWirelessToggle', 'BluetoothToggle', 'PowerProfilesToggle', 'NightLightToggle',
-    'DoNotDisturbToggle', 'RfkillToggle', 'MkMicToggle', 'MkWallpaperBgPlayToggle', 'CaffeineToggle'];
+const ORDER = ['NMWirelessToggle', 'BluetoothToggle', 'PowerProfilesToggle', 'MkNightLightToggle',
+    'NightLightToggle', 'RfkillToggle', 'MkMicToggle', 'DoNotDisturbToggle', 'MkWallpaperBgPlayToggle', 'CaffeineToggle'];
+// what the island's own actions switch (their tiles stay, unseen: the actions press them)
+const ON_THE_ISLAND = ['DoNotDisturbToggle', 'CaffeineToggle', 'MkDeepFocusToggle'];
+const named = (qs, name) => qs.menu._grid?.get_children().find(c => c.constructor.name === name || c.constructor.$gtype?.name === name);
 // the header row's buttons that leave (GNOME's own classes)
 // (Screenshot, Settings and Lock stay; Shut Down lives in the Finder menu)
 const HEADER_GONE = /ShutdownItem/;
@@ -43,6 +51,44 @@ const BgPlayToggle = GObject.registerClass({GTypeName: 'MkWallpaperBgPlayToggle'
             toggleMode: true});
         this.accessible_name = 'Wallpaper background play';
         settings.bind('wallpaper-background-play', this, 'checked', Gio.SettingsBindFlags.DEFAULT);
+    }
+});
+
+// Night Light: GNOME's tile has no menu, so its warmth had nowhere to go. This one does the same (the
+// same setting) and holds the warmth, 4700 K (cool, left) to 1700 K (warm, right), in its menu.
+const NightLightToggle = GObject.registerClass({GTypeName: 'MkNightLightToggle'}, class NightLightToggle extends QuickMenuToggle {
+    constructor() {
+        super({title: 'Night Light', iconName: 'night-light-symbolic', toggleMode: true});
+        this.menuButtonAccessibleName = 'Night Light warmth';
+        this._color = new Gio.Settings({schema_id: 'org.gnome.settings-daemon.plugins.color'});
+        this._color.bind('night-light-enabled', this, 'checked', Gio.SettingsBindFlags.DEFAULT);
+        global.backend.get_monitor_manager().bind_property('night-light-supported', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
+        this.menu.setHeader('night-light-symbolic', 'Night Light');
+        const row = new PopupMenu.PopupBaseMenuItem({activate: false, hover: false, can_focus: false, style_class: 'mk-warmth'});
+        const end = text => new St.Label({text, style_class: 'mk-warmth-end', y_align: Clutter.ActorAlign.CENTER});
+        this._warmth = new Slider(0);
+        this._warmth.set({accessible_name: 'Warmth', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        row.add_child(end('Cool'));
+        row.add_child(this._warmth);
+        row.add_child(end('Warm'));
+        this.menu.addMenuItem(row);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this.menu.addSettingsAction('Display Settings', 'gnome-display-panel.desktop');
+        this._warmth.connect('notify::value', () => {
+            if (!this._syncing)
+                this._color.set_uint('night-light-temperature', Math.round(4700 - this._warmth.value * 3000));
+        });
+        for (const key of ['night-light-temperature', 'night-light-enabled'])
+            this._color.connectObject(`changed::${key}`, () => this._sync(), this);
+        this._sync();
+    }
+
+    _sync() {
+        const kelvin = this._color.get_uint('night-light-temperature');
+        this._syncing = true;
+        this._warmth.value = Math.clamp((4700 - kelvin) / 3000, 0, 1);
+        this._syncing = false;
+        this.subtitle = this._color.get_boolean('night-light-enabled') ? `${kelvin} K` : null;
     }
 });
 
@@ -141,10 +187,10 @@ export class ControlCenter {
         const grid = this._qs.menu._grid;
         if (grid)
             this._ids.push([grid, grid.connect('child-added', () => this._queuePrune())]);
-        // the microphone toggle (a quick-settings indicator of its own, no top bar icon)
+        // the microphone and Night Light toggles (a quick-settings indicator of its own, no top bar icon)
         try {
             this._mic = new SystemIndicator();
-            this._mic.quickSettingsItems.push(new MicToggle());
+            this._mic.quickSettingsItems.push(new MicToggle(), new NightLightToggle());
             const suite = suiteSettings();
             if (suite?.settings_schema.has_key('wallpaper-background-play') && suite.get_string('desktop-wallpaper-path'))   // (live wallpaper off: no toggle)
                 this._mic.quickSettingsItems.push(new BgPlayToggle(suite));
@@ -214,20 +260,18 @@ export class ControlCenter {
         this._placeWallSlider();
     }
 
-    _syncWallVisible() {
+    async _syncWallVisible() {
         const s = this._wallSettings, slider = this._wallSlider;
         if (!s || !slider)
             return;
         const path = s.get_string('desktop-wallpaper-path').replace(/^~(?=\/)/, GLib.get_home_dir());
-        let audible = false;
-        if (s.get_boolean('desktop-audio-enabled') && path) {
-            try {
-                const [, bytes] = this._wallState.load_contents(null);
-                const info = JSON.parse(new TextDecoder().decode(bytes));
-                audible = info.path === path && info.audio === true;
-            } catch {}                                   // (no player yet: nothing to hear)
+        if (!s.get_boolean('desktop-audio-enabled') || !path) {
+            slider.visible = false;
+            return;
         }
-        slider.visible = audible;
+        const info = await readJson(this._wallState.get_path(), {});     // (no player yet: nothing to hear)
+        if (this._wallSlider === slider)
+            slider.visible = info.path === path && info.audio === true;
     }
 
     _placeWallSlider() {
@@ -289,13 +333,13 @@ export class ControlCenter {
         if (!grid)
             return;
         const kids = grid.get_children();
-        const named = ORDER.map(name => kids.find(c => c.constructor.name === name ||
-            c.constructor.$gtype?.name === name || c.get_children?.().some(k => k.constructor.name === name)))
+        const tiles = ORDER.map(name => kids.find(c => c.constructor.name === name ||
+            c.constructor.$gtype?.name === name))
             .filter(Boolean);
-        if (!named.length)
+        if (!tiles.length)
             return;
-        const start = Math.min(...named.map(c => kids.indexOf(c)));
-        named.forEach((child, i) => {
+        const start = Math.min(...tiles.map(c => kids.indexOf(c)));
+        tiles.forEach((child, i) => {
             if (grid.get_child_at_index(start + i) !== child)
                 grid.set_child_at_index(child, start + i);
         });
@@ -303,10 +347,12 @@ export class ControlCenter {
 
     _prune() {
         this._restore();
-        for (const name of this._settings.get_strv('qs-hidden')) {
-            const item = ITEMS[name]?.(this._qs);
-            if (!item)
-                continue;
+        const elsewhere = Main.panel._mkControlCard ? [...ON_THE_ISLAND] : [];
+        if (named(this._qs, 'MkNightLightToggle'))
+            elsewhere.push('NightLightToggle');
+        const gone = [...this._settings.get_strv('qs-hidden').map(name => ITEMS[name]?.(this._qs)),
+            ...elsewhere.map(name => named(this._qs, name))];
+        for (const item of new Set(gone.filter(Boolean))) {
             // (WelcomeToggle belongs to mk-indicator, which destroys it whenever it stops:
             // tracked, so nothing here touches it after that)
             track(item);
@@ -391,7 +437,12 @@ export class ControlCenter {
     _destroyRest(step) {
         if (this._mic) {
             step('microphone', () => {
-                this._mic.quickSettingsItems.forEach(item => usable(item) && item.destroy());
+                this._mic.quickSettingsItems.forEach(item => {
+                    if (!usable(item))
+                        return;
+                    item.menu?.destroy();            // (it's in the panel's overlay: it doesn't go with its tile)
+                    item.destroy();
+                });
                 this._mic.destroy();
             });
             this._mic = null;

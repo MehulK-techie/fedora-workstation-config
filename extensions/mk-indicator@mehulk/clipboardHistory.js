@@ -29,6 +29,7 @@ import Shell from 'gi://Shell';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { removeLater, writeBytes } from './files.js';
 import { addKey, removeKey } from './keys.js';
 import { rect } from './geometry.js';
 // a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
@@ -150,6 +151,12 @@ export class ClipboardHistory {
 
     destroy() {
         this._clearTimers();
+        this._gone = true;
+        if (this._saving) {                          // (what's still being written, now: nothing copied is lost)
+            try {
+                GLib.file_set_contents(STORE, JSON.stringify(this._items));
+            } catch {}
+        }
         if (this._ownerId)
             this._selection.disconnect(this._ownerId);
         this._ownerId = 0;
@@ -238,15 +245,33 @@ export class ClipboardHistory {
             const unpinned = this._items.filter(i => !i.pinned);
             const drop = new Set(unpinned.slice(KEEP).map(i => i.id));
             for (const item of this._items.filter(i => drop.has(i.id) && i.image)) {
-                removeFile(item.image);
-                removeFile(this._thumbPath(item));
+                removeLater(item.image);
+                removeLater(this._thumbPath(item));
             }
             this._items = this._items.filter(i => !drop.has(i.id));
             this._version++;
-            GLib.file_set_contents(STORE, JSON.stringify(this._items));
+            this._write();
         } catch (e) {
             console.warn(`mk-indicator: clipboard history: ${e.message}`);
         }
+    }
+
+    // the list to disk, off the main thread: one write at a time, and once more when it changed meanwhile
+    async _write() {
+        if (this._saving) {
+            this._again = true;
+            return;
+        }
+        this._saving = true;
+        do {
+            this._again = false;
+            try {
+                await writeBytes(STORE, new TextEncoder().encode(JSON.stringify(this._items)));
+            } catch (e) {
+                console.warn(`mk-indicator: clipboard history: ${e.message}`);
+            }
+        } while (this._again && !this._gone);
+        this._saving = false;
     }
 
     // the entry picked from the history (here or on the calendar's shelf) a moment ago?
@@ -366,30 +391,46 @@ export class ClipboardHistory {
             return;
         }
         this._thumbBusy = true;
-        let stream;
-        try {
-            stream = Gio.File.new_for_path(item.image).read(null);
-        } catch (e) {
-            this._thumbBusy = false;
-            this._nextThumb();
-            return;
-        }
         this._thumbCancel ??= new Gio.Cancellable();
-        GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, THUMB_W, THUMB_W, true, this._thumbCancel, (_s, res) => {
+        Gio.File.new_for_path(item.image).read_async(GLib.PRIORITY_LOW, this._thumbCancel, (file, res) => {
             try {
-                const pix = GdkPixbuf.Pixbuf.new_from_stream_finish(res);
-                // Deleted (or cleared) while it was decoding: write nothing.
-                if (this._items.includes(item) && GLib.file_test(item.image, GLib.FileTest.EXISTS)) {
-                    pix.savev(this._thumbPath(item), 'png', [], []);
-                    this._forget(item);  // its card is rebuilt with the thumbnail
-                }
+                this._shrink(item, file.read_finish(res));
             } catch (e) {
-                // a picture GdkPixbuf can't read keeps the plain card
+                this._thumbDone();
             }
-            stream.close(null);
-            this._thumbBusy = false;
-            if (!this._thumbCancel?.is_cancelled())
-                this._nextThumb();
+        });
+    }
+
+    _thumbDone() {
+        this._thumbBusy = false;
+        if (!this._thumbCancel?.is_cancelled())
+            this._nextThumb();
+    }
+
+    _shrink(item, stream) {
+        GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, THUMB_W, THUMB_W, true, this._thumbCancel, (_s, res) => {
+            stream.close_async(GLib.PRIORITY_LOW, null, null);
+            let pix;
+            try {
+                pix = GdkPixbuf.Pixbuf.new_from_stream_finish(res);
+            } catch (e) {
+                this._thumbDone();       // (a picture GdkPixbuf can't read keeps the plain card)
+                return;
+            }
+            // Deleted (or cleared) while it was decoding: write nothing.
+            if (!this._items.includes(item)) {
+                this._thumbDone();
+                return;
+            }
+            const [, png] = pix.save_to_bufferv('png', ['compression'], ['1']);     // (card size: a millisecond or two)
+            writeBytes(this._thumbPath(item), png).then(() => {
+                if (this._gone)
+                    return;
+                if (this._items.includes(item))
+                    this._forget(item);  // its card is rebuilt with the thumbnail
+                else
+                    removeLater(this._thumbPath(item));
+            }).catch(() => {}).then(() => this._gone || this._thumbDone());
         });
     }
 
@@ -401,11 +442,19 @@ export class ClipboardHistory {
             GLib.mkdir_with_parents(DIR, 0o700);
             const id = GLib.uuid_string_random();
             const path = GLib.build_filenamev([DIR, `${id}.png`]);
-            GLib.file_set_contents(path, bytes.get_data());
             const [w, h] = pngSize(bytes);
             const item = {id, image: path, sum, w, h};
-            this._thumbQueue.push(item);
-            this._later(-1, () => this._nextThumb(), GLib.PRIORITY_LOW);
+            // (a 4K screenshot is several MB: written on a worker thread, then shrunk for its card)
+            writeBytes(path, bytes).then(() => {
+                if (this._gone)
+                    return;
+                if (!this._items.includes(item)) {   // (deleted while it was being written)
+                    removeLater(path);
+                    return;
+                }
+                this._thumbQueue.push(item);
+                this._later(-1, () => this._nextThumb(), GLib.PRIORITY_LOW);
+            }).catch(e => console.warn(`mk-indicator: clipboard history: ${e.message}`));
             return item;
         });
     }

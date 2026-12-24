@@ -24,6 +24,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { PANEL_GLASS, addWallpaperGlass, desktopCopy } from './blur.js';
 import { accentRGB } from './colour.js';
+import { listFolder, readText } from './files.js';
 import { extents } from './geometry.js';
 import { partRect, place } from './tiling.js';
 import * as Actions from './appActions.js';
@@ -31,6 +32,7 @@ import { BLUR_MY_SHELL, UNIFIED, isActive, watch } from './conflicts.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import { launchCommand, launchDesktopId } from './launch.js';
 import { Module, usable } from './base.js';
+import { moving } from './motion.js';
 
 const ICONS = GLib.build_filenamev([GLib.path_get_dirname(GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0])),
     'icons']);
@@ -119,7 +121,7 @@ class ActiveApp {
         }
         this._iconBin.set_child(icon);
         this._label.text = app ? app.get_name() : `Desktop · WS ${ws}`;
-        if (animate && St.Settings.get().enable_animations) {
+        if (animate && moving()) {
             // only the name and icon crossfade: the capsule (glass behind it) never changes size
             this._box.remove_transition('opacity');
             this._box.opacity = 0;
@@ -505,22 +507,24 @@ class TrayFold {
 // The centre capsule as a small Dynamic Island:
 //   what's playing sits left of the time (modules/nowPlaying.js)
 //   the calendar deck (calendar, agenda and tasks, Focus timer, media card) morphs out of the
-//   capsule when opened: it grows down from the pill with a spring (280 ms, EASE_OUT_BACK)
+//   capsule when opened: it grows down from the pill (180 ms, EASE_OUT_CUBIC)
 class Clock {
     constructor() {
         this._display = Main.panel.statusArea.dateMenu?._clockDisplay;
         if (!this._display)
             throw new Error('no clock in the top bar');
-        this._label = new St.Label({style_class: 'mk-clock', y_align: Clutter.ActorAlign.CENTER});
-        this._display.get_parent().insert_child_above(this._label, this._display);
-        // the time is a label of its own: a click there (or on the song) opens the control card, a click on
-        // the date the calendar (modules/controlCard.js)
-        this._time = new St.Label({style_class: 'mk-clock mk-clock-time', y_align: Clutter.ActorAlign.CENTER});
-        this._display.get_parent().insert_child_above(this._time, this._label);
+        // two parts, each lit under the pointer: the date opens the calendar, the time the controls (controlCard.js)
+        const part = style_class => new St.Label({style_class, y_align: Clutter.ActorAlign.CENTER, reactive: true, track_hover: true});
+        this._label = part('mk-clock mk-clock-part');
+        this._time = part('mk-clock mk-clock-part mk-clock-time');
+        const box = this._display.get_parent();
+        box.insert_child_above(this._label, this._display);
+        box.insert_child_above(this._time, this._label);
         Main.panel._mkClockTime = this._time;
+        Main.panel._mkClockDate = this._label;
         this._display.hide();
-        // the island's idle status dot: dim when all is quiet, amber while Do Not Disturb is on
-        this._dot = new St.Widget({style_class: 'mk-clock-dot', y_align: Clutter.ActorAlign.CENTER, reactive: false});
+        // an amber dot while Do Not Disturb is on; none otherwise (it isn't a button)
+        this._dot = new St.Widget({style_class: 'mk-clock-dot mk-clock-dot-dnd', y_align: Clutter.ActorAlign.CENTER, reactive: false});
         this._display.get_parent().insert_child_above(this._dot, this._time);
         this._notif = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this._notifId = this._notif.connect('changed::show-banners', () => this._dotSync());
@@ -537,13 +541,13 @@ class Clock {
         if (!this._dot)
             return;
         const dnd = !this._notif.get_boolean('show-banners');
-        (dnd ? this._dot.add_style_class_name : this._dot.remove_style_class_name).call(this._dot, 'mk-clock-dot-dnd');
+        this._dot.visible = dnd;
     }
 
     _sync() {
         const h24 = this._iface.get_string('clock-format') === '24h';
         const now = GLib.DateTime.new_now_local();
-        this._label.text = now.format('%a %b %-e  ·  ');
+        this._label.text = now.format('%a %b %-e');
         this._time.text = now.format(h24 ? '%H:%M' : '%-l:%M %p');
     }
 
@@ -556,12 +560,14 @@ class Clock {
         this._morphId = menu.connect('open-state-changed', (_m, open) => {
             const actor = menu.actor;
             try {
-                if (open && St.Settings.get().enable_animations) {
+                actor.remove_transition('scale-x');
+                actor.remove_transition('scale-y');
+                if (open && moving()) {
                     actor.set_pivot_point(0.5, 0);
-                    actor.set_scale(0.82, 0.55);
-                    actor.ease({scale_x: 1, scale_y: 1, duration: 280, mode: Clutter.AnimationMode.EASE_OUT_BACK,
-                        onStopped: () => actor.set_scale(1, 1)});
-                } else if (!open) {
+                    actor.set_scale(0.94, 0.88);
+                    actor.ease({scale_x: 1, scale_y: 1, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                        onStopped: done => done && actor.set_scale(1, 1)});
+                } else {
                     actor.set_scale(1, 1);
                 }
             } catch {}
@@ -582,6 +588,8 @@ class Clock {
         this._menu?.actor?.set_scale(1, 1);
         if (Main.panel._mkClockTime === this._time)
             delete Main.panel._mkClockTime;
+        if (Main.panel._mkClockDate === this._label)
+            delete Main.panel._mkClockDate;
         this._time.destroy();
         this._label.destroy();
         this._display.show();
@@ -590,47 +598,28 @@ class Clock {
 
 const TIERS = ['charging', 'conservation', 'high', 'mid', 'low'];
 
-// sysfs, read once per UPower change (no polling): is AC online, is Lenovo conservation on
-function readText(path) {
-    try {
-        const [ok, bytes] = GLib.file_get_contents(path);
-        return ok ? new TextDecoder().decode(bytes).trim() : null;
-    } catch {
-        return null;
-    }
-}
-
-function listDir(path) {
-    try {
-        const dir = Gio.File.new_for_path(path).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-        const names = [];
-        let info;
-        while ((info = dir.next_file(null)))
-            names.push(info.get_name());
-        dir.close(null);
-        return names;
-    } catch {
-        return [];
-    }
-}
+// sysfs, read once per UPower change (no polling) on a worker thread (the firmware can take a few
+// milliseconds to answer): is AC online, is Lenovo conservation on
+const readValue = async path => (await readText(path))?.trim() ?? null;
+const listDir = async path => (await listFolder(path)).map(info => info.get_name());
 
 // The same rule as apps/common/mkcommon/hardware.py battery(): on AC with conservation on and
 // not charging is "Plugged In · Conservation", whatever status string the firmware reports.
-export function batteryState() {
+export async function batteryState() {
     const supplies = '/sys/class/power_supply';
     let ac = null, status = null;
-    for (const name of listDir(supplies)) {
-        const type = readText(`${supplies}/${name}/type`);
+    for (const name of await listDir(supplies)) {
+        const type = await readValue(`${supplies}/${name}/type`);
         if (type === 'Mains')
-            ac = ac || readText(`${supplies}/${name}/online`) === '1';
+            ac = ac || await readValue(`${supplies}/${name}/online`) === '1';
         else if (type === 'Battery' && status === null)
-            status = readText(`${supplies}/${name}/status`);
+            status = await readValue(`${supplies}/${name}/status`);
     }
     let conservation = null;
-    for (const dev of listDir('/sys/bus/platform/drivers/ideapad_acpi')) {
+    for (const dev of await listDir('/sys/bus/platform/drivers/ideapad_acpi')) {
         if (!dev.startsWith('VPC2004'))
             continue;
-        const v = readText(`/sys/bus/platform/drivers/ideapad_acpi/${dev}/conservation_mode`);
+        const v = await readValue(`/sys/bus/platform/drivers/ideapad_acpi/${dev}/conservation_mode`);
         if (v !== null)
             conservation = v === '1';
     }
@@ -680,11 +669,12 @@ class BatteryTint extends Module {
         return true;
     }
 
-    _sync() {
-        if (!usable(this._system))
+    async _sync() {
+        const turn = this._turn = (this._turn ?? 0) + 1;
+        const sys = await batteryState();
+        if (!this.alive || turn !== this._turn || !usable(this._system))      // (gone, or a newer look is on its way)
             return;
         const state = this._proxy.State, pct = this._proxy.Percentage ?? 100;
-        const sys = batteryState();
         // UPower: 1 charging, 4 fully charged, 5 pending-charge (plugged in, waiting)
         const tier = sys.held ? 'conservation'
             : state === 1 || state === 5 || (sys.ac && state !== 2) ? 'charging'
@@ -836,7 +826,7 @@ export class Panel {
         // a tactile press on every top-bar button: it dips to 0.96x and springs back (one capture
         // on the bar, so buttons added later get it too; the click itself is untouched)
         this._pressId = Main.panel.connect('captured-event', (_p, event) => {
-            if (event.type() !== Clutter.EventType.BUTTON_PRESS || !St.Settings.get().enable_animations)
+            if (event.type() !== Clutter.EventType.BUTTON_PRESS || !moving())
                 return Clutter.EVENT_PROPAGATE;
             let a = event.get_source();
             while (a && a !== Main.panel && !a.has_style_class_name?.('panel-button'))
@@ -983,7 +973,7 @@ export class Panel {
             dot._dot?.set_style(`min-width: ${size}px; min-height: ${size}px; width: ${size}px; height: ${size}px; ` +
                 `border-radius: ${size / 2}px;`);           // (GNOME's theme sets a min-width of 0.5455 em)
         const width = Math.max(1, n - 1) * size + pill + Math.max(0, n - 1) * gap + 16;
-        if (this._dotsWidth === undefined || !St.Settings.get().enable_animations) {
+        if (this._dotsWidth === undefined || !moving()) {
             slot.set_width(width);
         } else {
             slot.remove_transition('width');

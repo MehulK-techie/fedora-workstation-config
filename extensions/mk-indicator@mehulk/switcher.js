@@ -88,8 +88,7 @@ function addGlide(popup) {
     const c = accentRGB().join(',');
     const ring = new St.Widget({
         reactive: false, can_focus: false, opacity: 0,
-        style: `border-radius: ${20 + PAD}px; border: 2px solid rgba(${c},0.95);
-            background-color: rgba(${c},0.12); box-shadow: 0 0 16px 0 rgba(${c},0.28);`,
+        style: `border-radius: ${20 + PAD}px; border: 1px solid rgba(${c},0.45); background-color: rgba(255,255,255,0.12);`,
     });
     Main.uiGroup.add_child(ring);
     Main.uiGroup.set_child_above_sibling(ring, popup);

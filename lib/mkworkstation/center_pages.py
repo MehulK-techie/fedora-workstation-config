@@ -39,12 +39,12 @@ MODULES = [
     ("workspaceFlow", "Workspace glide", "Workspace switches with depth"),
     ("appSwitcher", "App switcher", "Super+Tab"),
     ("commandPalette", "Command palette", "Super+Space: windows, actions, math"),
-    ("focusRing", "Focus ring", "An accent outline around the focused window"),
+    ("focusRing", "Window border", "A border around the window you work in; its look is under Shell &amp; Presets"),
     ("showDesktop", "Show desktop", "Super+D per workspace"),
     ("colorPicker", "Colour picker", "The eyedropper in the top bar"),
     ("glassControls", "Glass controls", "Frost and tint for the shell's glass"),
     ("deepFocus", "Deep Focus", "Super+Alt+F: DND, quiet dock, paused wallpaper"),
-    ("wallpaperShuffle", "Wallpaper shuffle", "Super+W, with the contour transition"),
+    ("wallpaperShuffle", "Wallpaper shuffle", "Super+W picks one, Super+Shift+W shows the next"),
     ("liveWallpaper", "Live wallpaper", "A video as the desktop (when the lock screen suite isn't playing it)"),
     ("snip", "Area screenshots", "Fresh selection, taken on release"),
     ("screenshotActions", "Screenshot actions", "Annotate, OCR, Open Folder on the notification"),
@@ -398,8 +398,9 @@ class ShellPage:
         if self.settings is None:
             tune.set_sensitive(False)
             tune.set_description("MK Shell Engine isn't installed here: run ./sync.sh, then log in again")
+        border = self._border_group()
         self.widget, _box = _page("Shell & Presets", "Pick a look; it changes live. The pill in the top bar does the same.",
-                                  cards, tune)
+                                  cards, tune, border)
 
     BAR_STYLES = [("islands", "Floating Islands"), ("edge", "Streamlined Bar"), ("minimal", "Ultra-Minimal")]
 
@@ -418,6 +419,50 @@ class ShellPage:
                 self.settings.set_string("top-bar-style", ids[r.get_selected()])
         row.connect("notify::selected", changed)
         return row
+
+    # Window border: [style, name, the width and opacity that suit it]
+    BORDERS = [("off", "Off", None), ("hairline", "Subtle hairline", (1, 30)), ("accent", "Soft accent", (2, 55)),
+               ("glow", "Glow", (1, 60))]
+    BORDER_COLOURS = [("auto", "Automatic (accent and wallpaper)"), ("white", "Neutral white"), ("#7c83c4", "Slate indigo"),
+                      ("#5ac8fa", "Sky"), ("#34d399", "Mint"), ("#f59e0b", "Amber"), ("#f472b6", "Rose")]
+
+    def _border_group(self):
+        """The border around the focused window: every control writes the engine's key at once."""
+        group = Adw.PreferencesGroup(title="Window border", description="Around the window you're working in, live. "
+                                     "Never on maximized or full-screen windows")
+        s = self.settings
+        if s is None or "focus-ring-style" not in s.props.settings_schema.list_keys():
+            group.set_sensitive(False)
+            return group
+        styles = [b[0] for b in self.BORDERS]
+        style = s.get_string("focus-ring-style") if s.get_boolean("focus-ring") else "off"
+        self.border_style = Adw.ComboRow(title="Style", model=Gtk.StringList.new([b[1] for b in self.BORDERS]),
+                                         selected=styles.index(style))
+        colours, names = [c[0] for c in self.BORDER_COLOURS], [c[1] for c in self.BORDER_COLOURS]
+        colour = s.get_string("focus-ring-color")
+        if colour not in colours:                       # (one set by hand stays on the list)
+            colours, names = colours + [colour], names + [f"Custom ({colour})"]
+        self.border_colour = Adw.ComboRow(title="Colour", model=Gtk.StringList.new(names), selected=colours.index(colour))
+        self.border_width = self._slider("Width (px)", "focus-ring-width", 1, 3, 1, None, integer=True)
+        self.border_opacity = self._slider("Opacity (%)", "focus-ring-opacity", 10, 80, 5, None, integer=True)
+        details = (self.border_colour, self.border_width, self.border_opacity)
+
+        def style_changed(row, _p):
+            name, _title, suits = self.BORDERS[row.get_selected()]
+            s.set_boolean("focus-ring", name != "off")
+            s.set_string("focus-ring-style", name)
+            if suits:
+                self.border_width.scale.set_value(suits[0])
+                self.border_opacity.scale.set_value(suits[1])
+            for r in details:
+                r.set_sensitive(name != "off")
+        self.border_style.connect("notify::selected", style_changed)
+        self.border_colour.connect("notify::selected", lambda r, _p: s.set_string("focus-ring-color", colours[r.get_selected()]))
+        for r in details:
+            r.set_sensitive(style != "off")
+        for r in (self.border_style, *details):
+            group.add(r)
+        return group
 
     def _slider(self, title, key, lo, hi, step, config_key, integer=False):
         row = Adw.ActionRow(title=title)
@@ -449,6 +494,7 @@ class ShellPage:
             pending["id"] = GLib.timeout_add(200, commit)
         scale.connect("value-changed", changed)
         row.add_suffix(scale)
+        row.scale = scale
         return row
 
     def _set_shell(self, key, value):

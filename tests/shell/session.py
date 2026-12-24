@@ -106,7 +106,9 @@ class Shell:
                 f"Exec={sys.executable} {WINDOW} org.mktest.{app}\n")
         tools = self.home / ".local/bin"               # (Super+W's grid asks it for the pictures)
         tools.mkdir(parents=True)
-        shutil.copy(ROOT / "bin/mk-wallpaper", tools)
+        helper = tools / "mk-wallpaper"                # (run by the Python that runs the checks, with its own libraries: it has GObject)
+        helper.write_text(f'#!/bin/sh\nunset GI_TYPELIB_PATH LD_LIBRARY_PATH\nexec "{sys.executable}" "{ROOT}/bin/mk-wallpaper" "$@"\n')
+        helper.chmod(0o755)
         if self.setup:
             self.setup(self.home)
         env["DBUS_SYSTEM_BUS_ADDRESS"] = self._bus("system")
@@ -127,6 +129,9 @@ class Shell:
         # (GNOME opens the Overview at login; the engine closes it a moment later)
         if "mk-shell-engine@mehulk" in self.extensions:
             self.wait("!Main.overview.visible && Main.modalCount === 0", 10)
+        # (Mutter takes up the keys GNOME Shell and its extensions add a moment later still, seconds on a busy
+        # machine: a key pressed before goes to the window. Super+S, Quick Settings, is one of GNOME's own.)
+        self.wait("global.display.get_keybinding_action(39, Clutter.ModifierType.MOD4_MASK) > 0", 20)
 
     def __exit__(self, *_):
         for child in reversed(self.children):

@@ -1,23 +1,19 @@
-// MK Shell Engine: the calendar (the clock's menu), as glass, with a way to
-// plan. The menu gets the frosted look of Quick Settings (glass over whatever
-// is behind it, translucent cards, so the dates and notifications stay
-// readable over any wallpaper). Under the month, a small card schedules a
-// reminder on the day you pick: type what it is, then a time chip (today:
-// in 15 min, in 1 hour, tonight 8 PM, tomorrow 9 AM, on two rows; a later day: 9 AM, noon,
-// 6 PM) or Enter (in 1 hour today, 9 AM on a later day). It's saved straight
-// into the Companion's tasks, so the agenda in the top bar and the reminder
-// notification pick it up at once.
+// MK Shell Engine: the calendar with a way to plan. In the opened Dynamic Island it's the Calendar tab
+// (islandDeck.js): the month on the left, the chosen day on the right. (With the control card switched
+// off, GNOME's own two columns stay, and the day's card sits under the month.)
 //
-// Typed times: Enter reads "Review code in 25m", "Call Sam in 2h",
-// "Standup @ 11:30", "Dinner at 7pm" (the time leaves the title). Under the
-// chips, the chosen day's tasks in time order, each with a countdown
-// ("in 14m", "at 18:30") and Done; click one for its notes, when it was added,
-// Edit Time, Delete and Complete. Super+Alt+A opens it with the box ready to type in.
+// The chosen day: ‹ and › go to the day before and after, a click on its name back to today. Type what it
+// is, then a time chip (today: 15m, 1h, tonight 8 PM, tomorrow 9 AM; a later day: 9 AM, noon, 6 PM) or
+// Enter (in 1 hour today, 9 AM on a later day). It goes straight into the Companion's tasks, so the
+// agenda in the top bar and the reminder notification pick it up at once (agendaStore.js).
 //
-// The calendar itself: a clean typographic grid (no discs on the days),
-// today and the chosen day in your accent; World Clocks and Weather only when
-// you've set a place up; under the notifications only Clear (Do Not Disturb
-// lives in Quick Settings). GNOME's own media player sits at the top of that list.
+// Typed times: Enter reads "Review code in 25m", "Call Sam in 2h", "Standup @ 11:30", "Dinner at 7pm"
+// (the time leaves the title). Below, that day's tasks in time order, each with a countdown ("in 14m",
+// "at 18:30"), a box to tick and ×; click one for its notes, when it was added and Edit Time. Pointing at
+// a day in the month shows its tasks. Super+Alt+A opens it with the box ready to type in.
+//
+// The month is a plain typographic grid, today and the chosen day in the accent; World Clocks and Weather
+// only when you've set a place up, GNOME's events only on a day that has some.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -25,25 +21,11 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { evaluate, format } from './calc.js';
+import { addTask, completeTask, deleteTask, moveTask, reopenTask, tasksOn } from './agendaStore.js';
 import { addWallpaperGlass, desktopCopy } from './blur.js';
 import { addKey, removeKey } from './keys.js';
 
 const CAL_GLASS = {sigma: 48, brightness: 0.58};
-
-const STORE = GLib.build_filenamev([GLib.get_user_data_dir(), 'mk-workstation', 'companion.json']);
-
-function readStore() {
-    let data = {notes: [], tasks: []};
-    try {
-        const [ok, bytes] = GLib.file_get_contents(STORE);
-        if (ok)
-            data = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {}
-    data.tasks ??= [];
-    data.notes ??= [];
-    return data;
-}
 
 // Read a time out of what was typed: "in 25m", "in 2h", "in 1h30m",
 // "@ 11:30", "at 18:30", "at 7pm", "@6:30 pm". Returns [title, unix time]
@@ -87,53 +69,6 @@ function countdown(at, h24) {
     return sameDay ? `at ${clock}` : `${when.format('%a')} ${clock}`;
 }
 
-// Add a task with a reminder to the Companion's list (the same shape the Companion writes).
-function addReminder(text, at) {
-    const data = readStore();
-    data.tasks.unshift({id: GLib.uuid_string_random().replace(/-/g, ''), text, done: false, pinned: false,
-        created: Date.now() / 1000, remind_at: Math.round(at), repeat: 'none'});
-    GLib.mkdir_with_parents(GLib.path_get_dirname(STORE), 0o700);
-    GLib.file_set_contents(STORE, JSON.stringify(data, null, 2));
-}
-
-// Change task ID in the Companion's store with CHANGE(task) (false: leave the file alone).
-function updateTask(id, change) {
-    const data = readStore();
-    const task = data.tasks.find(t => t.id === id);
-    if (!task || change(task, data) === false)
-        return;
-    GLib.file_set_contents(STORE, JSON.stringify(data, null, 2));
-}
-
-// Mark task ID done (a one-off's reminder cleared, as the Companion does). It stays ticked
-// in its day's checklist (agenda_day), and unticking puts its time back (was_at).
-function completeTask(id) {
-    updateTask(id, task => {
-        task.done = true;
-        if (task.remind_at) {
-            const d = GLib.DateTime.new_from_unix_local(task.remind_at);
-            task.agenda_day = GLib.DateTime.new_local(d.get_year(), d.get_month(), d.get_day_of_month(), 0, 0, 0).to_unix();
-            task.was_at = task.remind_at;
-        }
-        if ((task.repeat ?? 'none') === 'none')
-            task.remind_at = null;
-    });
-}
-
-function reopenTask(id) {
-    updateTask(id, task => {
-        task.done = false;
-        if (!task.remind_at && task.was_at)
-            task.remind_at = task.was_at;
-    });
-}
-
-function deleteTask(id) {
-    updateTask(id, (_t, data) => {
-        data.tasks = data.tasks.filter(t => t.id !== id);
-    });
-}
-
 export class CalendarDeck {
     constructor(settings) {
         this._dateMenu = Main.panel.statusArea.dateMenu;
@@ -143,24 +78,43 @@ export class CalendarDeck {
         this._menu = this._dateMenu.menu;
         this._menu.box.add_style_class_name('mk-cal');
 
-        this._card = new St.BoxLayout({style_class: 'mk-cal-card', orientation: Clutter.Orientation.VERTICAL, x_expand: true});
-        this._heading = new St.Label({style_class: 'mk-cal-card-title'});
+        this._deck = Main.panel._mkDeck ?? null;
+        this._card = new St.BoxLayout({style_class: 'mk-cal-card', orientation: Clutter.Orientation.VERTICAL, x_expand: true,
+            y_expand: Boolean(this._deck)});
+        // ‹ the chosen day ›
+        const head = new St.BoxLayout({style_class: 'mk-cal-card-head'});
+        const step = (icon, name, days) => {
+            const b = new St.Button({style_class: 'mk-cal-step', can_focus: true, accessible_name: name, y_align: Clutter.ActorAlign.CENTER,
+                child: new St.Icon({icon_name: icon, icon_size: 14})});
+            b.connect('clicked', () => this._go(days));
+            head.add_child(b);
+        };
+        this._heading = new St.Label({style_class: 'mk-cal-card-title', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        this._heading.clutter_text.ellipsize = 3;            // END
+        const today = new St.Button({child: this._heading, x_expand: true, can_focus: true, accessible_name: 'Back to today',
+            style_class: 'mk-cal-today'});
+        today.connect('clicked', () => this._go(0));
+        step('go-previous-symbolic', 'The day before', -1);
+        head.add_child(today);
+        step('go-next-symbolic', 'The day after', 1);
         this._entry = new St.Entry({hint_text: 'Add event / reminder…', can_focus: true, x_expand: true,
             style_class: 'mk-cal-entry'});
         this._entry.clutter_text.connect('activate', () => this._save(null));
-        // the chips, two rows of at most two (four don't fit across the card)
         this._chips = new St.BoxLayout({style_class: 'mk-cal-chips', orientation: Clutter.Orientation.VERTICAL});
         this._saved = new St.Label({style_class: 'mk-cal-saved', visible: false});
-        // the next three reminders, each with its countdown and Done
+        this._saved.clutter_text.ellipsize = 3;
         this._queue = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-cal-queue'});
-        this._queueScroll = new St.ScrollView({child: this._queue, style_class: 'mk-cal-queue-scroll',
+        this._queueScroll = new St.ScrollView({child: this._queue, style_class: 'mk-cal-queue-scroll', y_expand: true,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC, overlay_scrollbars: true});
-        for (const actor of [this._heading, this._entry, this._chips, this._saved, this._queueScroll])
+        for (const actor of [head, this._entry, this._chips, this._saved, this._queueScroll])
             this._card.add_child(actor);
-        this._card.add_child(this._mathBar());
         this._iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-        calendar.get_parent().insert_child_above(this._card, calendar);
-        this._button = this._card;           // (what the rest calls "the control" below the month)
+        if (this._deck) {
+            this._deck.agenda.add_child(this._card);
+            this._foot();
+        } else {
+            calendar.get_parent().insert_child_above(this._card, calendar);
+        }
 
         this._calendar = calendar;
         this._ids = [
@@ -171,6 +125,7 @@ export class CalendarDeck {
             [this._menu, this._menu.connect('open-state-changed', (_m, open) => this._glass(open))],
         ];
         this._placeholders();
+        this._events();
         // Super+Alt+A: the calendar, ready to type a reminder
         this._settings = settings;
         if (settings) {
@@ -180,44 +135,53 @@ export class CalendarDeck {
     }
 
     quickAdd() {
-        if (this._menu.isOpen) {
+        if (this._menu.isOpen && (!this._deck || this._deck.tab === 'calendar')) {
             this._menu.close();
             return;
         }
-        this._menu.open();
+        if (this._deck)
+            this._deck.open('calendar');
+        else
+            this._menu.open();
         this._entry.grab_key_focus();
+    }
+
+    // the chosen day, DAYS on (0: today)
+    _go(days) {
+        const from = days ? this._day ?? GLib.DateTime.new_now_local() : GLib.DateTime.new_now_local(), to = from.add_days(days);
+        this._calendar.setDate(new Date(to.get_year(), to.get_month() - 1, to.get_day_of_month()));
+    }
+
+    // under the tasks: the Focus timer (notifyCenter.js puts it there) and the Calendar app, if there is one
+    _foot() {
+        this._deck.agenda.add_child(this._deck.foot);
+        const app = Gio.AppInfo.get_default_for_type('text/calendar', false);
+        if (!app)
+            return;
+        this._app = new St.Button({label: 'Open Calendar', style_class: 'mk-cal-open button', can_focus: true, x_expand: true,
+            x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER});
+        this._app.connect('clicked', () => {
+            this._menu.close();
+            app.launch([], global.create_app_launch_context(0, -1));
+        });
+        this._deck.foot.add_child(this._app);
+    }
+
+    // GNOME's events of the chosen day: there only when it has some ("No Events" beside the tasks says nothing)
+    _events() {
+        const item = this._dateMenu._eventsItem, list = item?._eventsList;
+        if (!list)
+            return;
+        const none = () => list.get_children().every(c => c.has_style_class_name('event-placeholder'));
+        const hold = () => item.visible && none() && (item.visible = false);
+        this._ids.push([item, item.connect('notify::visible', hold)], [list, list.connect('child-added', () => {
+            item.visible = Boolean(item._eventSource?.hasCalendars) && !none();
+        })]);
+        hold();
     }
 
     // World Clocks and Weather only once you've set a place up (unset, they were
     // buttons that only said "Add world clocks…" / "Select weather location…")
-    // The math bar: type 1280 * 1.18 or 512 / 16 and the answer shows as you type; click it to copy
-    // (modules/calc.js: its own small parser, never eval)
-    _mathBar() {
-        const row = new St.BoxLayout({style_class: 'mk-cal-math'});
-        const entry = new St.Entry({hint_text: 'Calculate…', can_focus: true, x_expand: true,
-            style_class: 'mk-cal-math-entry'});
-        const answer = new St.Button({style_class: 'mk-cal-math-answer', visible: false, can_focus: true,
-            accessible_name: 'Copy the answer'});
-        let value = null;
-        entry.clutter_text.connect('text-changed', () => {
-            value = evaluate(entry.get_text());
-            answer.label = value === null ? '' : `= ${format(value)}`;
-            answer.visible = value !== null;
-        });
-        const copy = () => {
-            if (value === null)
-                return;
-            const plain = String(Number(value.toPrecision(10)));
-            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, plain);
-            Main.panel._mkIsland?.show({icon: 'accessories-calculator-symbolic', text: `${plain} copied`});
-        };
-        answer.connect('clicked', copy);
-        entry.clutter_text.connect('activate', copy);
-        row.add_child(entry);
-        row.add_child(answer);
-        return row;
-    }
-
     _placeholders() {
         const dm = this._dateMenu;
         this._hidden = [];
@@ -254,21 +218,16 @@ export class CalendarDeck {
     // The chosen day's tasks (open ones with a time that day), in time order: a card each
     // with its countdown and Done; a click opens its preview (notes, when it was added,
     // Edit Time, Delete, Complete). An empty day says so.
-    _fillQueue(peek = null) {
+    async _fillQueue(peek = null) {
+        const serial = this._serial = (this._serial ?? 0) + 1;
+        const day = peek ?? this._day ?? GLib.DateTime.new_now_local();
+        const tasks = await tasksOn(day);
+        if (!this._card || serial !== this._serial)
+            return;                                  // (closed for good, or another day was picked meanwhile)
         this._queue.destroy_all_children();
         const h24 = this._iface.get_string('clock-format') === '24h';
-        const day = peek ?? this._day ?? GLib.DateTime.new_now_local();
-        const start = GLib.DateTime.new_local(day.get_year(), day.get_month(), day.get_day_of_month(), 0, 0, 0).to_unix();
-        const end = start + 86400;
-        // the day's checklist: open tasks with a time that day, and the ones ticked off it
-        const at = t => t.remind_at ?? t.was_at ?? 0;
-        const tasks = readStore().tasks.filter(t => (!t.done && t.remind_at >= start && t.remind_at < end) ||
-            (t.done && t.agenda_day === start)).sort((a, b) => a.done - b.done || at(a) - at(b));
-        this._queueScroll.visible = true;
-        if (!tasks.length) {
+        if (!tasks.length)
             this._queue.add_child(new St.Label({text: 'No tasks scheduled for this day', style_class: 'mk-cal-queue-empty'}));
-            return;
-        }
         for (const task of tasks)
             this._queue.add_child(this._taskCard(task, h24));
     }
@@ -278,7 +237,7 @@ export class CalendarDeck {
         const row = new St.BoxLayout({style_class: 'mk-cal-queue-row'});
         const head = new St.Button({x_expand: true, can_focus: true, style_class: 'mk-cal-queue-head',
             accessible_name: `${task.text}: details`});
-        const headBox = new St.BoxLayout({style: 'spacing: 8px;'});
+        const headBox = new St.BoxLayout({style: 'spacing: 8px;', x_expand: true, x_align: Clutter.ActorAlign.FILL});
         const stamp = task.remind_at ?? task.was_at;
         const time = GLib.DateTime.new_from_unix_local(stamp).format(h24 ? '%H:%M' : '%-l:%M %p');
         // a checkbox: ticked, the title is struck through (it stays on the day); unticked, it's back
@@ -329,7 +288,7 @@ export class CalendarDeck {
                 edit.hint_text = 'Try: in 30m, @ 18:00, at 7pm';
                 return;
             }
-            this._act(() => updateTask(task.id, t => (t.remind_at = Math.round(at))));
+            this._act(() => moveTask(task.id, at));
         });
         const actions = new St.BoxLayout({style_class: 'mk-cal-queue-actions'});
         actions.add_child(this._pill('document-edit-symbolic', 'Edit Time', () => {
@@ -366,13 +325,20 @@ export class CalendarDeck {
     }
 
     // change the store, then show the day again (the agenda pill follows the file by itself)
-    _act(change) {
+    async _act(change) {
         try {
-            change();
+            await change();
         } catch (e) {
-            console.warn(`mk-shell-engine: calendar: ${e.message}`);
+            this._say(`Couldn't save: ${e.message}`);
         }
         this._fillQueue();
+    }
+
+    _say(text) {
+        if (!this._card)
+            return;
+        this._saved.text = text;
+        this._saved.visible = true;
     }
 
     // ----- hover to preview a day
@@ -413,60 +379,54 @@ export class CalendarDeck {
         if (peeking === Boolean(this._peeking) && (!peeking || this._peeking === day.format('%F')))
             return;
         this._peeking = peeking ? day.format('%F') : null;
-        // the list cross-fades to the hovered day; adding stays with the chosen day
+        // the list cross-fades to the hovered day; adding stays with the chosen day (greyed meanwhile)
         this._queueScroll.remove_transition('opacity');
         this._queueScroll.ease({opacity: 0, duration: 90, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 if (!this._card)
                     return;
-                if (peeking) {
-                    this._card.visible = true;
-                    this._peekHeading ??= this._heading.text;
-                    this._heading.text = `${day.format('%A %-e %B')} · preview`;
-                    [this._entry, this._chips, this._saved].forEach(a => (a.visible = false));
-                    this._card.add_style_class_name('mk-cal-peeking');
-                    this._fillQueue(day);
-                } else {
-                    this._card.remove_style_class_name('mk-cal-peeking');
-                    this._entry.visible = this._chips.visible = true;
-                    if (this._peekHeading !== undefined)
-                        this._heading.text = this._peekHeading;
-                    this._peekHeading = undefined;
-                    this._fillQueue();
-                    this._card.visible = this._day !== null;
-                }
+                this._setPeeking(peeking ? day : null);
+                this._fillQueue(peeking ? day : null);
                 this._queueScroll.ease({opacity: 255, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
             }});
     }
 
+    // (nothing comes or goes: the card keeps its layout while the pointer crosses the month)
+    _setPeeking(day) {
+        this._heading.text = day ? `${day.format('%A %-e %B')} · preview` : this._title ?? '';
+        [this._entry, this._chips].forEach(a => (a.opacity = day ? 90 : 255));
+        (day ? this._card.add_style_class_name : this._card.remove_style_class_name).call(this._card, 'mk-cal-peeking');
+    }
+
     _chosen(datetime) {
         this._peeking = null;
-        this._peekHeading = undefined;
-        this._card?.remove_style_class_name('mk-cal-peeking');
-        if (this._entry)
-            this._entry.visible = this._chips.visible = true;
         const today = GLib.DateTime.new_now_local();
         const midnight = d => GLib.DateTime.new_local(d.get_year(), d.get_month(), d.get_day_of_month(), 0, 0, 0);
+        // (rounded: a day the clocks change on is 23 or 25 hours long)
         const day = Math.round(midnight(datetime).difference(midnight(today)) / GLib.TIME_SPAN_DAY);   // 0 today, 1 tomorrow
-        this._day = day >= 0 ? datetime : null;
-        if (day >= 0)
-            this._fillQueue();
-        this._card.visible = day >= 0;
+        this._day = datetime;
+        this._title = {0: 'Today', 1: 'Tomorrow', [-1]: 'Yesterday'}[day] ?? datetime.format('%A %-e %B');
+        this._setPeeking(null);
+        this._fillQueue();
+        // (a day that's over takes no new reminders; its tasks still show)
+        this._entry.visible = this._chips.visible = day >= 0;
+        this._saved.visible = false;
+        this._chips.destroy_all_children();
         if (day < 0)
             return;
-        this._heading.text = `Add to Agenda · ${day === 0 ? 'Today' : day === 1 ? 'Tomorrow' : datetime.format('%A %-e %B')}`;
-        this._chips.destroy_all_children();
-        const at = (h, m = 0, base = datetime) => GLib.DateTime.new_local(base.get_year(), base.get_month(),
-            base.get_day_of_month(), h, m, 0).to_unix();
+        const at = (h, base = datetime) => GLib.DateTime.new_local(base.get_year(), base.get_month(),
+            base.get_day_of_month(), h, 0, 0).to_unix();
         const now = Date.now() / 1000, tomorrow = today.add_days(1);
         const chips = day === 0
-            ? [['15m', now + 900], ['1h', now + 3600], ['Tonight 8 PM', at(20)], ['Tomorrow 9 AM', at(9, 0, tomorrow)]]
+            ? [['15m', now + 900], ['1h', now + 3600], ['Tonight 8 PM', at(20)], ['Tomorrow 9 AM', at(9, tomorrow)]]
                 .filter(([, t]) => t > now)
             : [['9 AM', at(9)], ['Noon', at(12)], ['6 PM', at(18)]];
         this._default = day === 0 ? now + 3600 : at(9);
+        // one row in the island; two of two under the month, which is narrower
+        const each = this._deck ? 4 : 2;
         let row = null;
         for (const [i, [label, time]] of chips.entries()) {
-            if (i % 2 === 0) {
+            if (i % each === 0) {
                 row = new St.BoxLayout({style_class: 'mk-cal-chip-row'});
                 this._chips.add_child(row);
             }
@@ -478,7 +438,7 @@ export class CalendarDeck {
         }
     }
 
-    _save(at) {
+    async _save(at) {
         let text = this._entry.get_text().trim();
         if (!text) {
             this._entry.grab_key_focus();
@@ -492,17 +452,16 @@ export class CalendarDeck {
                 at = typed;
             }
         }
+        at = Math.round(at ?? this._default);
         try {
-            addReminder(text, at ?? this._default);
-            const when = GLib.DateTime.new_from_unix_local(Math.round(at ?? this._default)).format('%a %-e %b, %-l:%M %p');
-            this._saved.text = `Saved: ${text} · ${when}`;
-            this._fillQueue();
-            this._saved.visible = true;
-            this._entry.set_text('');
+            await addTask(text, at);
         } catch (e) {
-            this._saved.text = `Couldn't save: ${e.message}`;
-            this._saved.visible = true;
+            this._say(`Couldn't save: ${e.message}`);
+            return;                                  // (what you typed stays in the box)
         }
+        this._say(`Saved: ${text} · ${GLib.DateTime.new_from_unix_local(at).format('%a %-e %b, %-l:%M %p')}`);
+        this._entry?.set_text('');
+        this._fillQueue();
     }
 
     _glass(open) {
@@ -512,9 +471,9 @@ export class CalendarDeck {
             this._unglass = addWallpaperGlass(this._menu.box, this._menu.actor, CAL_GLASS, 14, desktopCopy,
                 {overOverview: true});
             this._chosen(GLib.DateTime.new_now_local());     // (GNOME opens it on today: the card's chips for today)
-            this._fillQueue();
-        } else
-            this._saved.visible = false;     // (it opens on today again)
+        } else {
+            this._saved.visible = false;
+        }
     }
 
     destroy() {
@@ -531,7 +490,9 @@ export class CalendarDeck {
         for (const [object, id] of this._ids)
             object.disconnect(id);
         this._unglass?.();
-        this._button.destroy();
+        this._app?.destroy();
+        this._card.destroy();
+        this._card = this._entry = null;
         this._menu.box.remove_style_class_name('mk-cal');
     }
 }

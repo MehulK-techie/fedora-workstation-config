@@ -11,6 +11,7 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Gettext from 'gettext';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { listFolder } from './files.js';
 import { launchCommand } from './launch.js';
 
 const _ = s => Gettext.domain('gnome-shell').gettext(s);
@@ -22,24 +23,16 @@ function screenshotsDir() {
 }
 
 // the picture just saved: the newest in the folder, from the last 15 seconds
-function newestShot() {
+// (a folder of thousands of pictures is read on a worker thread)
+async function newestShot() {
     const dir = screenshotsDir();
     let best = null, bestTime = 0;
-    try {
-        const list = dir.enumerate_children('standard::name,standard::content-type,time::modified',
-            Gio.FileQueryInfoFlags.NONE, null);
-        let info;
-        while ((info = list.next_file(null))) {
-            if (!info.get_content_type()?.startsWith('image/'))
-                continue;
-            const t = info.get_attribute_uint64('time::modified');
-            if (t > bestTime) {
-                bestTime = t;
-                best = dir.get_child(info.get_name());
-            }
+    for (const info of await listFolder(dir.get_path(), 'standard::name,standard::fast-content-type,time::modified')) {
+        const t = info.get_attribute_uint64('time::modified');
+        if (t > bestTime && info.get_attribute_string('standard::fast-content-type')?.startsWith('image/')) {
+            bestTime = t;
+            best = dir.get_child(info.get_name());
         }
-    } catch {
-        return null;
     }
     return best && Date.now() / 1000 - bestTime < 15 ? best : null;
 }
@@ -62,17 +55,20 @@ export class ScreenshotActions {
         if (this._watched.has(source))
             return;
         const ids = [
-            source.connect('notification-added', (_s, notification) => this._extend(notification)),
+            source.connect('notification-added', (_s, notification) => this._extend(notification).catch(e =>
+                console.warn(`mk-shell-engine: screenshot: ${e.message}`))),
             source.connect('destroy', () => this._watched.delete(source)),
         ];
         this._watched.set(source, ids);
     }
 
-    _extend(notification) {
+    async _extend(notification) {
         if (notification.title !== _('Screenshot Captured'))
             return;
-        const file = newestShot();
-        if (!file)
+        let gone = false;
+        notification.connect('destroy', () => (gone = true));
+        const file = await newestShot();
+        if (!file || gone || this._gone)
             return;                           // (not saved to disk: GNOME's notification as it is)
         Main.panel._mkIsland?.show({icon: 'camera-photo-symbolic', text: 'Screenshot saved and copied'});
         this._tidy(notification);
@@ -155,6 +151,7 @@ export class ScreenshotActions {
     }
 
     destroy() {
+        this._gone = true;
         if (this._dismissId)
             GLib.source_remove(this._dismissId);
         this._dismissId = 0;

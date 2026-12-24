@@ -4,9 +4,10 @@
 //     extensions, Tiling Assistant), so a key you changed is the key you see
 //   - their names come from config/shortcuts.conf, as sync.sh installed it, with your own file over it;
 //     a key that file doesn't know shows with GNOME's description of it
-//   - the keys inside the control card and the clipboard come from those modules (controlCard.js KEYS,
+//   - the keys inside the island and the clipboard come from those modules (controlCard.js KEYS,
 //     clipboardHistory.js HINTS); the touchpad's from the gesture extension's settings
-// Two actions on one key are marked. Type to search, Esc closes; Change… opens the Shortcuts window.
+// Two actions on one key are marked. Type to search, Esc closes. A click on a key (or Tab to it, then Enter)
+// asks for its new one, in the MK Shortcuts window; Change… opens that window on its own.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -17,6 +18,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Module } from './base.js';
 import { KEYS as CARD_KEYS } from './controlCard.js';
+import { readText } from './files.js';
 import { addKey, removeKey } from './keys.js';
 import { launchCommand } from './launch.js';
 import { openModal } from './modal.js';
@@ -36,13 +38,11 @@ const IDLE = 120;            // s: it's for reading, so it waits longer than oth
 // which column each group goes in (Essentials and Windows are the long ones)
 const COLUMNS = [[0], [1], [2, 3, 4]];
 
-function read(...path) {
-    try {
-        return new TextDecoder().decode(GLib.file_get_contents(GLib.build_filenamev(path))[1]);
-    } catch {
-        return '';
-    }
-}
+// the names of the keys (MK's own file, then your changes): read off the main thread when the shell starts and
+// again when one changes, so opening the list reads nothing
+const NAMES = [[GLib.get_user_data_dir(), 'mk-workstation', 'config', 'shortcuts.conf'],
+    [GLib.get_user_config_dir(), 'mk-workstation', 'shortcuts.conf']].map(path => GLib.build_filenamev(path));
+const texts = NAMES.map(() => '');
 
 function running(uuid) {
     const ext = Main.extensionManager.lookup(uuid);
@@ -66,8 +66,7 @@ function held(settings, names) {
 }
 
 export function bindings(engineSettings) {
-    const names = catalogue(read(GLib.get_user_data_dir(), 'mk-workstation', 'config', 'shortcuts.conf'),
-        read(GLib.get_user_config_dir(), 'mk-workstation', 'shortcuts.conf'));
+    const names = catalogue(...texts);
     const source = Gio.SettingsSchemaSource.get_default(), found = [];
     for (const id of SCHEMAS) {
         if (source.lookup(id, true))
@@ -98,7 +97,8 @@ export function bindings(engineSettings) {
 export function rows(engineSettings) {
     const all = bindings(engineSettings), twice = clashes(all);
     const lists = new Map(GROUPS.map(g => [g, []])), seen = new Set();
-    const add = (group, label, keys, clash = null) => lists.get(group).push({label, keys, clash});
+    // (id: what the MK Shortcuts window calls it; none: a key that isn't in the settings, so it can't be changed)
+    const add = (group, label, keys, clash = null, id = null) => lists.get(group).push({label, keys, clash, id});
     for (const b of all) {
         const clash = b.keys.map(k => twice.get(same(k))).find(Boolean)?.filter(l => l !== b.label).map(brief).join(', ') || null;
         const keys = [...new Set(b.keys.filter((k, i) => !/XF86|Keyboard$/.test(k) && !(i && />KP_/.test(k))).map(shown))];
@@ -108,15 +108,15 @@ export function rows(engineSettings) {
             continue;
         seen.add(row);
         const label = brief(b.label), room = label.length + keys.slice(0, 2).join('').length < 42;
-        add(groupOf(b.id, b.group), label, keys.slice(0, room ? 2 : 1), clash);
+        add(groupOf(b.id, b.group), label, keys.slice(0, room ? 2 : 1), clash, b.id);
     }
     const extra = [];
     if (Main.panel._mkControlCard) {
-        extra.push(['Dial & Media', 'Open the control card', ['Click the time or song']],
-            ['Essentials', 'Calendar and notifications', ['Click the date']],
+        extra.push(['Dial & Media', 'Open the island', ['Click the capsule']],
+            ['Essentials', 'Calendar and tasks', ['Click the date']],
             ['Dial & Media', 'Volume', ['Wheel on the capsule']],
             ['Dial & Media', 'Brightness', ['Shift Wheel on the capsule']],
-            ...CARD_KEYS.map(([key, what]) => ['Dial & Media', `In the card: ${what}`, [key]]));
+            ...CARD_KEYS.map(([key, what]) => ['Dial & Media', `In the island: ${what}`, [key]]));
     }
     const hints = running(INDICATOR)?._clipboardHistory?.hints ?? [];
     extra.push(...hints.map(([key, what]) => ['Clipboard & Snip', `In the clipboard: ${what.toLowerCase()}`, [key]]));
@@ -143,6 +143,18 @@ export class ShortcutsHud extends Module {
     constructor(settings) {
         super('shortcuts list');
         this._settings = settings;
+        NAMES.forEach((path, i) => {
+            const read = () => readText(path).then(text => (texts[i] = text ?? ''));
+            read();
+            this.guard(() => {
+                const monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, null);
+                const id = monitor.connect('changed', read);
+                this.onDestroy(() => {
+                    monitor.disconnect(id);
+                    monitor.cancel();
+                });
+            }, 'names');
+        });
         addKey('shortcuts-hud', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
             () => this.guard(() => this.toggle(), 'key'));
@@ -194,6 +206,7 @@ export class ShortcutsHud extends Module {
             return Clutter.EVENT_STOP;
         });
         root.connect('key-press-event', (_a, event) => this._key(event));
+        global.focus_manager.add_group(root);        // (Tab goes from the search to the keys)
         global.stage.set_key_focus(this._entry.clutter_text);
         root.ease({opacity: 255, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
@@ -206,6 +219,7 @@ export class ShortcutsHud extends Module {
         if (!root)
             return;
         root.reactive = false;
+        global.focus_manager.remove_group(root);
         root.remove_all_transitions();
         if (now || !root.mapped)
             root.destroy();
@@ -234,10 +248,7 @@ export class ShortcutsHud extends Module {
         this._entry = new St.Entry({hint_text: 'Type to search', can_focus: true, x_expand: true, style_class: 'mk-keys-search'});
         head.add_child(this._entry);
         const change = new St.Button({label: 'Change…', style_class: 'mk-keys-change', can_focus: true, y_align: middle});
-        change.connect('clicked', () => {
-            this.close();
-            launchCommand([EDITOR]);
-        });
+        change.connect('clicked', () => this._edit());
         head.add_child(change);
         panel.add_child(head);
 
@@ -263,13 +274,18 @@ export class ShortcutsHud extends Module {
         panel.add_child(this._scroll);
         const wrong = this._lines.filter(l => l.row.clash).length;
         if (wrong)
-            panel.add_child(new St.Label({text: `${wrong === 1 ? 'One key does' : `${wrong} keys do`} two things: Change… shows them, mk sync settles MK's own.`,
+            panel.add_child(new St.Label({text: `${wrong === 1 ? 'One key does' : `${wrong} keys do`} two things: click one to change it; mk sync settles MK's own.`,
                 style_class: 'mk-keys-clash'}));
         this._entry.clutter_text.connect('text-changed', () => this._filter());
         return panel;
     }
 
-    _row({label, keys, clash}) {
+    _edit(id = null) {
+        this.close();
+        launchCommand(id ? [EDITOR, '--edit', id] : [EDITOR], {name: 'MK Shortcuts'});
+    }
+
+    _row({label, keys, clash, id}) {
         const row = new St.BoxLayout({style_class: 'mk-keys-row'});
         const name = new St.Label({text: clash ? `${label} (also ${clash})` : label, x_expand: true, y_align: Clutter.ActorAlign.CENTER,
             style_class: clash ? 'mk-keys-name mk-keys-clash' : 'mk-keys-name'});
@@ -281,7 +297,12 @@ export class ShortcutsHud extends Module {
             cap.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
             row.add_child(cap);
         }
-        return row;
+        if (!id)
+            return row;
+        const button = new St.Button({child: row, style_class: 'mk-keys-edit', can_focus: true, x_expand: true,
+            accessible_name: `${label}: ${keys.join(', ')}: change`});
+        button.connect('clicked', () => this._edit(id));
+        return button;
     }
 
     _filter() {

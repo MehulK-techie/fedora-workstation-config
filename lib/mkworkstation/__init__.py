@@ -433,6 +433,36 @@ def clashes(found=None):
     return {accel: owners for accel, owners in held.items() if len(owners) > 1}
 
 
+def belongs(shortcut):
+    """Is SHORTCUT one that can do something on this computer? Not: one of an extension that is off or not
+    installed (Tiling Assistant's, while the engine tiles), a GNOME key this version hasn't got, a program
+    that isn't MK's and isn't here; nor GNOME's own tiling keys while Tiling Assistant has taken them."""
+    if shortcut.user_added:
+        return True
+    if shortcut.kind == "ext" and not extension_enabled(shortcut.uuid):
+        return False
+    if shortcut.kind == "custom":
+        return shortcut.custom_id not in OPTIONAL or command_available(shortcut.command)
+    if settings_for(shortcut)[0] is None:
+        return False
+    return not (shortcut.keys and not shortcut.overridden and not live_keys(shortcut) and shortcut.kind == "gsettings"
+                and extension_enabled("tiling-assistant@leleat-on-github") and re.search(r"tiled|maximize$", shortcut.keyname))
+
+
+def changed_elsewhere(shortcut, live=None):
+    """Were SHORTCUT's keys changed without MK (GNOME Settings, gsettings)? Spelling and order don't count,
+    nor what MK itself adds (the power button) or settled (a key another action holds now)."""
+    if shortcut.overridden or shortcut.user_added or \
+            (shortcut.kind == "custom" and not command_available(shortcut.command)):       # (never set)
+        return False
+    default = default_for(shortcut.ident)
+    if default is None:
+        return False
+    now = {normalize(k) for k in (live_keys(shortcut) if live is None else live)} - {None, normalize("XF86PowerOff")}
+    wanted = {normalize(k) for k in (default.keys[:1] if shortcut.kind == "custom" else default.keys)} - {None}
+    return now != wanted
+
+
 def describe_key(accel):
     mods, key = accel
     return "+".join([m.capitalize() for m in ("super", "ctrl", "shift", "alt") if m in mods]

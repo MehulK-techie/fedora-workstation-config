@@ -31,6 +31,7 @@ import { addWallpaperGlass, desktopCopy } from './blur.js';
 import { gateEffect, rect } from './geometry.js';
 import { addKey, removeKey } from './keys.js';
 import { partRect, setGaps } from './gaps.js';
+import { moving } from './motion.js';
 
 const FADE = 90;             // the card's fade in, ms
 const GLIDE = 140;           // a window gliding to its place, ms
@@ -177,7 +178,7 @@ function moveTo(win, rect, glide = GLIDE) {
     const before = win.get_frame_rect();
     win.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
     const actor = win.get_compositor_private();
-    if (!actor || !St.Settings.get().enable_animations)
+    if (!actor || !moving())
         return;
     actor.remove_transition('translation-x');
     actor.remove_transition('translation-y');

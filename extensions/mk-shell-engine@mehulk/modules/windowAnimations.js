@@ -1,8 +1,8 @@
 // MK Shell Engine: windows opening and closing, quick and clean.
-//   open  (170 ms): the window grows from 0.94x to its size around its
+//   open  (160 ms): the window grows from 0.95x to its size around its
 //         centre (ease-out cubic), fading in over the first 100 ms
-//   close (130 ms): straight away, no lift: it shrinks to 0.94x, glides
-//         12 px down and dissolves (ease-out quad)
+//   close (130 ms): straight away, no lift: it shrinks to 0.95x, glides
+//         8 px down and dissolves (ease-out quad)
 // Only scale, position and opacity change (GPU-cheap). Like the minimize
 // glide, GNOME's own handlers are set aside while this runs, every window is
 // handed back to GNOME exactly once whatever happens, and anything this
@@ -17,8 +17,10 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { BURN_MY_WINDOWS, isActive, watch } from './conflicts.js';
 import { isWallpaperWindow, restoreActor } from './wallpaperWindow.js';
+import { moving } from './motion.js';
 
-const OPEN = 220, CLOSE = 130, FADE_IN = 100;   // ms: opening eases out (cubic) over 220
+const OPEN = 160, CLOSE = 130, FADE_IN = 100;   // ms
+const SMALL = 0.95, DROP = 8;                   // the scale it grows from and shrinks to; px it glides down closing
 const SAFETY = 400;                             // ms after a window opens: it must be whole and visible
 const clamp = p => Math.min(1, Math.max(0, p));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -85,7 +87,7 @@ export class WindowAnimations {
 
     _fits(actor) {
         const win = actor.meta_window;
-        return win && St.Settings.get().enable_animations && TYPES.includes(win.window_type) &&
+        return win && moving() && TYPES.includes(win.window_type) &&
             !win.is_monitor_sized() && !Main.overview.visible && actor.width > 0 && actor.height > 0;
     }
 
@@ -185,14 +187,14 @@ export class WindowAnimations {
             actor.set_pivot_point(0.5, 0.5);         // around its centre
             const frame = opening
                 ? p => {
-                    const s = lerp(0.94, 1, easeOutCubic(p));
+                    const s = lerp(SMALL, 1, easeOutCubic(p));
                     actor.set_scale(s, s);
                     actor.opacity = Math.round(255 * easeOutQuad(clamp(p * OPEN / FADE_IN)));
                 }
                 : p => {
                     const e = easeOutQuad(p);
-                    actor.set_scale(lerp(1, 0.94, e), lerp(1, 0.94, e));
-                    actor.translation_y = lerp(0, 12, e);
+                    actor.set_scale(lerp(1, SMALL, e), lerp(1, SMALL, e));
+                    actor.translation_y = lerp(0, DROP, e);
                     actor.opacity = Math.round(255 * (1 - e));
                 };
             frame(0);

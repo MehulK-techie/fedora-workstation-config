@@ -1,15 +1,14 @@
-// MK Shell Engine: the control card, under the centre capsule. Super+I, or a click on the capsule (a
-// click on its date opens the calendar and notifications instead). Three parts in a row:
+// MK Shell Engine: the first tab of the opened Dynamic Island (islandDeck.js). Super+I, or a click on
+// the capsule: its song and its time open this tab, its date the calendar; there is no part of it that
+// does nothing. Three parts in a row:
 //   a dial      drag round it, turn the wheel over it, or Left / Right. The four buttons under it (or
 //               Up / Down, or 1 to 4) choose what it turns: volume, brightness, the song, the power mode
 //   the record  the song that plays (modules/disc.js), a seek bar, the buttons, and where it plays
-//   switches    Wi-Fi, Bluetooth, Do Not Disturb, Caffeine, Night Light, Snip, Shuffle, Lock
+//   actions     Snip, Shuffle, Deep Focus, Quiet, Caffeine, Shortcuts. (Wi-Fi, Bluetooth, Night Light and
+//               the rest of the hardware are in Quick Settings, and only there.)
 // Everything shown is read back from the system. Closed, it does nothing: no timer, no frame.
 //
-// The same scroll wheel works on the closed capsule: volume, with Shift brightness.
-//
-// It is a GNOME popup menu in the top bar's own menu manager, so it never lies over the calendar or
-// Quick Settings: opening one closes the other, and Esc or a click outside closes it.
+// The scroll wheel works on the closed capsule too: volume, with Shift brightness.
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -19,15 +18,16 @@ import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js';
 import { Slider } from 'resource:///org/gnome/shell/ui/slider.js';
 import { Module } from './base.js';
 import { Disc } from './disc.js';
 import { SWEEP, START, clock, dragged, fractionAt, nearestStop, pointAt, stepped } from './dialMath.js';
 import { extents } from './geometry.js';
+import { IslandDeck } from './islandDeck.js';
 import { addKey, removeKey } from './keys.js';
 import { NOTCH, Notches, brightness, nudge, volume } from './levels.js';
+import { slideIn } from './motion.js';
 
 const DIAL = 176, RING = 80, WIDTH = 10, DISC = 124;
 const HUE = [124 / 255, 131 / 255, 196 / 255];       // the shell's slate-indigo (stylesheet.css)
@@ -42,10 +42,10 @@ const PPD = ['net.hadess.PowerProfiles', '/net/hadess/PowerProfiles'];
 
 // what _key answers to, for the shortcuts list (Super+/)
 export const KEYS = [['← →', 'turn the dial'], ['↑ ↓', 'what the dial turns'], ['1–4', 'volume, brightness, song, power'],
-    ['Space', 'play or pause'], ['N', 'next song'], ['P', 'previous song'], ['M', 'mute']];
+    ['Space', 'play or pause'], ['N', 'next song'], ['P', 'previous song'], ['M', 'mute'], ['Ctrl Tab', 'next tab']];
 
 export class ControlCard extends Module {
-    // ACTIONS: {shuffle, wallpapers, shortcuts}: what other modules do for its buttons
+    // ACTIONS: {shuffle, shortcuts, deepFocus}: what other modules do for its buttons
     constructor(settings, actions) {
         super('control card');
         this._actions = actions;
@@ -62,27 +62,17 @@ export class ControlCard extends Module {
             removeKey('control-card');
             if (Main.panel._mkControlCard === this)
                 delete Main.panel._mkControlCard;
-            this._menu.close({animate: false});
             this._cancel.cancel();
-            this._menu.destroy();
-            this._dot.destroy();
+            this._deck.destroy();
         });
     }
 
     toggle() {
-        if (!this.alive || Main.sessionMode.isLocked)
-            return;
-        // (the menu manager switches menus as the pointer passes their buttons: the time is this one's, so
-        // moving on from it keeps the card. The bar may have made a new clock since: looked up each time.)
-        if (!this._menu.isOpen)
-            this._menu.sourceActor = Main.panel._mkClockTime ?? this._dot;
-        this._menu.toggle();
-        if (this._menu.isOpen)                       // (under the middle of the capsule, not under the time)
-            this._menu._boxPointer.setPosition(Main.panel._centerBox, 0.5);
+        this._deck.toggle('controls');
     }
 
     get isOpen() {
-        return this._menu.isOpen;
+        return this._deck.isOpen && this._deck.tab === 'controls';
     }
 
     // ----- the capsule: a click, and the wheel
@@ -99,8 +89,20 @@ export class ControlCard extends Module {
         const song = Main.panel._mkNowPlaying?._pill;
         if (song)
             this.connect(song, 'scroll-event', (_a, event) => turn(event));
-        // GNOME's button opens the calendar wherever you press it. Here that's the date's job (and Super+M's);
-        // the rest of the capsule opens the card.
+        // the gaps in the capsule (its rounded ends, the divider) belong to it too
+        const box = Main.panel._centerBox, was = box.reactive;
+        box.reactive = true;
+        this.connect(box, 'button-press-event', (_a, event) => {
+            const at = global.stage.get_event_actor(event);
+            if (at !== box && at !== Main.panel._mkNowPlaying?._pill)
+                return Clutter.EVENT_PROPAGATE;
+            this.toggle();
+            return Clutter.EVENT_STOP;
+        });
+        this.connect(box, 'scroll-event', (_a, event) => turn(event));
+        this.onDestroy(() => (box.reactive = was));
+        // GNOME's button opens the calendar wherever you press it. Here its date does; the time, and all
+        // that's left of the button, opens the controls.
         const own = date?._clickGesture;
         if (!own)
             return;                                  // (an older GNOME: Super+I and the song still open it)
@@ -108,11 +110,8 @@ export class ControlCard extends Module {
         press.set_recognize_on_press(true);
         this.connect(press, 'recognize', () => {
             const {x} = press.get_coords_abs();
-            const time = Main.panel._mkClockTime, at = time && extents(time);
-            if (at && x >= at.x - 6)
-                this.toggle();
-            else
-                date.menu.toggle();
+            const day = Main.panel._mkClockDate, at = day && extents(day);
+            this._deck.toggle(at && x < at.x + at.width + 4 ? 'calendar' : 'controls');
         });
         own.set_enabled(false);
         date.add_action(press);
@@ -124,27 +123,26 @@ export class ControlCard extends Module {
 
     // ----- what it shows
     _build() {
-        this._dot = new St.Widget({visible: false});
-        Main.uiGroup.add_child(this._dot);
-        this._menu = new PopupMenu.PopupMenu(this._dot, 0.5, St.Side.TOP);
-        this._menu.actor.add_style_class_name('mk-card-pointer');
-        this._menu.box.add_style_class_name('mk-card');
-        this._menu.actor.hide();
-        Main.uiGroup.add_child(this._menu.actor);
-        Main.panel.menuManager.addMenu(this._menu);
-        const row = new St.BoxLayout({style_class: 'mk-card-row'});
+        const row = new St.BoxLayout({style_class: 'mk-card-row', visible: false});
         row.add_child(this._buildDial());
         row.add_child(this._line());
         row.add_child(this._buildPlayer());
         row.add_child(this._line());
-        row.add_child(this._buildSwitches());
-        const column = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL});
-        column.add_child(row);
-        column.add_child(this._buildFooter());
-        this._menu.box.add_child(column);
-        this.connect(this._menu, 'open-state-changed', (_m, open) => (open ? this._opened() : this._closed()));
+        row.add_child(this._buildActions());
+        this._open = false;
+        this._deck = new IslandDeck(row, tab => {
+            const open = tab === 'controls';
+            if (open === this._open)
+                return;
+            this._open = open;
+            if (open)
+                this._opened();
+            else
+                this._closed();
+        });
+        this._menu = this._deck.menu;
         this.connect(this._menu.actor, 'captured-event', (_a, event) =>
-            event.type() === Clutter.EventType.KEY_PRESS ? this._key(event) : Clutter.EVENT_PROPAGATE);
+            this.isOpen && event.type() === Clutter.EventType.KEY_PRESS ? this._key(event) : Clutter.EVENT_PROPAGATE);
     }
 
     _line() {
@@ -271,7 +269,7 @@ export class ControlCard extends Module {
     }
 
     _syncDial() {
-        if (!this._menu.isOpen)
+        if (!this.isOpen)
             return;
         const value = this._drag?.at ?? this._value(), words = this._words(value);
         this._figure.text = words;
@@ -420,11 +418,15 @@ export class ControlCard extends Module {
     media(state) {
         if (!this.alive)
             return;
-        if (state?.title !== this._media?.title)
+        const other = state?.title !== this._media?.title || state?.artist !== this._media?.artist;
+        if (other)
             this._position = 0;
         this._media = state;
-        if (this._menu.isOpen) {
-            this._syncSong();
+        if (this.isOpen) {
+            if (other)
+                slideIn([this._title, this._artist], Main.panel._mkMediaSource?.direction ?? 1, 160, () => this._syncSong());
+            else
+                this._syncSong();
             this._syncDial();
             this._askPosition();
         }
@@ -441,7 +443,7 @@ export class ControlCard extends Module {
         this._play._mkIcon.icon_name = m?.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         this._play.accessible_name = m?.playing ? 'Pause' : 'Play';
         this._disc.setArt(m?.art ?? '');
-        this._disc.turn(m?.playing && this._menu.isOpen);
+        this._disc.turn(m?.playing && this.isOpen);
         this._progress.queue_repaint();
     }
 
@@ -449,7 +451,7 @@ export class ControlCard extends Module {
         if (!this._media)
             return;
         Main.panel._mkMediaSource?.position?.(us => {
-            if (!this.alive || !this._menu.isOpen || us === null || this._drag || this._seek.dragging)
+            if (!this.alive || !this.isOpen || us === null || this._drag || this._seek.dragging)
                 return;
             this._position = us;
             this._syncSong();
@@ -476,32 +478,28 @@ export class ControlCard extends Module {
         this._output.reactive = this._outputs().length > 1;
     }
 
-    // --- the switches
-    _buildSwitches() {
+    // --- the quick actions
+    _buildActions() {
         const grid = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-card-switches', y_align: Clutter.ActorAlign.CENTER});
-        const setting = (schema, key, inverted = false) => {
-            const s = new Gio.Settings({schema_id: schema});
-            this.connect(s, `changed::${key}`, () => this._syncSwitches());
-            return {on: () => s.get_boolean(key) !== inverted, toggle: () => s.set_boolean(key, !s.get_boolean(key))};
-        };
-        // Wi-Fi, Bluetooth and Caffeine are GNOME's (and Caffeine's) own switches in Quick Settings: this
-        // shows their state and presses them, so there's one truth
-        const tile = name => ({tile: name, on: () => this._tile(name)?.checked ?? null, toggle: () => this._tile(name)?.emit('clicked', 1)});
+        const banners = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        this.connect(banners, 'changed::show-banners', () => this._syncSwitches());
         const after = act => ({once: () => {
             this._menu.close({animate: false});
             this.idle(act);
         }});
         this._switches = [
-            ['network-wireless-symbolic', 'Wi-Fi', tile('NMWirelessToggle')],
-            ['bluetooth-active-symbolic', 'Bluetooth', tile('BluetoothToggle')],
-            ['notifications-disabled-symbolic', 'Quiet', setting('org.gnome.desktop.notifications', 'show-banners', true)],
-            ['my-caffeine-on-symbolic', 'Caffeine', tile('CaffeineToggle')],
-            ['night-light-symbolic', 'Night', setting('org.gnome.settings-daemon.plugins.color', 'night-light-enabled')],
             ['applets-screenshooter-symbolic', 'Snip', after(() => Main.screenshotUI?.open())],
             ['media-playlist-shuffle-symbolic', 'Shuffle', {once: () => this._actions.shuffle?.()}],
-            ['system-lock-screen-symbolic', 'Lock', after(() => Main.screenShield?.lock(true))],
+            ['weather-clear-night-symbolic', 'Focus', {on: () => this._actions.deepFocus?.()?.active ?? null,
+                toggle: () => this._actions.deepFocus?.()?.toggle()}],
+            ['notifications-disabled-symbolic', 'Quiet', {on: () => !banners.get_boolean('show-banners'),
+                toggle: () => banners.set_boolean('show-banners', !banners.get_boolean('show-banners'))}],
+            // (the Caffeine extension's own switch: this shows its state and presses it, so there's one truth)
+            ['my-caffeine-on-symbolic', 'Caffeine', {tile: 'CaffeineToggle', on: () => this._tile('CaffeineToggle')?.checked ?? null,
+                toggle: () => this._tile('CaffeineToggle')?.emit('clicked', 1)}],
+            ['input-keyboard-symbolic', 'Shortcuts', after(() => this._actions.shortcuts?.())],
         ].map(([icon, name, what], i) => {
-            if (i % 4 === 0)
+            if (i % 2 === 0)
                 grid.add_child(new St.BoxLayout({style_class: 'mk-card-switch-row'}));
             const button = this._button(icon, name, () => {
                 if (what.once) {
@@ -523,7 +521,7 @@ export class ControlCard extends Module {
     }
 
     _syncSwitches() {
-        if (!this._menu.isOpen)
+        if (!this.isOpen)
             return;
         for (const s of this._switches) {
             if (s.once)
@@ -535,30 +533,13 @@ export class ControlCard extends Module {
                 if (icon)
                     s.button._mkIcon.gicon = icon;
                 else
-                    s.button._mkIcon.icon_name = there?.icon_name || (s.tile === 'CaffeineToggle' ? 'weather-clear-night-symbolic' : s.icon);
+                    s.button._mkIcon.icon_name = there?.icon_name || 'preferences-desktop-display-symbolic';
             }
             s.button.reactive = s.button.can_focus = on !== null;
             s.button.opacity = on === null ? 100 : 255;
             (on ? s.button.add_style_pseudo_class : s.button.remove_style_pseudo_class).call(s.button, 'checked');
             s.button.accessible_name = `${s.name}: ${on === null ? 'not available' : on ? 'on' : 'off'}`;
         }
-    }
-
-    // --- the way to the other panels
-    _buildFooter() {
-        const row = new St.BoxLayout({style_class: 'mk-card-footer', x_align: Clutter.ActorAlign.CENTER});
-        const go = act => () => {
-            this._menu.close({animate: false});
-            this.idle(act);
-        };
-        const calendar = () => Main.panel.statusArea.dateMenu?.menu.open();
-        for (const [icon, name, act] of [
-            ['x-office-calendar-symbolic', 'Calendar & notifications', calendar],
-            ['preferences-desktop-wallpaper-symbolic', 'Wallpapers', () => this._actions.wallpapers?.()],
-            ['preferences-desktop-keyboard-symbolic', 'Shortcuts', () => this._actions.shortcuts?.()],
-        ])
-            row.add_child(this._button(icon, name, go(act), 'mk-card-link', name));
-        return row;
     }
 
     // ----- open, closed, keys
@@ -573,7 +554,7 @@ export class ControlCard extends Module {
             this._sink = volume.stream();
             this._volumeId = this._sink?.connect('notify::volume', () => this._syncDial()) ?? 0;
             this._muteId = this._sink?.connect('notify::is-muted', () => this._syncDial()) ?? 0;
-            if (this._menu.isOpen) {
+            if (this.isOpen) {
                 this._syncOutput();
                 this._syncDial();
             }
@@ -633,12 +614,14 @@ export class ControlCard extends Module {
             return true;
         });
         global.stage.set_key_focus(this._menu.actor);
+        // (opened by a key, GNOME then lights the first button up: the keys here belong to the dial)
+        this.idle(() => this.isOpen && this._menu.actor.contains(global.stage.get_key_focus()) &&
+            global.stage.set_key_focus(this._menu.actor));
     }
 
     _closed() {
         this._endDrag();
         this._tickId = this.clearSource(this._tickId);
-        this._menu.sourceActor = this._dot;
         for (const [t, id] of this._tiles ?? [])
             this.disconnect(t, id);
         this._tiles = [];
@@ -651,8 +634,9 @@ export class ControlCard extends Module {
         if (event.get_state() & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK))
             return Clutter.EVENT_PROPAGATE;
         const focus = global.stage.get_key_focus();
-        // (a button reached with Tab: Space presses it; on the dial's own icons it's still play and pause)
-        const button = focus instanceof St.Button && !focus.has_style_class_name('mk-card-mode');
+        // (a button reached with Tab: Space presses it; on the dial's own icons, and the tab you're on, it's play and pause)
+        const button = focus instanceof St.Button && !focus.has_style_class_name('mk-card-mode') &&
+            !(focus.has_style_class_name('mk-deck-tab') && focus.has_style_pseudo_class('checked'));
         const act = {
             [Clutter.KEY_Left]: () => this._step(-1),
             [Clutter.KEY_Right]: () => this._step(1),

@@ -16,23 +16,14 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { UNIFIED } from './conflicts.js';
 import { launchCommand } from './launch.js';
+import { exists, readJson, writeText } from './files.js';
 import { gateEffect, rect } from './geometry.js';
 
 const CLIP_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const CLIP_STORE = GLib.build_filenamev([CLIP_DIR, 'history.json']);
 const CLIP_VIEW = GLib.build_filenamev([CLIP_DIR, 'view.json']);
 const FOCUS_MIN = 25;
-const SHELF = 4;                  // entries on the calendar's clipboard shelf
 const mmss = sec => { const t = Math.max(0, Math.ceil(sec)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
-
-function readJson(path, fallback) {
-    try {
-        const [ok, bytes] = GLib.file_get_contents(path);
-        return ok ? JSON.parse(new TextDecoder().decode(bytes)) : fallback;
-    } catch {
-        return fallback;
-    }
-}
 
 // the suite's settings (its own compiled schema), or null when it isn't installed
 export function suiteSettings() {
@@ -113,12 +104,29 @@ export class NotifyCenter {
         if (!open)
             return;
         this._fillShelf();
+        if (this._deck) {
+            this._hideMedia(true);
+            return;
+        }
         this._dressMedia();
         // the progress bars, once a second while the menu is open
         this._tick = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
             this._dressMedia();
             return GLib.SOURCE_CONTINUE;
         });
+    }
+
+    // In the opened island the song has a tab of its own, with the record: here GNOME's media cards would
+    // be the same song twice. (Without the island they stay, dressed up as below.)
+    _hideMedia(hide) {
+        const view = this._list._messageView;
+        const media = [...view?._playerToMessage?.values() ?? []];
+        for (const card of media.map(msg => msg.get_parent()).filter(Boolean)) {
+            card.visible = !hide;
+            card.height = hide ? 0 : -1;             // (GNOME's list keeps a hidden card's place)
+        }
+        if (view?.messages && this._list._placeholder)       // ("No Notifications", with only a song there)
+            this._list._placeholder.visible = view.messages.length <= (hide ? media.length : 0);
     }
 
     // ----- the media card: a blurred cover behind it, a progress bar under it
@@ -252,36 +260,61 @@ export class NotifyCenter {
             return;
         this._shelfBox = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-shelf',
             y_expand: false});
-        this._shelfBox.add_child(new St.Label({text: 'Recent Clipboard  ·  click to copy', style_class: 'mk-clip-shelf-title'}));
-        // (four equal tiles whatever is in them; fewer entries leave their places empty)
-        this._shelfRow = new St.BoxLayout({style_class: 'mk-clip-shelf-row', x_expand: true, y_expand: false});
-        this._shelfRow.layout_manager.homogeneous = true;
+        this._shelfBox.add_child(new St.Label({text: 'Recent copies · click to copy again', style_class: 'mk-clip-shelf-title'}));
+        // equal tiles whatever is in them; fewer entries leave their places empty. In the opened island they
+        // have a column of their own beside the notifications, two wide; otherwise one row over Clear
+        this._deck = Main.panel._mkDeck ?? null;
+        this._shelfShape = this._deck ? [2, 3] : [4, 1];
+        this._shelfRow = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-shelf-row', x_expand: true, y_expand: false});
         this._shelfBox.add_child(this._shelfRow);
-        column.insert_child_below(this._shelfBox, controls);
+        if (this._deck)
+            this._deck.copies.add_child(this._shelfBox);
+        else
+            column.insert_child_below(this._shelfBox, controls);
     }
 
-    _fillShelf() {
+    async _fillShelf() {
         if (!this._shelfRow)
             return;
-        this._shelfRow.destroy_all_children();
-        const items = readJson(CLIP_STORE, []);
-        const view = readJson(CLIP_VIEW, {});
+        const serial = this._shelfSerial = (this._shelfSerial ?? 0) + 1;
+        const [items, view] = await Promise.all([readJson(CLIP_STORE, []), readJson(CLIP_VIEW, {})]);
+        if (!this._shelfRow || serial !== this._shelfSerial)
+            return;                                  // (switched off, or opened again meanwhile)
+        const [across, down] = this._shelfShape;
         const latest = (Array.isArray(items) ? items : [])
-            .filter(i => i?.id && (typeof i.image === 'string' || typeof i.text === 'string')).slice(0, SHELF);
-        this._shelfBox.visible = latest.length > 0;
+            .filter(i => i?.id && (typeof i.image === 'string' || typeof i.text === 'string')).slice(0, across * down);
+        const thumbs = new Set();
+        await Promise.all(latest.filter(i => i.image).map(async i =>
+            await exists(i.image.replace(/\.png$/, '-thumb.png')) && thumbs.add(i.id)));
+        if (!this._shelfRow || serial !== this._shelfSerial)
+            return;
+        this._shelfRow.destroy_all_children();
+        this._tiles = [];
+        // (its own column stays, so the notifications keep their width)
+        this._shelfBox.visible = Boolean(this._deck) || latest.length > 0;
+        if (!latest.length && this._deck)
+            this._shelfRow.add_child(new St.Label({text: 'What you copy turns up here', style_class: 'mk-clip-shelf-empty'}));
+        const place = tile => {
+            if (this._shelfRow.get_n_children() === 0 || this._shelfRow.get_last_child().get_n_children() === across) {
+                const line = new St.BoxLayout({style_class: 'mk-clip-shelf-row', x_expand: true});
+                line.layout_manager.homogeneous = true;
+                this._shelfRow.add_child(line);
+            }
+            this._shelfRow.get_last_child().add_child(tile);
+        };
         for (const item of latest) {
             const selected = item.id === view.selected;
             const b = new St.Button({style_class: `mk-clip-shelf-item${selected ? ' mk-clip-shelf-selected' : ''}`,
                 can_focus: true, x_expand: true, y_expand: false, accessible_name: item.image ? 'Picture' : (item.text ?? '').slice(0, 40)});
             const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
             if (item.image) {
-                const thumb = item.image.replace(/\.png$/, '-thumb.png');
-                const file = GLib.file_test(thumb, GLib.FileTest.EXISTS) ? thumb : item.image;
                 // (about the tile's own shape: it fills it; a tall or very wide one is shown whole)
                 const shape = item.w > 0 && item.h > 0 ? item.w / item.h : 1.6;
                 const fit = shape >= 1.2 && shape <= 2.2 ? 'mk-clip-shelf-fill' : 'mk-clip-shelf-whole';
+                const uri = path => Gio.File.new_for_path(path).get_uri();
+                // (MK's history keeps a small copy of most pictures)
                 holder.add_child(new St.Widget({style_class: `mk-clip-shelf-pic ${fit}`, x_expand: true, y_expand: true,
-                    style: `background-image: url("${Gio.File.new_for_path(file).get_uri()}");`}));
+                    style: `background-image: url("${uri(thumbs.has(item.id) ? item.image.replace(/\.png$/, '-thumb.png') : item.image)}");`}));
             } else {
                 const l = new St.Label({text: (item.text ?? '').replace(/\s+/g, ' ').slice(0, 60), style_class: 'mk-clip-shelf-text'});
                 l.clutter_text.line_wrap = true;
@@ -291,24 +324,22 @@ export class NotifyCenter {
             // (selected: the tile's accent edge and tint, CSS; no label over a tile this small)
             b.set_child(holder);
             b.connect('clicked', () => this._pick(item, b));
-            this._shelfRow.add_child(b);
+            this._tiles.push(b);
+            place(b);
         }
-        for (let i = latest.length; i < SHELF; i++)
-            this._shelfRow.add_child(new St.Widget({x_expand: true}));
+        for (let i = latest.length; i % across !== 0; i++)
+            place(new St.Widget({x_expand: true}));
     }
 
     // on the clipboard, in place: the pick goes to view.json first (MK's history then
     // knows the copy that follows is this entry, and doesn't move it to the top)
     // The tile lights up, the island says it's copied, and the calendar closes, so Ctrl+V lands in
     // the window you came from.
-    _pick(item, tile) {
-        const view = readJson(CLIP_VIEW, {});
-        view.selected = item.id;
-        view.selected_at = Date.now();
-        try {
-            GLib.mkdir_with_parents(CLIP_DIR, 0o700);
-            GLib.file_set_contents(CLIP_VIEW, JSON.stringify(view));
-        } catch {}
+    async _pick(item, tile) {
+        const view = await readJson(CLIP_VIEW, {});
+        await writeText(CLIP_VIEW, JSON.stringify({...view, selected: item.id, selected_at: Date.now()})).catch(() => {});
+        if (!this._shelfRow)
+            return;
         const clipboard = St.Clipboard.get_default();
         if (item.image) {
             // (read off the compositor's thread: a picture can be megabytes)
@@ -321,7 +352,7 @@ export class NotifyCenter {
         } else {
             clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text ?? '');
         }
-        for (const other of this._shelfRow.get_children())
+        for (const other of this._tiles)
             other.remove_style_class_name('mk-clip-shelf-selected');
         tile.add_style_class_name('mk-clip-shelf-selected');
         if (this._pickedId)
@@ -368,7 +399,10 @@ export class NotifyCenter {
             else
                 this._startFocus();
         });
-        controls.add_child(this._focusBtn);
+        if (this._deck)
+            this._deck.foot.insert_child_at_index(this._focusBtn, 0);
+        else
+            controls.add_child(this._focusBtn);
         // MK Companion's timer
         this._timerFile = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'timer.json']));
         try {
@@ -494,7 +528,10 @@ export class NotifyCenter {
             } catch {}                       // (the menu went first)
             this._dateRow.destroy();
         }
+        if (this._deck)
+            this._hideMedia(false);
         this._shelfBox?.destroy();
+        this._shelfRow = null;
         this._timerMonitor?.cancel();
         this._timerMonitor = null;
         this._focusBtn?.destroy();

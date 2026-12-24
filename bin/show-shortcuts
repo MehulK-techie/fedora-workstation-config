@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Keyboard shortcuts window (Super+/).
+"""MK Shortcuts: see, change, add and reset every key (Super+/, then a click on one).
+
+  show-shortcuts                      the window
+  show-shortcuts --edit ACTION        the window, asking for ACTION's new keys at once. ACTION is what
+                                      config/shortcuts.conf calls it: "schema key", or "custom:id"
 
 Lists every shortcut MK sets (config/shortcuts.conf) plus your own, read live
 from GNOME: a change made anywhere shows up here at once. Each row says
@@ -232,7 +236,7 @@ class CommandDialog(Adw.Dialog):
 
 class ShortcutsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Keyboard Shortcuts")
+        super().__init__(application=app, title="MK Shortcuts")
         self.set_default_size(760, 760)
         self._watch = []
         self._pending = 0
@@ -240,7 +244,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         self.labels = {}
 
         header = Adw.HeaderBar()
-        self.title = Adw.WindowTitle(title="Keyboard Shortcuts", subtitle=mk.brand()[0])
+        self.title = Adw.WindowTitle(title="MK Shortcuts", subtitle=mk.brand()[0])
         header.set_title_widget(self.title)
         add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="Add a shortcut that runs a command")
         add.connect("clicked", self._on_add)
@@ -345,13 +349,9 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         return settings.props.path if sc.kind == "custom" else f"{sc.schema} {key}"
 
     def _status(self, sc, settings, key, live):
-        if sc.kind == "ext" and not mk.extension_enabled(sc.uuid):
-            return "off", "Extension is off: " + sc.uuid.split("@")[0]
         if settings is None:
             return "off", "Not installed on this system"
         if sc.kind == "custom" and not mk.command_available(sc.command):
-            if sc.custom_id in mk.OPTIONAL and not sc.user_added:
-                return "off", "Its program isn't installed"
             return "error", "Command not found: " + sc.command
         if not live:
             return "off", "No key set"
@@ -373,7 +373,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         groups = {}
 
         for sc in mk.load_shortcuts():
-            if sc.hidden:
+            if sc.hidden or not mk.belongs(sc):          # (what can't do anything here isn't listed as a problem)
                 continue
             settings, key = mk.settings_for(sc)
             if settings is not None:
@@ -414,8 +414,8 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
         for child in list(self.summary):
             self.summary.remove(child)
-        for state, word in (("ok", "working"), ("warn", "clash"), ("error", "broken"), ("off", "off or unset")):
-            if counts[state] or state == "ok":
+        for state, word in (("ok", "working"), ("warn", "clash"), ("error", "broken"), ("off", "without a key")):
+            if counts[state] and state != "off" or state == "ok":
                 chip = Gtk.Label(label=f"● {counts[state]} {word}")
                 chip.add_css_class("mk-chip")
                 chip.add_css_class(f"mk-{state}")
@@ -432,12 +432,9 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
     def _row(self, sc, live, state, note):
         subtitle = note if state != "ok" else (sc.command if sc.kind == "custom" else "")
-        default = None if sc.user_added else mk.default_for(sc.ident)
-        outside = default is not None and not sc.overridden and state != "off" and \
-            [k for k in default.keys] != (live if sc.kind != "custom" else live[:1]) and \
-            not (sc.kind == "custom" and default.keys[:1] == live)
+        outside = mk.changed_elsewhere(sc, live)
         if outside:
-            subtitle = "Changed outside MK · Reset puts MK's keys back"
+            subtitle = (subtitle + " · " if state == "warn" else "") + "Changed in GNOME Settings · Reset puts MK's keys back"
         elif sc.overridden and not sc.user_added:
             subtitle = (subtitle + " · " if subtitle else "") + "Your keys"
         row = Adw.ActionRow(title=GLib.markup_escape_text(sc.label),
@@ -474,13 +471,15 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         row.add_suffix(chips([binding] if binding else []))
         row.add_suffix(Gtk.Image(icon_name="document-edit-symbolic"))
 
+        row.connect("activated", lambda *_: self._edit_other(s))
+        return row
+
+    def _edit_other(self, s):
         def save(name, cmd, accel):
             s.set_string("name", name)
             s.set_string("command", cmd)
             s.set_string("binding", accel)
-        row.connect("activated", lambda *_: CommandDialog(
-            self, "Edit shortcut", s.get_string("name"), command, binding, save).present(self))
-        return row
+        CommandDialog(self, "Edit shortcut", s.get_string("name"), s.get_string("command"), s.get_string("binding"), save).present(self)
 
     def _gesture_group(self, query):
         source = mk._ext_source(GESTURE_UUID)
@@ -515,6 +514,24 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         else:
             self.toast(f"Saved, but {sc.label} can't be applied here (app or extension missing)")
         self.queue_refresh()
+
+    def edit(self, ident):
+        """Ask for the new keys of the action IDENT (what the shortcuts list, Super+/, was clicked on)."""
+        self.search.set_text("")
+        for path, s in self.others:
+            if ident == path:
+                self._edit_other(s)
+                return
+        found = next((s for s in mk.load_shortcuts() if s.ident == ident), None)
+        if found is None and len(ident.split()) == 2:
+            # (one of GNOME's that MK says nothing about: its keys are kept with yours once you change them)
+            schema = Gio.SettingsSchemaSource.get_default().lookup(ident.split()[0], True)
+            if schema and schema.has_key(ident.split()[1]):
+                found = mk.Shortcut("Your shortcuts", schema.get_key(ident.split()[1]).get_summary() or ident.split()[1], ident, [])
+        if found is None:
+            self.toast("That one can't be changed here")
+            return
+        self._edit(found, mk.live_keys(found))
 
     def _edit(self, sc, live):
         if sc.kind == "custom":
@@ -600,7 +617,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
 class ShortcutsApp(Adw.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window = None
 
     def do_startup(self):
@@ -611,11 +628,15 @@ class ShortcutsApp(Adw.Application):
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.set_accels_for_action("win.close", ["Escape"])
 
+    # (also when it's open already: one window, that goes to the action asked for)
+    def do_command_line(self, line):
+        args = line.get_arguments()[1:]
+        self.activate()
+        if args[:1] == ["--edit"] and len(args) > 1:
+            self.window.edit(" ".join(args[1:]))
+        return 0
+
     def do_activate(self):
-        # Super+/ toggles: pressing it again while the window is in front closes it.
-        if self.window and self.window.is_active():
-            self.window.close()
-            return
         if self.window is None:
             self.window = ShortcutsWindow(self)
             close = Gio.SimpleAction.new("close", None)
@@ -632,4 +653,4 @@ class ShortcutsApp(Adw.Application):
 if __name__ == "__main__":
     app = ShortcutsApp()
     mk.verify_hook(app)
-    sys.exit(app.run(sys.argv[:1]))
+    sys.exit(app.run(sys.argv))

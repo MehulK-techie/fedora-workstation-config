@@ -1,32 +1,30 @@
 #!/usr/bin/env python3
-"""MK wallpaper shuffle: the next picture, and its contour trace for the transition.
+"""MK wallpaper shuffle: which picture is next, and the small copies the Super+W grid shows.
 
-  mk-wallpaper next            the next picture, set at once (no transition: the shell's Super+W has it)
-  mk-wallpaper next --json     prepare the next one for MK Shell Engine's contour-trace transition:
-                               prints {"path", "art", "contour", "accent", "name"}; sets nothing
+  mk-wallpaper next            the next picture, set at once (no cross-fade: the shell's Super+W has it)
+  mk-wallpaper previous        the one before
+  mk-wallpaper random          any one of them but the one that's up (Shuffle)
+                               (each takes --path too: set it and print its path; or --json: print
+                               {"path", "name"} and set nothing, for MK Shell Engine, which fades it in;
+                               --from FILE: the one that's up, when the caller knows better)
   mk-wallpaper set FILE        set FILE as the wallpaper
   mk-wallpaper list            the pictures it cycles through
-  mk-wallpaper random [--json] any one of them (Shuffle)
-  mk-wallpaper previous        the one before
-                               (next, previous and random take --path too: set it and print its path)
-  mk-wallpaper list --json     the same for the Super+W carousel: each with a 360x225 thumbnail and a
-                               8-colour palette (cached in ~/.cache/mk-workstation/wallpaper-thumbs)
-  mk-wallpaper prepare FILE --json   the contour trace of FILE (as `next --json`, for a picked one)
+  mk-wallpaper list --json     the same with their name, a 320 px thumbnail and an 8-colour palette (cached
+                               in ~/.cache/mk-workstation/wall-thumbs). --quick: only what's cached
+                               ("thumb" is null otherwise), so it answers at once
+  mk-wallpaper thumbs          makes the ones that are missing, on every processor, and prints a line
+                               {"path", "thumb", "palette"} as each is done; old ones are cleared out
 
 Pictures: ~/Pictures/Wallpapers (yours, any jpg/png/webp: drop them in), then MK's own
 (~/.local/share/mk-workstation/assets/wallpapers, from the repo's assets/wallpapers).
-
-The contour trace: the picture's brightness contour lines (ten even bands, like a topographic map,
-so soft pictures have shapes too) and its sharp edges (OpenCV's Canny), drawn as glowing lines
-in the picture's own accent colour (its most vivid hue, kept comfortable: never neon) over an
-obsidian blueprint grid. Both images are written small (at most 1920 px wide) to
-$XDG_RUNTIME_DIR, under new names each time, the previous ones removed.
 """
+import hashlib
 import json
 import os
+import random
+import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -35,11 +33,9 @@ PICTURES = Path(os.environ.get("XDG_PICTURES_DIR", HOME / "Pictures"))
 # (not the pictures loose in Pictures: that's where screenshots and photos land)
 FOLDERS = [PICTURES / "Wallpapers", HOME / ".local/share/mk-workstation/assets/wallpapers"]
 # (MK's six are copied into Pictures/Wallpapers once: the same picture there and in MK's folder shows once)
-THUMBS = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "mk-workstation" / "wallpaper-thumbs"
+THUMBS = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "mk-workstation" / "wall-thumbs"
+THUMB = (320, 200)
 EXT = {".jpg", ".jpeg", ".png", ".webp"}
-RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-PREVIEW_W = 1920
-OBSIDIAN = (20, 14, 11)                  # BGR of #0b0e14
 
 
 def seed():
@@ -50,7 +46,6 @@ def seed():
         folder.mkdir(parents=True, exist_ok=True)
         if any(p.suffix.lower() in EXT for p in folder.iterdir()) or not mine.is_dir():
             return
-        import shutil
         for p in mine.iterdir():
             if p.suffix.lower() in EXT:
                 shutil.copy2(p, folder / p.name)
@@ -80,14 +75,32 @@ def current():
     return Path(unquote(uri[len("file://"):])) if uri.startswith("file://") else None
 
 
-def next_picture(step=1):
-    pics = pictures()
-    if not pics:
-        return None
-    now = current()
+def up_now(argv):
+    """The picture that's up: --from FILE, else what GNOME says."""
+    return Path(argv[argv.index("--from") + 1]) if "--from" in argv[:-1] else current()
+
+
+def readable(path):
+    """Is it a picture at all? (Its header; a file that only has the name of one would change nothing.)"""
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf, GLib
+    except (ImportError, ValueError):
+        return True
+    try:
+        return GdkPixbuf.Pixbuf.get_file_info(str(path))[0] is not None
+    except GLib.Error:
+        return False
+
+
+def next_picture(pics, now, step=1):
+    """The first one after NOW that can be shown, going round; None when there's none."""
     names = [p.resolve() for p in pics]
     i = names.index(now.resolve()) if now and now.exists() and now.resolve() in names else -1
-    return pics[(i + step) % len(pics)] if i >= 0 or step > 0 else pics[-1]
+    if i < 0 and step < 0:
+        i = len(pics)
+    return next((p for p in (pics[(i + step * k) % len(pics)] for k in range(1, len(pics) + 1)) if readable(p)), None)
 
 
 def set_wallpaper(path):
@@ -97,114 +110,93 @@ def set_wallpaper(path):
     subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"], check=False)
 
 
-def comfortable_accent(img):
-    """The picture's most vivid hue (enough of it to matter), as a calm dark-mode accent: saturation
-    0.58, a lower brightness for yellows and greens (they glare first). BGR, 0-255."""
-    import cv2
-    import numpy as np
-    small = cv2.resize(img, (64, 64), interpolation=cv2.INTER_AREA)
-    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV_FULL).reshape(-1, 3).astype(np.float32)
-    weight = (hsv[:, 1] / 255) * (hsv[:, 2] / 255)
-    vivid = weight > 0.18
-    if vivid.sum() < 40:
-        hue = 215.0                                              # (a grey picture: a calm blue)
-    else:
-        hist = np.bincount((hsv[vivid, 0] / 256 * 36).astype(int), weights=weight[vivid], minlength=36)
-        hue = (int(hist.argmax()) + 0.5) * 10
-    value = 0.80 if 45 <= hue <= 170 else 0.90
-    pixel = np.uint8([[[int(hue / 360 * 255), int(0.58 * 255), int(value * 255)]]])
-    return [int(c) for c in cv2.cvtColor(pixel, cv2.COLOR_HSV2BGR_FULL)[0, 0]]
+def named(path):
+    return path.stem.replace("-", " ").replace("_", " ")
 
 
-def prepare(path):
-    try:
-        import cv2
-        import numpy as np
-    except ImportError:                          # (no OpenCV: the picture alone, a plain cross-fade)
-        return {"path": str(Path(path).resolve()), "art": str(Path(path).resolve()), "contour": None,
-                "accent": None, "name": Path(path).stem.replace("-", " ").replace("_", " ")}
-    img = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if img is None:
-        raise SystemExit(f"mk-wallpaper: can't read {path}")
-    h, w = img.shape[:2]
-    if w > PREVIEW_W:
-        img = cv2.resize(img, (PREVIEW_W, round(h * PREVIEW_W / w)), interpolation=cv2.INTER_AREA)
-        h, w = img.shape[:2]
-    accent = comfortable_accent(img)
-    # The lines: contour lines proper (the softened brightness, stretched to the full range, cut into
-    # ten even bands and traced where one band meets the next, like a topographic map: an aurora or
-    # a mist gets its shapes, a flat sky stays inside one band and draws nothing), and the sharp
-    # boundaries of a photo (Canny, thresholds from Otsu's split). Only lines long enough to be a
-    # shape's: no stars, no grain.
-    gray = cv2.medianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), 5)
-    soft = cv2.normalize(cv2.GaussianBlur(gray, (0, 0), 5), None, 0, 255, cv2.NORM_MINMAX)
-    levels = (soft.astype(np.int32) * 10 // 256).astype(np.uint8)
-    iso = cv2.morphologyEx(levels, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0
-    sharp = cv2.GaussianBlur(gray, (0, 0), 1.6)
-    high, _ = cv2.threshold(sharp, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    canny = cv2.Canny(sharp, max(20, int(high * 0.5)), max(40, int(high))) > 0
-    edges = (iso | canny).astype(np.uint8) * 255
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(edges, connectivity=8)
-    keep = np.zeros(count, bool)
-    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= max(80, (w * h) // 11000)
-    edges = np.where(keep[labels], 255, 0).astype(np.uint8)
-    glow = cv2.GaussianBlur(edges, (0, 0), 3.0)
-    line = np.clip(edges.astype(np.float32) / 255 * 0.9 + glow.astype(np.float32) / 255 * 0.7, 0, 1)
-    # the blueprint: obsidian, a faint grid every 48 px
-    canvas = np.empty((h, w, 3), np.float32)
-    canvas[:] = OBSIDIAN
-    grid = np.zeros((h, w), np.float32)
-    grid[::48, :] = 1
-    grid[:, ::48] = 1
-    canvas += grid[..., None] * (np.array(accent, np.float32) * 0.07)
-    canvas = canvas * (1 - line[..., None]) + np.array(accent, np.float32) * line[..., None]
-    stamp = f"{int(time.time() * 1000)}"
-    for old in RUNTIME.glob("mk-wallpaper-*.jpg"):
-        old.unlink(missing_ok=True)
-    art, contour = RUNTIME / f"mk-wallpaper-art-{stamp}.jpg", RUNTIME / f"mk-wallpaper-contour-{stamp}.jpg"
-    cv2.imwrite(str(art), img, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    cv2.imwrite(str(contour), np.clip(canvas, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 90])
-    b, g, r = accent
-    return {"path": str(Path(path).resolve()), "art": str(art), "contour": str(contour), "w": w, "h": h,
-            "accent": f"#{r:02x}{g:02x}{b:02x}", "name": Path(path).stem.replace("-", " ").replace("_", " ")}
-
-
-def thumb_and_palette(path):
-    """A 360x225 cover-cropped thumbnail and the picture's 8 main colours (k-means on a small copy,
-    most vivid first), cached by path and modification time."""
-    import hashlib
+def cache_files(path):
     st = path.stat()
-    key = hashlib.sha1(f"{path.resolve()}:{st.st_mtime_ns}:{st.st_size}:8".encode()).hexdigest()[:20]
-    THUMBS.mkdir(parents=True, exist_ok=True)
-    thumb, meta = THUMBS / f"{key}.jpg", THUMBS / f"{key}.json"
-    if thumb.exists() and meta.exists():
-        try:
-            return str(thumb), json.loads(meta.read_text())["palette"]
-        except (OSError, ValueError, KeyError):
-            pass
+    key = hashlib.sha1(f"{path.resolve()}:{st.st_mtime_ns}:{st.st_size}".encode()).hexdigest()[:20]
+    return THUMBS / f"{key}.jpg", THUMBS / f"{key}.json"
+
+
+def cached(path):
+    """(thumbnail, palette) if both are there, else None."""
+    thumb, meta = cache_files(path)
     try:
-        import cv2
-        import numpy as np
-    except ImportError:
-        return str(path), []
-    img = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_4)
-    if img is None:
-        img = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if img is None:
-        return None, []
-    h, w = img.shape[:2]
-    scale = max(360 / w, 225 / h)
-    small = cv2.resize(img, (max(360, round(w * scale)), max(225, round(h * scale))), interpolation=cv2.INTER_AREA)
-    y0, x0 = (small.shape[0] - 225) // 2, (small.shape[1] - 360) // 2
-    cv2.imwrite(str(thumb), small[y0:y0 + 225, x0:x0 + 360], [cv2.IMWRITE_JPEG_QUALITY, 84])
-    pixels = cv2.resize(img, (48, 30), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
-    _c, labels, centres = cv2.kmeans(pixels, 8, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0),
-                                     3, cv2.KMEANS_PP_CENTERS)
-    hsv = cv2.cvtColor(centres.reshape(1, -1, 3).astype(np.uint8), cv2.COLOR_BGR2HSV)[0]
-    order = sorted(range(len(centres)), key=lambda i: -(int(hsv[i][1]) * int(hsv[i][2])))
-    palette = ["#%02x%02x%02x" % tuple(int(v) for v in centres[i][::-1]) for i in order]
-    meta.write_text(json.dumps({"palette": palette}))
-    return str(thumb), palette
+        return (str(thumb), json.loads(meta.read_text())["palette"]) if thumb.exists() else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def palette_of(pixbuf, count=8):
+    """The picture's main colours, no two alike, the most vivid first."""
+    from gi.repository import GdkPixbuf
+    small = pixbuf.scale_simple(48, 30, GdkPixbuf.InterpType.BILINEAR)
+    data, stride, step = small.read_pixel_bytes().get_data(), small.get_rowstride(), small.get_n_channels()
+    bins = {}
+    for y in range(30):
+        for x in range(48):
+            r, g, b = data[y * stride + x * step:y * stride + x * step + 3]
+            total = bins.setdefault((r >> 5, g >> 5, b >> 5), [0, 0, 0, 0])
+            for i, v in enumerate((1, r, g, b)):
+                total[i] += v
+    colours = [tuple(v // n for v in rest) for n, *rest in sorted(bins.values(), reverse=True)]
+    picked = []
+    for apart in (60, 30, 12):                       # (as different as the picture allows)
+        for c in colours:
+            if len(picked) < count and all(sum(abs(i - j) for i, j in zip(c, p)) > apart for p in picked):
+                picked.append(c)
+    picked.sort(key=lambda c: -(max(c) - min(c)) * max(c))
+    return ["#%02x%02x%02x" % c for c in picked]
+
+
+def thumbnail(path):
+    """A 320x200 cover-cropped copy and the palette, made once per picture; None when it can't be read."""
+    done = cached(path)
+    if done:
+        return done
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf, GLib
+    width, height = THUMB
+    try:
+        _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+        scale = max(width / w, height / h) if w and h else 1
+        # (a jpeg is decoded small to begin with: a 4K one takes some 30 ms)
+        img = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), max(width, round(w * scale)), max(height, round(h * scale)), False)
+        img = img.new_subpixbuf((img.get_width() - width) // 2, (img.get_height() - height) // 2, width, height)
+        if img.get_has_alpha():
+            img = img.composite_color_simple(width, height, GdkPixbuf.InterpType.NEAREST, 255, 8, 0x0B0E14, 0x0B0E14)
+        colours = palette_of(img)
+        thumb, meta = cache_files(path)
+        THUMBS.mkdir(parents=True, exist_ok=True)
+        part = thumb.with_suffix(f".{os.getpid()}.part")          # (never half a picture under the real name)
+        img.savev(str(part), "jpeg", ["quality"], ["86"])
+        os.replace(part, thumb)
+        meta.write_text(json.dumps({"palette": colours}))
+    except (GLib.Error, OSError):
+        return None
+    return str(thumb), colours
+
+
+def make_thumbs(pics):
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    missing = [p for p in pics if not cached(p)]
+    if missing:
+        # (half the processors, and nicely: the desktop comes first)
+        workers = min(len(missing), max(1, (os.cpu_count() or 2) // 2))
+        with ProcessPoolExecutor(workers, initializer=os.nice, initargs=(10,)) as pool:
+            jobs = {pool.submit(thumbnail, p): p for p in missing}
+            for job in as_completed(jobs):
+                made = job.result()
+                if made:
+                    print(json.dumps({"path": str(jobs[job].resolve()), "thumb": made[0], "palette": made[1]}), flush=True)
+    keep = {f.name for p in pics for f in cache_files(p)}
+    for old in THUMBS.glob("*") if THUMBS.is_dir() else ():
+        if old.name not in keep and old.suffix in (".jpg", ".json"):
+            old.unlink(missing_ok=True)
+    shutil.rmtree(THUMBS.parent / "wallpaper-thumbs", ignore_errors=True)       # (this cache's old place)
 
 
 def announce(pic, argv):
@@ -219,47 +211,38 @@ def main(argv):
         return 0
     if cmd == "list":
         if "--json" in argv:
-            now = current()
-            out = []
+            now, out = up_now(argv), []
             for p in pictures():
-                thumb, palette = thumb_and_palette(p)
-                if thumb:
-                    out.append({"path": str(p.resolve()), "name": p.stem.replace("-", " ").replace("_", " "),
-                                "thumb": thumb, "palette": palette,
+                made = cached(p) if "--quick" in argv else thumbnail(p)
+                if made or "--quick" in argv:
+                    thumb, palette = made or (None, [])
+                    out.append({"path": str(p.resolve()), "name": named(p), "thumb": thumb, "palette": palette,
                                 "current": bool(now and now.exists() and now.resolve() == p.resolve())})
             print(json.dumps(out))
             return 0
         for p in pictures():
             print(p)
         return 0
-    if cmd == "random":
-        import random
-        pics = pictures()
-        now = current()
-        pool = [p for p in pics if not (now and p.resolve() == now.resolve())] or pics
-        if not pool:
-            print(json.dumps({"error": "no pictures"}), file=sys.stdout if "--json" in argv else sys.stderr)
-            return 1
-        pic = random.choice(pool)
-        if "--json" in argv:
-            print(json.dumps(prepare(pic)))
-        else:
-            announce(pic, argv)
-        return 0
-    if cmd == "prepare" and len(argv) > 1:
-        print(json.dumps(prepare(Path(argv[1]))))
+    if cmd == "thumbs":
+        make_thumbs(pictures())
         return 0
     if cmd == "set" and len(argv) > 1:
         set_wallpaper(argv[1])
         return 0
-    if cmd in ("next", "previous"):
-        pic = next_picture(1 if cmd == "next" else -1)
+    if cmd in ("next", "previous", "random"):
+        pics, now = pictures(), up_now(argv)
+        if cmd == "random":
+            pool = [p for p in pics if not (now and p.resolve() == now.resolve())] or pics
+            random.shuffle(pool)
+            pic = next(filter(readable, pool), None)
+        else:
+            pic = next_picture(pics, now, 1 if cmd == "next" else -1)
         if not pic:
             print(json.dumps({"error": "no pictures in ~/Pictures/Wallpapers"}) if "--json" in argv
                   else "No pictures: put some in ~/Pictures/Wallpapers.", file=sys.stdout if "--json" in argv else sys.stderr)
             return 1
         if "--json" in argv:
-            print(json.dumps(prepare(pic)))
+            print(json.dumps({"path": str(pic.resolve()), "name": named(pic)}))
         else:
             announce(pic, argv)
         return 0

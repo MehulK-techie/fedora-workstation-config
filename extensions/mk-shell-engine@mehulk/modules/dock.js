@@ -36,6 +36,7 @@ import { rect } from './geometry.js';
 import { accentRGB, onAccentChanged } from './colour.js';
 import { isWallpaperWindow } from './wallpaperWindow.js';
 import * as Actions from './appActions.js';
+import { moving } from './motion.js';
 
 const MARGIN = 4;              // the dock's gap above the screen's bottom edge
 const SINK = 14;               // how far it sinks as it fades for the overview (px, doubled)
@@ -454,7 +455,7 @@ export class Dock {
     // landing) up to TIMES times; LAUNCH: stop once the app has a window.
     _bounce(app, times, launch) {
         const item = this._items?.find(i => i.app === app);
-        if (!item || item.bouncing || !St.Settings.get().enable_animations)
+        if (!item || item.bouncing || !moving())
             return;
         item.bouncing = true;
         let left = times;

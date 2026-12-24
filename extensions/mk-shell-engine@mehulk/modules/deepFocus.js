@@ -58,6 +58,10 @@ export class DeepFocus {
         return Main.extensionManager.lookup(UNIFIED)?.stateObj?._desktop ?? null;
     }
 
+    get active() {
+        return this._on;
+    }
+
     toggle() {
         if (this._on)
             this._end();

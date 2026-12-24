@@ -129,6 +129,9 @@ class Shell:
         # (GNOME opens the Overview at login; the engine closes it a moment later)
         if "mk-shell-engine@mehulk" in self.extensions:
             self.wait("!Main.overview.visible && Main.modalCount === 0", 10)
+        # (Mutter takes up the keys GNOME Shell and its extensions add a moment later still, seconds on a busy
+        # machine: a key pressed before goes to the window. Super+S, Quick Settings, is one of GNOME's own.)
+        self.wait("global.display.get_keybinding_action(39, Clutter.ModifierType.MOD4_MASK) > 0", 20)
 
     def __exit__(self, *_):
         for child in reversed(self.children):

@@ -887,7 +887,6 @@ def check_clipboard_keys():
 def check_wallpaper_clicks():
     """Super+W's buttons take a click."""
     with Shell() as s:
-        s.run("await sleep(500);")
         s.key("super+w")
         s.wait("Main.modalCount === 1", 5)
         find = "(f => f(f, Main.uiGroup))((f, a) => a.has_style_class_name?.('mk-wall-rotate-btn') ? [a] : a.get_children().flatMap(c => f(f, c)))"

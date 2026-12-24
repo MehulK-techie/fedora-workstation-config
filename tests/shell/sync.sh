@@ -104,7 +104,20 @@ print(*bad, sep="\n", end="")
 sys.exit(bool(bad))
 PY
 }
+nothing_changed() {       # what it calls "Changed in GNOME Settings", or can't find
+    python3 - <<'PY'
+import sys
+import mkworkstation as mk
+bad = [f"     {s.label}: {mk.live_keys(s)}, not {s.keys}" for s in mk.load_shortcuts()
+       if not s.hidden and mk.belongs(s) and mk.changed_elsewhere(s)]
+bad += [f"     {s.label} is listed, though Tiling Assistant is off" for s in mk.load_shortcuts() if "tiling-assistant" in s.target and mk.belongs(s)]
+print(*bad, sep="\n")
+sys.exit(bool(bad))
+PY
+}
 check "a fresh install has no two actions on one key" no_clashes
+check "its keys are the ones MK Shortcuts expects" nothing_changed
+check "Super+Shift+Left and Right move a window across desktops" eval 'has $WM move-to-workspace-left "<Super><Shift>Left" && has $WM move-to-workspace-right "<Super><Shift>Right"'
 check "every MK tool with a key is there" no_missing_tools
 check "no key is set for a program that isn't there" hasnt $KEYS custom-keybindings "${MINE/custom-mine/mk-spidey}"
 gsettings set org.gnome.mutter.keybindings toggle-tiled-right "['<Super>Right', '<Super>l']"

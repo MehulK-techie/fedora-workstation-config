@@ -545,6 +545,9 @@ def check_shortcuts_list():
         folder = home / ".local/share/mk-workstation/config"
         folder.mkdir(parents=True)
         (folder / "shortcuts.conf").write_text((HERE.parent.parent / "config/shortcuts.conf").read_text())
+        editor = home / ".local/bin/show-shortcuts"
+        editor.write_text(f'#!/bin/sh\necho "$@" > "{home}/asked"\n')
+        editor.chmod(0o755)
 
     with Shell(setup=names) as s:
         s.window("Alpha")
@@ -552,7 +555,7 @@ def check_shortcuts_list():
         s.wait(opened, 3)
         lines = s.js(seen)
         for line in ("Control card: dial, player, switches = Super I", "Shuffle the wallpaper = Super Shift W",
-                     "In the clipboard: pin = P", "In the card: mute = M"):
+                     "In the clipboard: pin = P", "In the island: mute = M"):
             ok(line in lines, f"{line} isn't in the list")
         ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")
         ok(s.js(f"new Set({hud}._lines.map(l => l.title.text)).size") == 5, "not five groups")
@@ -562,6 +565,13 @@ def check_shortcuts_list():
             s.run("await sleep(300);")
             s.shot(f"{os.environ['MK_SHOTS']}/keys.png")
         ok(not cut, f"cut short: {cut}")
+        # a click on a key: MK Shortcuts, at that action
+        s.point(*middle(s, f"{hud}._lines.find(l => l.row.label.startsWith('Close window')).actor"), click=1)
+        s.wait(closed, 3)
+        wait(lambda: (s.home / "asked").exists(), "a click on a key opened nothing")
+        ok((s.home / "asked").read_text().strip() == "--edit org.gnome.desktop.wm.keybindings close", (s.home / "asked").read_text())
+        s.key("super+slash")
+        s.wait(opened, 3)
         for key in "shuffle":
             s.key(key)
         ok(s.js(seen) == ["Shuffle the wallpaper = Super Shift W"], f"typing shuffle: {s.js(seen)}")
@@ -580,6 +590,34 @@ def check_shortcuts_list():
         s.point(20, 700, click=1)
         s.wait(closed, 3)
         s.wait("global.display.focus_window?.title === 'org.mktest.Alpha'", 3)
+        quiet(s)
+
+
+def check_move_to_workspace():
+    """Super+Shift+Right and Left take the window to the next desktop and back, with you; a new one is made at the end, and
+    Super+Right still tiles."""
+    focus = "global.display.focus_window"
+    at = "global.workspace_manager.get_active_workspace_index()"
+    many = "global.workspace_manager.n_workspaces"
+    keys = {}
+    for line in (HERE.parents[1] / "config/shortcuts.conf").read_text().splitlines():
+        if "wm.keybindings" in line and not line.startswith("#"):
+            _group, _label, target, accels = (part.strip() for part in line.split("|"))
+            keys[target.split()[1]] = str([k.strip() for k in accels.split(",") if k.strip()] or "@as []")
+    with Shell(settings={"org/gnome/mutter": {"dynamic-workspaces": "true"}, "org/gnome/desktop/wm/keybindings": keys}) as s:
+        for name in ("Alpha", "Beta"):
+            s.window(name)
+        s.wait(f"{focus}?.title === 'org.mktest.Beta'", 5)
+        s.run("await sleep(600);")
+        ok(s.js(many) == 2, f"{s.js(many)} desktops")
+        for step, (index, count) in (("right", (1, 3)), ("left", (0, 2)), ("right", (1, 3))):
+            s.key(f"super+shift+{step}")
+            s.wait(f"{at} === {index} && {many} === {count} && {focus}?.title === 'org.mktest.Beta' && {focus}.get_workspace().index() === {index}", 4)
+            s.run("await sleep(500);")
+        ok(s.js("Main.wm._workspaceAnimation?._switchData == null"), "the slide never ended")
+        s.key("super+right")
+        s.run("await sleep(500);")
+        ok(s.js(f"{at} === 1 && {focus}.get_frame_rect().x > 900"), "Super+Right doesn't tile any more")
         quiet(s)
 
 

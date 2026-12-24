@@ -80,12 +80,27 @@ def up_now(argv):
     return Path(argv[argv.index("--from") + 1]) if "--from" in argv[:-1] else current()
 
 
+def readable(path):
+    """Is it a picture at all? (Its header; a file that only has the name of one would change nothing.)"""
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf, GLib
+    except (ImportError, ValueError):
+        return True
+    try:
+        return GdkPixbuf.Pixbuf.get_file_info(str(path))[0] is not None
+    except GLib.Error:
+        return False
+
+
 def next_picture(pics, now, step=1):
-    if not pics:
-        return None
+    """The first one after NOW that can be shown, going round; None when there's none."""
     names = [p.resolve() for p in pics]
     i = names.index(now.resolve()) if now and now.exists() and now.resolve() in names else -1
-    return pics[(i + step) % len(pics)] if i >= 0 or step > 0 else pics[-1]
+    if i < 0 and step < 0:
+        i = len(pics)
+    return next((p for p in (pics[(i + step * k) % len(pics)] for k in range(1, len(pics) + 1)) if readable(p)), None)
 
 
 def set_wallpaper(path):
@@ -218,7 +233,8 @@ def main(argv):
         pics, now = pictures(), up_now(argv)
         if cmd == "random":
             pool = [p for p in pics if not (now and p.resolve() == now.resolve())] or pics
-            pic = random.choice(pool) if pool else None
+            random.shuffle(pool)
+            pic = next(filter(readable, pool), None)
         else:
             pic = next_picture(pics, now, 1 if cmd == "next" else -1)
         if not pic:

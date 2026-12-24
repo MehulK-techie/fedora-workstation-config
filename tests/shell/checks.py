@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 import traceback
@@ -1026,6 +1027,9 @@ def check_wallpaper_keys():
             leave()
             s.wait(f"!{grid}.shown && Main.modalCount === 0", 3)
         ok(s.js(up).endswith(path), "closing it changed the wallpaper")
+        helper = s.home / ".local/bin/mk-wallpaper"
+        picks = {json.loads(subprocess.run([helper, "random", "--json"], env=s.env, capture_output=True, text=True).stdout)["name"] for _ in range(12)}
+        ok("zz broken" not in picks and len(picks) > 1, f"a shuffle picks what can't be shown: {picks}")
         # R: any other one; the search takes letters, r too, and Enter sets what it found
         opened()
         s.key("r")

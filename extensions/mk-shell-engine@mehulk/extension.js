@@ -26,7 +26,7 @@
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
 //   modules/nowPlaying.js        what's playing, inside the centre capsule (its state from mk-indicator)
-//   modules/controlCard.js       the opened island's Controls tab (Super+I): a dial, the record that plays, quick actions
+//   modules/controlCard.js       the opened island's first tab (Super+I): a dial, the record that plays, quick actions
 //   modules/islandDeck.js        the opened island: Controls, Calendar and Notifications as tabs of one card
 //   modules/shortcutsHud.js      every key that works now (Super+/), read from GNOME's settings as it opens
 //   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell

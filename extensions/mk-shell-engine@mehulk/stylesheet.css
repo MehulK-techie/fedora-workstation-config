@@ -104,55 +104,60 @@
 #panel .panel-button.mk-active-app { padding: 3px 0; -natural-hpadding: 9px; -minimum-hpadding: 9px; }
 .mk-clock { font-weight: 600; font-feature-settings: "tnum"; }
 
-/* Quick Settings (modules/controlCenter.js): quiet frosted glass. Every colour stays inside its
-   tile: no outer glow (it spilled past the tiles), the arrow is part of the same tile. On: a soft
-   accent tint, a hairline accent border, the icon lit and a thin accent line along the bottom. */
-.quick-settings.mk-bento { border-radius: 14px; padding: 12px; background-color: rgba(14, 15, 20, 0.80);
-  border: 1px solid rgba(255, 255, 255, 0.10); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
+/* Quick Settings (modules/controlCenter.js): matte obsidian. Off is a dark tile with quiet text; on is a
+   solid slate-indigo one with white text and icon (5.4 : 1) and a soft glow of its own. */
+.quick-settings.mk-bento { border-radius: 14px; padding: 12px; background-color: rgba(14, 15, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
 .mk-bento .quick-settings-grid { spacing-rows: 8px; spacing-columns: 8px; }
 .mk-bento .quick-toggle, .mk-bento .quick-toggle-has-menu {
-  border-radius: 10px; min-width: 14.5em; max-width: 14.5em; min-height: 3.1em; box-shadow: none; }
+  border-radius: 12px; min-width: 14.5em; max-width: 14.5em; min-height: 3.1em; box-shadow: none; }
 .mk-bento .quick-toggle-has-menu .quick-toggle { min-width: 0; max-width: 10000px; }
-/* at rest */
-.mk-bento .quick-toggle { background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: none; }
-.mk-bento .quick-toggle:hover { background-color: rgba(255, 255, 255, 0.10); }
-.mk-bento .quick-toggle .quick-toggle-icon { color: rgba(255, 255, 255, 0.6); }
-/* on: translucent accent glass with a glow, the glow drawn inside the tile (inset) so
-   no colour spills past it into the panel */
-.mk-bento .quick-toggle:checked, .mk-bento .quick-toggle:checked:hover, .mk-bento .quick-toggle:checked:focus {
-  color: #ffffff; background-color: st-transparentize(-st-accent-color, 0.68);
-  border: 1px solid st-transparentize(-st-accent-color, 0.30);
-  box-shadow: inset 0 0 14px 0 st-transparentize(-st-accent-color, 0.72); }
-.mk-bento .quick-toggle:checked:hover { background-color: st-transparentize(-st-accent-color, 0.60); }
-.mk-bento .quick-toggle:checked .quick-toggle-icon { color: st-lighten(-st-accent-color, 18%); }
-.mk-bento .quick-toggle:checked .quick-toggle-subtitle { color: rgba(255, 255, 255, 0.7); }
-/* a toggle with a menu: one tile, the arrow a quiet part of it */
-.mk-bento .quick-toggle-has-menu { background-color: transparent; box-shadow: none; }
-.mk-bento .quick-toggle-has-menu .quick-toggle { border-radius: 10px 0 0 10px; border-right-width: 0; }
-.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button { border-radius: 0 10px 10px 0; box-shadow: none;
-  background-color: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.08); border-left-width: 0; }
-.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
-.mk-bento .quick-toggle-has-menu:checked .quick-toggle-menu-button,
-.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
-  background-color: st-transparentize(-st-accent-color, 0.68); color: #ffffff;
-  border: 1px solid st-transparentize(-st-accent-color, 0.30); border-left-width: 0; }
-.mk-bento .quick-toggle-has-menu .quick-toggle-separator { background-color: rgba(255, 255, 255, 0.10); width: 1px; }
-.mk-bento .quick-toggle-has-menu:checked .quick-toggle-separator { background-color: st-transparentize(-st-accent-color, 0.6); }
 .mk-bento .quick-toggle-title { font-weight: 700; }
-.mk-bento .quick-toggle-menu { border-radius: 16px; background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.07); }
-/* sliders: slim, the filled part in the accent */
-.mk-bento .quick-slider { background-color: transparent; border-radius: 14px; padding: 0 4px; }
-/* volume and brightness: matching 16 px pills, frosted white fill (above 100 % too: no red),
-   the handle a small white dot inside the pill; the icon on the left follows the level */
-.mk-bento .slider { -barlevel-height: 16px; -slider-handle-radius: 6px; -barlevel-border-width: 0;
-  -barlevel-background-color: rgba(255, 255, 255, 0.12); -barlevel-active-background-color: rgba(255, 255, 255, 0.88);
-  -barlevel-overdrive-color: rgba(255, 255, 255, 0.95); -barlevel-overdrive-separator-width: 1px;
+/* off */
+.mk-bento .quick-toggle, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button {
+  background-color: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.07); box-shadow: none; transition-duration: 140ms; }
+.mk-bento .quick-toggle:hover, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:hover {
+  background-color: rgba(255, 255, 255, 0.11); color: rgba(255, 255, 255, 0.9); }
+.mk-bento .quick-toggle:focus, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:focus { border-color: rgba(255, 255, 255, 0.45); }
+.mk-bento .quick-toggle .quick-toggle-icon { color: rgba(255, 255, 255, 0.68); }
+.mk-bento .quick-toggle .quick-toggle-subtitle { color: rgba(255, 255, 255, 0.52); }
+/* on */
+.mk-bento .quick-toggle:checked, .mk-bento .quick-toggle-has-menu .quick-toggle:checked,
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
+  background-color: rgb(92, 99, 169); color: #ffffff; border: 1px solid rgb(122, 129, 197);
+  box-shadow: 0 1px 8px rgba(92, 99, 169, 0.40); }
+.mk-bento .quick-toggle:checked:hover, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked:hover {
+  background-color: rgb(100, 107, 177); color: #ffffff; }
+.mk-bento .quick-toggle:checked:focus, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked:focus { border-color: #ffffff; }
+.mk-bento .quick-toggle:checked .quick-toggle-icon { color: #ffffff; }
+.mk-bento .quick-toggle:checked .quick-toggle-subtitle { color: rgba(255, 255, 255, 0.86); }
+/* a toggle with a menu: one tile, the arrow a part of it */
+.mk-bento .quick-toggle-has-menu { background-color: transparent; border: none; box-shadow: none; }
+.mk-bento .quick-toggle-has-menu .quick-toggle, .mk-bento .quick-toggle-has-menu .quick-toggle:checked {
+  border-radius: 12px 0 0 12px; border-right-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle:last-child { border-radius: 12px; border-right-width: 1px; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-menu-button, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
+  border-radius: 0 12px 12px 0; border-left-width: 0; }
+.mk-bento .quick-toggle-has-menu .quick-toggle-separator { background-color: rgba(255, 255, 255, 0.10); width: 1px; }
+.mk-bento .quick-toggle-has-menu:checked .quick-toggle-separator { background-color: rgba(255, 255, 255, 0.28); }
+/* (the menus aren't inside the panel: GNOME lays them over it) */
+.quick-toggle-menu, .popup-menu-content.quick-toggle-menu { border-radius: 14px; background-color: rgb(28, 30, 38); border: 1px solid rgba(255, 255, 255, 0.12); }
+.quick-toggle-menu .header .icon { background-color: rgba(255, 255, 255, 0.10); color: #ffffff; }
+.quick-toggle-menu .header .icon.active { background-color: rgb(92, 99, 169); color: #ffffff; }
+/* sliders: all one size, the filled part slate-indigo, a white knob inside the pill (above 100 %
+   the same colour: no red); the icon on the left follows the level */
+.mk-bento .quick-slider { background-color: transparent; padding: 0 4px; min-height: 36px; }
+.mk-bento .slider { height: 20px; -barlevel-height: 14px; -slider-handle-radius: 6px; -barlevel-border-width: 0;
+  -barlevel-background-color: rgba(255, 255, 255, 0.12); -barlevel-active-background-color: rgb(124, 131, 196);
+  -barlevel-overdrive-color: rgb(164, 171, 232); -barlevel-overdrive-separator-width: 1px;
   -slider-handle-border-width: 0; color: #ffffff; }
 .mk-bento .quick-slider .slider-bin { border-radius: 999px; }
 .mk-bento .quick-slider StIcon, .mk-bento .quick-slider .icon-button { color: rgba(255, 255, 255, 0.85); }
+/* Night Light's own menu: cool to warm */
+.mk-warmth { spacing: 10px; padding: 8px 6px 4px; }
+.mk-warmth-end { font-size: 0.82em; color: rgba(255, 255, 255, 0.6); }
+.mk-warmth .slider { -barlevel-active-background-color: rgb(226, 160, 92); }
 /* the round buttons along the top: quiet glass */
 .mk-bento .quick-settings-system-item .icon-button { background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.06); }
@@ -491,16 +496,7 @@
   background-color: rgba(124, 131, 196, 0.28); color: #ffffff; }
 #panel.mk-islands .panel-button .system-status-icon, #panel.mk-islands .panel-button StIcon { color: #f2f6ff; icon-shadow: none; }
 #panel.mk-islands .panel-button StLabel { color: #f2f6ff; }
-.quick-settings.mk-bento { background-color: rgba(14, 15, 20, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; }
-.mk-bento .quick-toggle:checked, .mk-bento .quick-toggle:checked:hover, .mk-bento .quick-toggle:checked:focus,
-.mk-bento .quick-toggle-has-menu:checked .quick-toggle, .mk-bento .quick-toggle-has-menu .quick-toggle:checked {
-  color: #ffffff; background-color: rgba(124, 131, 196, 0.22); border: 1px solid rgba(124, 131, 196, 0.45);
-  box-shadow: inset 0 0 12px 0 rgba(124, 131, 196, 0.16); }
-.mk-bento .quick-toggle:checked .quick-toggle-icon { color: #c9cdf2; }
-.mk-bento .quick-slider .slider { color: rgba(124, 131, 196, 0.95); -barlevel-active-background-color: rgba(124, 131, 196, 0.95); }
-.mk-bento .quick-toggle-has-menu:checked .quick-toggle-menu-button, .mk-bento .quick-toggle-has-menu .quick-toggle-menu-button:checked {
-  background-color: rgba(124, 131, 196, 0.22); border: 1px solid rgba(124, 131, 196, 0.45); }
-/* date menu: today's disc, the quick-time chips and the math bar in the same slate-indigo */
+/* date menu: today's disc, and the quick-time chips in the same slate-indigo */
 .mk-cal .calendar .calendar-today, .mk-cal .calendar .calendar-today:selected,
 .mk-cal .calendar .calendar-day-base.calendar-today { background-color: rgba(124, 131, 196, 0.85); color: #ffffff; }
 .mk-cal .calendar .calendar-day-base:selected { background-color: rgba(124, 131, 196, 0.30); color: #ffffff; }

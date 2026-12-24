@@ -261,6 +261,14 @@ def check_super_tab_windows():
         quiet(s)
 
 
+def contrast(a, b):
+    """The WCAG contrast of two opaque colours."""
+    def light(c):
+        return sum(k * (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4) for k, v in zip((0.2126, 0.7152, 0.0722), (n / 255 for n in c)))
+    high, low = sorted((light(a), light(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
 def check_quick_settings():
     """Opened and closed faster than it animates, it ends as the last call says, fully drawn."""
     with Shell() as s:
@@ -271,7 +279,30 @@ def check_quick_settings():
             return [box.opacity, box.visible, m.isOpen, box.scale_x, box.scale_y];""", 30)
         ok(out == [255, True, True, 1, 1], f"half-open: {out}")
         names = s.js(f"{QS}.menu._grid.get_children().filter(c => c.visible).map(c => c.constructor.name)")
-        ok(names.count("DoNotDisturbToggle") <= 1, "Do Not Disturb twice")
+        gone = {"DoNotDisturbToggle", "CaffeineToggle", "MkDeepFocusToggle", "NightLightToggle", "DeepToggle"} & set(names)
+        ok(not gone, f"in Quick Settings and in the island too: {gone}")
+        # Night Light: the tile switches it, its menu (and nothing else) holds the warmth
+        color = "new Gio.Settings({schema_id: 'org.gnome.settings-daemon.plugins.color'})"
+        s.run(f"globalThis.__night = {QS}.menu._grid.get_children().find(c => c.constructor.$gtype.name === 'MkNightLightToggle');"
+              "__night.visible = true; await sleep(300);")
+        off = s.js("(c => [c.red, c.green, c.blue, c.alpha])(__night._box.get_first_child().get_theme_node().get_background_color())")
+        ok(off[:3] == [255] * 3 and off[3] < 20, f"off isn't a dark tile: {off}")
+        s.point(*middle(s, "__night._box.get_first_child()"), click=1)
+        s.wait(f"{color}.get_boolean('night-light-enabled') && __night.checked", 3)
+        s.run("await sleep(300);")
+        on = s.js("(c => [c.red, c.green, c.blue, c.alpha])(__night._box.get_first_child().get_theme_node().get_background_color())")
+        text = s.js("(c => [c.red, c.green, c.blue, c.alpha])(__night._box.get_first_child().get_theme_node().get_foreground_color())")
+        ok(on[3] == 255 and contrast(on, text) > 4.5, f"on isn't solid with readable text: {on} {text}")
+        s.point(*middle(s, "__night._menuButton"), click=1)
+        s.wait("__night.menu.isOpen", 3)
+        s.run("await sleep(400);")
+        x, y, w = s.js("(a => [...a.get_transformed_position(), a.width])(__night._warmth)")
+        s.point(x + w * 0.9, y + 8, click=1)
+        s.wait(f"{color}.get_uint('night-light-temperature') < 2400", 3)
+        ok(s.js(f"{QS}.menu._grid.get_children().every(c => c.accessible_name !== 'Night Light warmth')"), "a loose warmth slider")
+        heights = s.js(f"{QS}.menu._grid.get_children().filter(c => c.visible && c.slider).map(c => c.slider.height)")
+        ok(len(set(heights)) <= 1, f"sliders of different heights: {heights}")
+        s.key("esc")
         ok(s.js("Main.panel._rightBox.get_children().filter(c => c.visible).length") > 0, "an empty right side")
         s.key("esc")
         s.run("await sleep(400);")

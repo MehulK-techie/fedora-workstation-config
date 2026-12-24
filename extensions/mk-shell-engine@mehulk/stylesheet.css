@@ -216,7 +216,8 @@
 .mk-cal-card { margin-top: 10px; padding: 10px 12px; spacing: 8px; border-radius: 16px;
   background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08); }
 .mk-cal-card-title { font-weight: 800; color: #f2f6ff; }
-.mk-cal-entry { border-radius: 10px; }
+.mk-cal-entry { border-radius: 10px; background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mk-cal-entry:focus { border-color: rgba(124, 131, 196, 0.8); box-shadow: none; }
 .mk-cal-chips { spacing: 5px; }
 .mk-cal-chip-row { spacing: 5px; }
 .mk-cal-chip { border-radius: 99px; padding: 3px 8px; font-size: 0.78em; font-weight: 700;
@@ -224,6 +225,7 @@
 .mk-cal-chip:hover { background-color: st-transparentize(-st-accent-color, 0.55); }
 .mk-cal-saved { font-size: 0.82em; color: rgba(242, 246, 255, 0.7); }
 .mk-cal-queue-scroll { max-height: 220px; margin-top: 2px; }
+.mk-deck .mk-cal-queue-scroll { max-height: none; }
 .mk-cal-queue-empty { font-size: 0.85em; color: rgba(242, 246, 255, 0.45); padding: 6px 4px; }
 .mk-cal-queue-card { border-radius: 10px; background-color: rgba(255, 255, 255, 0.05); }
 .mk-cal-queue-card:checked { background-color: rgba(255, 255, 255, 0.09); }
@@ -384,13 +386,6 @@
 
 /* the bars that stand in for a cover (modules/nowPlaying.js) */
 
-/* the calendar's math bar (calendarDeck.js, calc.js) */
-.mk-cal-math { spacing: 6px; margin-top: 8px; }
-.mk-cal-math-entry { border-radius: 10px; padding: 5px 10px; font-feature-settings: "tnum";
-  background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); }
-.mk-cal-math-answer { border-radius: 10px; padding: 5px 10px; font-weight: 700; font-feature-settings: "tnum";
-  background-color: st-transparentize(-st-accent-color, 0.78); color: #fff; }
-.mk-cal-math-answer:hover, .mk-cal-math-answer:focus { background-color: st-transparentize(-st-accent-color, 0.6); }
 
 /* Glass Tint's swatches (glassControls.js) */
 .mk-tint-swatch { width: 14px; height: 14px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.35); margin-right: 8px; }
@@ -512,8 +507,6 @@
 .mk-cal-chip, .mk-cal-chip.button { background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.10);
   color: rgba(242, 246, 255, 0.9); box-shadow: none; }
 .mk-cal-chip:hover, .mk-cal-chip:focus { background-color: rgba(124, 131, 196, 0.30); border-color: rgba(124, 131, 196, 0.5); color: #ffffff; }
-.mk-cal-math-answer:hover, .mk-cal-math-answer:focus { background-color: rgba(124, 131, 196, 0.30); }
-.mk-cal-math { margin-top: 12px; margin-bottom: 4px; }
 .mk-cal-chips { margin-top: 6px; margin-bottom: 8px; spacing: 6px; }
 .mk-clip-shelf-title { margin-top: 10px; margin-bottom: 4px; }
 /* Overview: a dark tinted frame (no blur needed) and a dark search bar */
@@ -537,11 +530,46 @@
 .mk-snap-card { background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); }
 .mk-snap-card:hover, .mk-snap-card:checked { background-color: rgba(124, 131, 196, 0.20); border-color: rgba(124, 131, 196, 0.6); }
 
-/* ===== the control card (Super+I, modules/controlCard.js): matte obsidian, hairlines, no blur ===== */
-.mk-card-pointer { -arrow-base: 0; -arrow-rise: 0; -boxpointer-gap: 8px; }
-.popup-menu-content.mk-card { background-color: #0d0e12; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px;
-  padding: 18px 20px 12px; margin: 0; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
-.mk-card-row { spacing: 20px; }
+/* ===== the opened island (modules/islandDeck.js): three tabs, one size, each part in a place of its own =====
+   (832 px across: it fits a 1366 px screen, and 1920 at 125 %) */
+.popup-menu-content.mk-deck { background-color: rgba(14, 16, 22, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 20px;
+  padding: 14px 18px 18px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42); }
+.mk-deck-tabs { spacing: 2px; padding: 3px; margin-bottom: 14px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.06); }
+.mk-deck-tab { min-width: 104px; padding: 5px 14px; border-radius: 999px; font-size: 10pt; font-weight: 600; color: rgba(242, 246, 255, 0.68);
+  border: 1px solid transparent; transition-duration: 120ms; }
+.mk-deck-tab:hover { color: #ffffff; background-color: rgba(255, 255, 255, 0.07); }
+.mk-deck-tab:focus { border-color: rgba(242, 246, 255, 0.45); }
+.mk-deck-tab:checked { color: #ffffff; background-color: rgba(255, 255, 255, 0.15); }
+.mk-deck #calendarArea { width: 832px; spacing: 18px; padding: 0; margin: 0; }
+.mk-deck .mk-deck-main { width: 416px; height: 414px; margin: 0; padding: 0; border: none; }
+.mk-deck .mk-deck-side { width: 398px; height: 414px; spacing: 10px; }
+.mk-deck .datemenu-calendar-column { width: 348px; }
+.mk-deck .mk-deck-agenda { width: 466px; }
+.mk-deck .calendar .calendar-day { width: 38px; height: 38px; margin: 2px 4px; }
+.mk-deck .datemenu-today-button .day-label { color: rgb(164, 171, 232); }
+.mk-deck .datemenu-today-button .date-label { color: #f2f6ff; }
+.mk-deck .calendar { margin: 0; padding: 6px 8px; }
+.mk-deck .mk-cal-card { margin: 0; }
+.mk-deck .mk-clip-shelf { padding: 4px 0; }
+.mk-deck .mk-clip-shelf-title { margin: 0 0 4px; }
+.mk-deck .mk-clip-shelf-row { spacing: 8px; }
+.mk-deck .mk-clip-shelf-item { height: 104px; }
+.mk-clip-shelf-empty { padding: 24px 4px; font-size: 0.9em; color: rgba(242, 246, 255, 0.5); }
+.mk-deck-foot { spacing: 8px; }
+.mk-cal-open { padding: 5px 14px; border-radius: 999px; font-weight: 700; background-color: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.10); }
+.mk-cal-open:hover, .mk-cal-open:focus { background-color: rgba(255, 255, 255, 0.13); }
+.mk-cal-card-head { spacing: 4px; }
+.mk-cal-step { width: 28px; height: 28px; padding: 0; border-radius: 999px; color: rgba(242, 246, 255, 0.8); }
+.mk-cal-today { padding: 4px 8px; border-radius: 8px; }
+.mk-cal-step:hover, .mk-cal-step:focus, .mk-cal-today:hover, .mk-cal-today:focus { background-color: rgba(255, 255, 255, 0.10); }
+
+/* the closed capsule: its date and its time light up as the two buttons they are */
+.mk-clock-part { padding: 2px 8px; border-radius: 8px; transition-duration: 120ms; }
+.mk-clock-part:hover { background-color: rgba(255, 255, 255, 0.13); }
+#panel.mk-islands .panel-button.clock-display:hover { background-color: transparent; }
+
+/* ===== its first tab (Super+I, modules/controlCard.js): matte obsidian, hairlines, no blur ===== */
+.mk-card-row { width: 832px; padding: 10px 0 4px; spacing: 18px; }
 .mk-card-line { width: 1px; margin: 10px 0; background-color: rgba(255, 255, 255, 0.07); }
 .mk-card-dial { spacing: 8px; }
 .mk-card-figure { font-size: 23pt; font-weight: 600; color: #f2f6ff; font-feature-settings: "tnum"; }
@@ -565,9 +593,7 @@
 .mk-card-play { background-color: rgba(124, 131, 196, 0.30); border-color: rgba(124, 131, 196, 0.45); }
 .mk-card-output { padding: 4px 10px; font-size: 9.5pt; max-width: 210px; color: rgba(242, 246, 255, 0.8); }
 .mk-card-switches, .mk-card-switch-row { spacing: 8px; }
-.mk-card-switch { width: 74px; height: 66px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.78); }
-.mk-card-footer { spacing: 6px; margin-top: 12px; padding-top: 8px; }
-.mk-card-link { padding: 6px 12px; font-size: 9.5pt; color: rgba(242, 246, 255, 0.82); }
+.mk-card-switch { width: 84px; height: 66px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.78); }
 
 /* the shortcuts list (Super+/) */
 .mk-keys-back { background-color: rgba(0, 0, 0, 0.35); }

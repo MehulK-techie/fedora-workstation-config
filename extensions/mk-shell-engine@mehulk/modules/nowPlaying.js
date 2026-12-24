@@ -13,6 +13,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Module } from './base.js';
 import { Disc } from './disc.js';
 import { isRealMedia, STEADY_MS } from './mediaFilter.js';
+import { moving, slideIn } from './motion.js';
 
 const FADE = 160, LINGER = 350;                   // ms: coming and going; how long after the pointer left
 const EASE = Clutter.AnimationMode.EASE_OUT_CUBIC;
@@ -78,7 +79,10 @@ export class NowPlaying extends Module {
             return false;
         const show = Boolean(state?.title) && isRealMedia({...state, steadyMs: STEADY_MS});
         if (show) {
-            this._title.text = String(state.title);
+            const title = String(state.title);
+            // (a fade, in place: the capsule takes its new width once, and never moves a frame at a time)
+            if (title !== this._title.text)
+                slideIn([this._title], 0, FADE, () => (this._title.text = title));
             this._face.accessible_name = `Now playing: ${state.title}${state.artist ? `, ${state.artist}` : ''}`;
             this._disc.setArt(state.art || '');
             this._play.child.icon_name = state.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
@@ -123,7 +127,7 @@ export class NowPlaying extends Module {
     // width laid the whole bar and the capsule's glass out again on every frame.)
     _show(actor, show, instant = false) {
         actor.remove_all_transitions();
-        if (instant || !St.Settings.get().enable_animations || !actor.get_parent()?.mapped) {
+        if (instant || !moving() || !actor.get_parent()?.mapped) {
             actor.visible = show;
             actor.opacity = 255;
             return;

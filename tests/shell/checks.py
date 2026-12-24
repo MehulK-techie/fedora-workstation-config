@@ -354,10 +354,11 @@ def check_now_playing():
 
 def check_control_card():
     """Super+I, or a click on the capsule's time or song: the dial turns by key, wheel and drag, the switches show and change
-    the real thing, the record turns only while it plays and is seen. The date opens the calendar; never both at once."""
+    the real thing, the record turns only while it plays and is seen. The date opens the calendar tab of the same card."""
     card, date = "Main.panel._mkControlCard", "Main.panel.statusArea.dateMenu"
     level = "Main.brightnessManager.globalScale.value"
     opened, closed = f"{card}.isOpen && Main.modalCount === 1", f"!{card}.isOpen && Main.modalCount === 0"
+    deck = "Main.panel._mkDeck"
     dial = f"(([x, y]) => [x + 88, y + 88])({card}._dial.get_transformed_position())"
     with Shell() as s:
         s.run((HERE / "backlight.js").read_text())
@@ -385,7 +386,7 @@ def check_control_card():
         ok(s.js(level) > 0.98 and s.js(f"{card}._drag === null"), f"dragged past the end it isn't at 100 %: {s.js(level)}")
         # the switches
         dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'})"
-        quiet_button = f"{card}._switches[2].button"
+        quiet_button = f"{card}._switches[3].button"
         ok(not s.js(f"{quiet_button}.has_style_pseudo_class('checked')"), "Quiet is lit while notifications are on")
         s.point(*middle(s, quiet_button), click=1)
         s.wait(f"!{dnd}.get_boolean('show-banners') && {quiet_button}.has_style_pseudo_class('checked')", 3)
@@ -401,10 +402,10 @@ def check_control_card():
         s.wait(opened, 3)
         s.key("esc")
         s.wait(closed)
-        s.point(*s.js("(([x, y]) => [x + 20, y + 8])(Main.panel._mkClockTime.get_previous_sibling().get_transformed_position())"), click=1)
-        s.wait(f"{date}.menu.isOpen && !{card}.isOpen && Main.modalCount === 1", 3)
+        s.point(*middle(s, "Main.panel._mkClockDate"), click=1)
+        s.wait(f"{date}.menu.isOpen && {deck}.tab === 'calendar' && !{card}.isOpen && Main.modalCount === 1", 3)
         s.key("super+i")
-        s.wait(f"!{date}.menu.isOpen && {opened}", 3)
+        s.wait(opened, 3)
         s.point(60, 900, click=1)
         s.wait(closed, 3)
         # the wheel over the closed capsule: with Shift, brightness
@@ -435,6 +436,71 @@ def check_control_card():
         player.kill()
         s.wait(f"!{tiny}", 4)
         quiet(s)
+
+
+def check_island_tabs():
+    """The opened island: all of the capsule opens it; its three tabs are one size, on the screen and with nothing over
+    anything else; a task is added, ticked and deleted in the calendar, any day of the month; a new song slides in."""
+    deck, cal = "Main.panel._mkDeck", "Main.panel.statusArea.dateMenu._calendar"
+    box = "(a => { const [x, y] = a.get_transformed_position(); return [x, y, x + a.width, y + a.height].map(Math.round); })"
+    store = "JSON.parse(new TextDecoder().decode(GLib.file_get_contents(`${GLib.get_user_data_dir()}/mk-workstation/companion.json`)[1])).tasks"
+    task = "(w => [...function* f(a) { if (a.has_style_class_name?.(w)) yield a; for (const c of a.get_children()) yield* f(c); }(Main.panel._mkDeck.agenda)])"
+    for size in ("1366x768", "1536x864"):               # (1080p at 125 % is 1536 x 864)
+        width, height = (int(n) for n in size.split("x"))
+        with Shell(size=size) as s:
+            s.run("St.Settings.get().uninhibit_animations(); await sleep(100);")
+            s.player(title="After Dark")
+            s.wait("Main.panel._mkNowPlaying.actor.visible")
+            s.run("await sleep(400);")
+            # the capsule's far left, its middle and its far right
+            left, top, right, bottom = s.js(f"{box}(Main.panel._centerBox)")
+            for x in (left + 4, (left + right) // 2, right - 4):
+                s.point(x, (top + bottom) // 2, click=1)
+                s.wait(f"{deck}.isOpen", 3)
+                s.key("esc")
+                s.wait("Main.modalCount === 0", 3)
+            widths = set()
+            for tab in ("controls", "calendar", "notifications"):
+                s.run(f"{deck}.open('{tab}'); await sleep(450);")
+                ok(s.js(f"{deck}.tab") == tab and s.js(f"{deck}._pages.opacity") == 255, f"{tab} isn't shown")
+                x1, y1, x2, y2 = s.js(f"{box}({deck}.menu.box)")
+                ok(x1 >= 0 and x2 <= width and y2 <= height, f"{tab} leaves a {size} screen: {x1, y1, x2, y2}")
+                ok(abs((x1 + x2) / 2 - width / 2) < 4, f"{tab} isn't under the capsule")
+                widths.add(x2 - x1)
+                parts = s.js(f"{deck}._parts.{tab}.map({box})")
+                ok(all(p[0] >= x1 and p[2] <= x2 and p[1] >= y1 and p[3] <= y2 for p in parts), f"{tab} spills over its card")
+                ok(all(a[2] <= b[0] for a, b in zip(parts, parts[1:])), f"{tab}: its columns overlap: {parts}")
+                spill = s.js(f"""{deck}._parts.{tab}.flatMap(p => {{ const o = {box}(p); return p.get_children().filter(c => c.visible && c.width).map({box})
+                    .filter(c => c[0] < o[0] - 1 || c[2] > o[2] + 1 || c[3] > o[3] + 1); }})""")
+                ok(not spill, f"{tab}: something is bigger than its column: {spill}")
+            ok(len(widths) == 1, f"the tabs differ in width: {widths}")
+            s.key("ctrl+tab")
+            s.wait(f"{deck}.tab === 'controls'", 3)
+            # a task: typed, saved with a chip, ticked, deleted
+            s.key("esc")
+            s.wait("Main.modalCount === 0", 3)
+            s.key("super+alt+a")
+            s.wait(f"{deck}.isOpen && {deck}.tab === 'calendar'", 3)
+            s.run("global.stage.get_key_focus().set_text('Water the plants'); await sleep(300);")
+            s.point(*middle(s, f"{task}('mk-cal-chip')[0]"), click=1)
+            s.wait(f"{task}('mk-cal-queue-card').length === 1", 3)
+            s.point(*middle(s, f"{task}('mk-cal-check')[0]"), click=1)
+            s.wait(f"{store}[0].done && {task}('mk-cal-checked').length === 1", 3)
+            s.point(*middle(s, f"{task}('mk-cal-remove')[0]"), click=1)
+            s.wait(f"{store}.length === 0 && {task}('mk-cal-queue-empty')[0]?.text === 'No tasks scheduled for this day'", 3)
+            # the day after, by the arrow; then a day of the month
+            day = s.js(f"{cal}._selectedDate.getTime()")
+            s.point(*middle(s, f"{task}('mk-cal-step')[1]"), click=1)
+            s.wait(f"Math.round(({cal}._selectedDate.getTime() - {day}) / 864e5) === 1", 3)
+            s.point(*middle(s, f"{cal}._buttons[10]"), click=1)
+            s.wait(f"{cal}._selectedDate.toDateString() === {cal}._buttons[10]._date.toDateString()", 3)
+            # another song: the title slides in, on time, and lands where it belongs
+            s.run(f"{deck}.open('controls'); await sleep(300);")
+            title = "Main.panel._mkControlCard._title"
+            s.key("n")
+            s.wait(f"{title}.text === 'After Dark+'", 3)
+            s.wait(f"{title}.opacity === 255 && {title}.translation_x === 0", 2)
+            quiet(s)
 
 
 def check_shortcuts_list():
@@ -602,7 +668,7 @@ def check_clipboard_clicks():
         shelf = ("(f => f(f, Main.panel.statusArea.dateMenu.menu.actor))((f, a) => a.has_style_class_name?.('mk-clip-shelf-item') ? [a]"
                  " : a.get_children().flatMap(c => f(f, c)))")
         for item, kind in ((2, "text/plain"), (1, "image/png"), (0, "text/plain")):
-            s.run(f"{date}.menu.open();")
+            s.run(f"{date}.menu.open(); await sleep(300);")
             s.point(*middle(s, f"{shelf}[{item}]"), click=1)
             s.wait(f"!{date}.menu.isOpen && Main.modalCount === 0", 3)
             s.wait("St.Clipboard.get_default().get_mimetypes(St.ClipboardType.CLIPBOARD).some(t => "

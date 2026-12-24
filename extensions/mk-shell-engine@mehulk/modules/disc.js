@@ -8,8 +8,9 @@ import Clutter from 'gi://Clutter';
 import Cairo from 'cairo';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
+import { moving } from './motion.js';
 
-const TURN_MS = 6000, STEP_MS = 80;
+const TURN_MS = 6000, STEP_MS = 80, SWAP_MS = 180;
 
 export class Disc {
     // MODULE: its timers and the actor are registered there (base.js)
@@ -23,6 +24,9 @@ export class Disc {
         const fill = {x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER};
         this._face = new St.Widget({width: size, height: size, ...fill});
         this._face.set_pivot_point(0.5, 0.5);
+        // the cover before this one, fading out behind it while a new one comes in
+        this._old = new St.Widget({width: size, height: size, opacity: 0, visible: false, ...fill});
+        this.actor.add_child(this._old);
         this.actor.add_child(this._face);
         // the hole in the middle stays still: a dot has no direction anyway, and it keeps its crisp edge
         const spindle = Math.max(4, Math.round(size * 0.13));
@@ -45,9 +49,29 @@ export class Disc {
     setArt(style) {
         if (this._gone || style === this._art)
             return;
+        const first = this._art === undefined;
         this._art = style;
+        const before = this._face.style;
         this._face.style = `border-radius: ${this._size}px; background-position: center; ${style || 'background-color: #1a1c22;'}`;
         this._grooves.queue_repaint();
+        if (!first)
+            this._swap(before);
+    }
+
+    // Another cover: it comes in over the last one, settling to size (the turning goes on by itself)
+    _swap(before) {
+        const face = this._face, old = this._old, mode = Clutter.AnimationMode.EASE_OUT_CUBIC;
+        for (const a of [face, old])
+            ['opacity', 'scale-x', 'scale-y'].forEach(p => a.remove_transition(p));
+        face.set({opacity: 255, scale_x: 1, scale_y: 1});
+        old.visible = false;
+        if (!moving() || !face.mapped)
+            return;
+        old.set({style: before, rotation_angle_z: face.rotation_angle_z, opacity: 255, visible: true});
+        old.set_pivot_point(0.5, 0.5);
+        old.ease({opacity: 0, duration: SWAP_MS, mode, onStopped: done => done && !this._gone && old.hide()});
+        face.set({opacity: 0, scale_x: 0.92, scale_y: 0.92});
+        face.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: SWAP_MS, mode});
     }
 
     // Vinyl: fine rings and one lighter wedge, so you can see it turn. A cover shows by itself.
@@ -70,7 +94,7 @@ export class Disc {
     }
 
     turn(on) {
-        on = Boolean(on) && St.Settings.get().enable_animations;
+        on = Boolean(on) && moving();
         if (this._gone || on === this.turning)
             return;
         this.turning = on;

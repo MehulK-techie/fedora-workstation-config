@@ -856,9 +856,15 @@ export class MediaTile {
         this.publish();
     }
 
+    // which way the song just changed: -1 after Previous, 1 otherwise (Next, or the next one by itself)
+    get direction() {
+        return GLib.get_monotonic_time() / 1000 - (Main.panel._mkMediaBackAt ?? -Infinity) < 3000 ? -1 : 1;
+    }
+
     // PlayPause, Next, Previous. Some players (browsers, older Spotify) refuse
     // PlayPause while paused: then send Play or Pause by name instead.
     _call(method) {
+        Main.panel._mkMediaBackAt = method === 'Previous' ? GLib.get_monotonic_time() / 1000 : -Infinity;
         if (!this._current || this._locked)
             return;
         const name = this._current;

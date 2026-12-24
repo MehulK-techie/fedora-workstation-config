@@ -29,6 +29,7 @@ export class MediaKeys {
         if (now - this._last < DEBOUNCE)
             return;
         this._last = now;
+        Main.panel._mkMediaBackAt = method === 'Previous' ? now : -Infinity;      // (the song slides in from that side)
         const bus = Gio.DBus.session;
         bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames', null, null,
             Gio.DBusCallFlags.NONE, 1000, null, (c, res) => {

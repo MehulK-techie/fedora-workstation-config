@@ -26,7 +26,8 @@
 //   modules/island.js            the Dynamic Island: the clock's capsule widens for volume, brightness,
 //                                power profile, a new track, a timer ending (GNOME's OSD pop-up replaced)
 //   modules/nowPlaying.js        what's playing, inside the centre capsule (its state from mk-indicator)
-//   modules/controlCard.js       the card under the capsule (Super+I): a dial, the record that plays, eight switches
+//   modules/controlCard.js       the opened island's Controls tab (Super+I): a dial, the record that plays, quick actions
+//   modules/islandDeck.js        the opened island: Controls, Calendar and Notifications as tabs of one card
 //   modules/shortcutsHud.js      every key that works now (Super+/), read from GNOME's settings as it opens
 //   modules/brightnessSync.js    Quick Settings' brightness slider follows changes made outside the shell
 //   modules/deepFocus.js         Deep Focus (Super+Alt+F): Do Not Disturb, the wallpaper paused, the dock
@@ -196,8 +197,8 @@ export default class MKShellEngine extends Extension {
         this._start('nowPlaying', 'now playing', () => new NowPlaying());
         this._start('controlCard', 'control card', () => new ControlCard(this._settings, {
             shuffle: () => this._wallpaper?.random(),
-            wallpapers: () => this._wallpaper?.openGrid(),
             shortcuts: () => this._hud?.open(),
+            deepFocus: () => this._deepFocus,
         }));
         this._start('shortcutsHud', 'shortcuts list', () => (this._hud = new ShortcutsHud(this._settings)));
         this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());

@@ -40,7 +40,7 @@ Every command, file and format. How the parts fit together is in
 | `mk speedtest [--ping] [--gui] [--ookla]` | Ping, jitter, download and upload (speed.cloudflare.com, several streams); `--gui` a gauge window; `--ookla` uses speedtest-cli |
 | `python3 -m mkworkstation set-shortcut ACTION KEYS` | New keys for one action, kept through syncs (Super+/ uses it) |
 | `mk gestures [mk\|windows\|mac]` | What 3 and 4 fingers on the touchpad do; with a name, a preset |
-| `mk center [actions\|lock\|security]` | MK Control Center |
+| `mk center [actions\|lockscreen\|lock\|security]` | MK Control Center |
 | `mk tasks badge on\|off` | The top-bar to-do pill ("📋 N Left"; hidden when nothing's left) |
 | `mk nap` | Apps App Nap has paused |
 | `mk keyring [open]` | Why apps ask for the keyring after fingerprint or face login, and the two fixes |

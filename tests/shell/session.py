@@ -217,7 +217,7 @@ class Shell:
         return child
 
     def system(self, command):
-        """What a system service does (mocks.py): "battery 15 2", "sleep", "wake"."""
+        """What a system service does (mocks.py): "battery 15 2", "sleep", "wake", "reader on"."""
         self.mocks.stdin.write(command + "\n")
         self.mocks.stdin.flush()
         time.sleep(0.4)

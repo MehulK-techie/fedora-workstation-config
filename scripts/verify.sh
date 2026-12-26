@@ -201,6 +201,7 @@ APPS=(
     "control-center-audio|bin/mk-center|audio"
     "control-center-health|bin/mk-center|health"
     "control-center-wallpaper|bin/mk-center|studio"
+    "control-center-lockscreen|bin/mk-center|lockscreen"
     "control-center-topbar|bin/mk-center|topbar"
     "control-center-security|bin/mk-center|security"
     "notes|bin/mk-notes|"

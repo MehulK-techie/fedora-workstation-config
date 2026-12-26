@@ -26,6 +26,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | An overlay froze the desktop (eyedropper, wallpaper grid, snap layouts) | `overlays` (all but the eyedropper) | Pick a colour with the eyedropper, then again and press Esc |
 | Overview clicks swallowed; journal full of `get_transformed_extents` | `js/geometry.test.js` | |
 | Media keys skipped several tracks while held | `js/mediaFilter.test.js` | Hold the next-track key: one skip |
+| The lock screen's video held the graphics card with the screen off | `lock_screen` | Lock, let the screen go off, wait 15 min, wake it: the picture is there at once, then the video. `pgrep -af mk-live-wallpaper-lock` over ssh is empty while it's off |
 | Media tile stayed after its player quit, or showed on the lock screen | `media` | Play in Spotify, quit it: the tile goes within a second |
 | `Super+W` did nothing while the Sonoma suite was on | `overlays` | |
 | Clicks on the wallpaper grid or Alt+Tab did nothing | `wallpaper_clicks`, `alt_tab_click` | |

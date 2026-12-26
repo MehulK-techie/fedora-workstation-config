@@ -352,10 +352,10 @@ SLIDES = [
      "shelf that never shuffles, and Focus 25m to silence notifications while you work.",
      ("Open the Calendar", "calendar")),
     ("system-lock-screen-symbolic", "A Lock Screen That's Yours",
-     "A Sonoma-style lock screen with a live video or picture behind the clock, five layouts, your fonts and "
-     "colours. The desktop's live wallpaper can play sound, only while you're on the bare desktop. MK Command "
-     "Centre shows a live preview right beside every setting, dock glow colour included.",
-     ("Open MK Command Centre", "mk-control-center studio")),
+     "A Sonoma-style lock screen with a live video or a still picture behind the clock, and your "
+     "typeface, size and place for it. MK Settings shows a live preview right beside every setting. The video "
+     "closes whenever the screen is off, so nothing keeps the graphics card awake.",
+     ("Open MK Command Centre", "mk-control-center lockscreen")),
     ("input-keyboard-symbolic", "Screenshots and Snapping, Like Windows",
      "PrtSc takes the whole screen at once (saved and copied). Super+Shift+S: drag an area and it's taken the "
      "moment you let go. Super+Left and Super+Right snap a window to half the screen, Super+Up maximizes, "

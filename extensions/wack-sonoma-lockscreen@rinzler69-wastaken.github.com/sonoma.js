@@ -311,9 +311,7 @@ export default class WackLockscreenClockExtension extends Extension {
 
             const progress = this._dialog?._adjustment?.value ?? 0;
             const isCupertino = this._lockscreenMode === 'cupertino';
-            const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-            const targetRadius = isCupertino ? 0 : PROMPT_BLUR_RADIUS * scaleFactor * progress;
-            const targetBrightness = isCupertino ? 1.0 : 1.0 - (1.0 - BACKGROUND_BLURRING_BRIGHTNESS) * progress;
+            const { radius: targetRadius, brightness: targetBrightness } = this.backdrop(progress);
 
             for (const widget of this._dialog?._backgroundGroup ?? []) {
                 const effect = widget.get_effect('blur');
@@ -423,7 +421,8 @@ export default class WackLockscreenClockExtension extends Extension {
             'changed::cursor-blink', syncCursorBlink,
             'changed::cupertino-lockscreen-message-enable', () => this._updateLockscreenMessage(),
             'changed::cupertino-lockscreen-message-text', () => this._updateLockscreenMessage(),
-            'changed::lockscreen-wallpaper-enable', syncCustomWallpaper,
+            'changed::wallpaper-sync-mode', syncCustomWallpaper,
+            'changed::background-video-blur-radius', () => this._dialog?._updateBackgroundEffects?.(),
             'changed::lockscreen-wallpaper-path', syncCustomWallpaper,
             'changed::lockscreen-wallpaper-monitors', syncCustomWallpaper,
             'changed::date-style', syncDateStyle,
@@ -434,6 +433,18 @@ export default class WackLockscreenClockExtension extends Extension {
             'changed::password-indicators', () => this._unlockDialogController?.syncPasswordIndicators(),
             this
         );
+    }
+
+    // MK: the background's blur and brightness, PROGRESS of the way from the clock (0: your own
+    // blur, none by default) to the password field (1: never less than that)
+    backdrop(progress) {
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const clock = this._settings?.get_int('background-video-blur-radius') ?? 0;
+        const prompt = Math.max(clock, PROMPT_BLUR_RADIUS);
+        return {
+            radius: (clock + (prompt - clock) * progress) * scale,
+            brightness: 1.0 - (1.0 - BACKGROUND_BLURRING_BRIGHTNESS) * progress,
+        };
     }
 
     _updateClockAlpha() {
@@ -452,7 +463,7 @@ export default class WackLockscreenClockExtension extends Extension {
         const colorScheme = this._interfaceSettings.get_enum('color-scheme');
         const style = this._bgSettings.get_enum('picture-options');
 
-        const customWallpaperEnabled = this._settings?.get_boolean('lockscreen-wallpaper-enable') ?? false;
+        const customWallpaperEnabled = this._wallpaperManager?.enabled ?? false;
         // The prompt sits on the primary monitor, so sample that monitor's wallpaper.
         const customWallpaperPath = this._wallpaperManager?.getPathForMonitor(Main.layoutManager.primaryIndex) ?? '';
         let uri;

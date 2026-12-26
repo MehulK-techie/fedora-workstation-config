@@ -1,7 +1,7 @@
 """Stand-ins for the system services GNOME Shell talks to (GDM, logind, UPower) on the test's private
 system bus, so locking, sleep / wake and the battery can be driven: mocks.py ADDRESS, then one
 command a line on stdin: "battery PERCENT STATE" (UPower's numbers: 1 charging, 2 discharging),
-"sleep", "wake", "lock", "unlock"."""
+"sleep", "wake", "lock", "unlock", "reader on|off" (a fingerprint reader with a finger enrolled)."""
 import sys
 
 from gi.repository import Gio, GLib
@@ -34,7 +34,12 @@ UPOWER = """<node><interface name="org.freedesktop.UPower"><property name="OnBat
   <property name="IconName" type="s" access="read"/><property name="PowerSupply" type="b" access="read"/>
   <property name="ChargeThresholdEnabled" type="b" access="read"/><property name="ChargeThresholdSupported" type="b" access="read"/>
   </interface></node>"""
+FPRINT = """<node><interface name="net.reactivated.Fprint.Manager">
+  <method name="GetDefaultDevice"><arg type="o" direction="out"/></method></interface>
+  <interface name="net.reactivated.Fprint.Device">
+  <method name="ListEnrolledFingers"><arg type="s" direction="in"/><arg type="as" direction="out"/></method></interface></node>"""
 SESSION, DEVICE = "/org/freedesktop/login1/session/_31", "/org/freedesktop/UPower/devices/DisplayDevice"
+reader = []
 battery = {"Percentage": 72.0, "State": 2}
 
 bus = Gio.DBusConnection.new_for_address_sync(
@@ -51,7 +56,11 @@ def call(_c, _s, _p, _i, method, _args, invocation):
     if method == "OpenReauthenticationChannel":
         invocation.return_dbus_error("org.gnome.DisplayManager.Error", "no reauthentication in tests")
         return
-    reply = {"GetSession": GLib.Variant("(o)", (SESSION,)), "GetUser": GLib.Variant("(o)", ("/org/freedesktop/login1/user/_0",)),
+    if method == "GetDefaultDevice" and not reader:
+        invocation.return_dbus_error("net.reactivated.Fprint.Error.NoSuchDevice", "No devices available")
+        return
+    reply = {"GetDefaultDevice": GLib.Variant("(o)", ("/net/reactivated/Fprint/Device/0",)),
+             "ListEnrolledFingers": GLib.Variant("(as)", (reader,)), "GetSession": GLib.Variant("(o)", (SESSION,)), "GetUser": GLib.Variant("(o)", ("/org/freedesktop/login1/user/_0",)),
              "ListSessions": GLib.Variant("(a(susso))", ([("1", 0, "test", "seat0", SESSION)],)),
              "CanSuspend": GLib.Variant("(s)", ("yes",)), "CanRebootToBootLoaderMenu": GLib.Variant("(s)", ("no",))}
     invocation.return_value(reply.get(method))
@@ -73,13 +82,14 @@ def get(_c, _s, _p, _i, name):
 
 
 for path, xml in (("/org/freedesktop/login1", LOGIND), (SESSION, LOGIND), ("/org/freedesktop/login1/user/_0", LOGIND),
-                  ("/org/gnome/DisplayManager/Manager", GDM), ("/org/freedesktop/UPower", UPOWER), (DEVICE, UPOWER)):
+                  ("/org/gnome/DisplayManager/Manager", GDM), ("/org/freedesktop/UPower", UPOWER), (DEVICE, UPOWER),
+                  ("/net/reactivated/Fprint/Manager", FPRINT), ("/net/reactivated/Fprint/Device/0", FPRINT)):
     kind = {SESSION: "Session", "/org/freedesktop/login1": "login1.Manager", "/org/freedesktop/UPower": "UPower",
-            DEVICE: "Device", "/org/freedesktop/login1/user/_0": "User"}.get(path, "Manager")
+            DEVICE: "Device", "/net/reactivated/Fprint/Device/0": "Device", "/org/freedesktop/login1/user/_0": "User"}.get(path, "Manager")
     for iface in Gio.DBusNodeInfo.new_for_xml(xml).interfaces:
         if iface.name.endswith(kind):
             bus.register_object(path, iface, call, get, None)
-for name in ("org.freedesktop.login1", "org.gnome.DisplayManager", "org.freedesktop.UPower"):
+for name in ("org.freedesktop.login1", "org.gnome.DisplayManager", "org.freedesktop.UPower", "net.reactivated.Fprint"):
     Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
 print("ready", flush=True)
 
@@ -98,6 +108,8 @@ def command(channel, _condition):
     elif word in ("sleep", "wake"):
         bus.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
                         GLib.Variant("(b)", (word == "sleep",)))
+    elif word == "reader":
+        reader[:] = ["right-index-finger"] if args == ["on"] else []
     elif word in ("lock", "unlock"):
         bus.emit_signal(None, SESSION, "org.freedesktop.login1.Session", word.capitalize(), None)
     return True

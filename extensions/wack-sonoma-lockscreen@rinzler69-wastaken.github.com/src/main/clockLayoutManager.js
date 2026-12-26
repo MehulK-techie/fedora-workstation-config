@@ -12,6 +12,8 @@ import {
 } from './constants.js';
 import { getHintTextStyle } from './colorUtils.js';
 
+const CENTER_FRACTION = 0.42;          // MK: the time's middle, when it's placed in the middle
+
 export class ClockLayoutManager {
     constructor(extension) {
         this._extension = extension;
@@ -23,6 +25,15 @@ export class ClockLayoutManager {
         this.overflowLabel = null;
         this.hintText = '';
         this.overflowActive = false;
+        this._center = false;
+        this._offset = 0;
+    }
+
+    // MK: near the top (as macOS has it) or in the middle, and OFFSET px further down
+    setPlacement(center, offset) {
+        this._center = center;
+        this._offset = offset;
+        this.positionClock();
     }
 
     setup(dialog, lockDialogGroup) {
@@ -40,7 +51,8 @@ export class ClockLayoutManager {
         this.dateLabel = dateLabel;
         this.timeLabel = timeLabel;
 
-        timeLabel.connectObject('notify::text', () => this.positionClock(), this);
+        timeLabel.connectObject('notify::text', () => this.positionClock(),
+            'notify::height', () => this.positionClock(), this);
         centerClockLabel(timeLabel, this.clockWrapper);
         centerClockLabel(dateLabel, this.clockWrapper);
 
@@ -108,7 +120,11 @@ export class ClockLayoutManager {
         const timeLabel = this.timeLabel;
         if (!wrapper || !dateLabel || !timeLabel) return;
 
-        const topY = monitorY + Math.floor(monitorHeight * DATETIME_TOP_FRACTION);
+        // (in the middle: the time itself a little above it, the date over it and the rest under it)
+        const top = this._center
+            ? monitorHeight * CENTER_FRACTION - DATE_LABEL_HEIGHT - timeLabel.get_preferred_height(-1)[1] / 2
+            : monitorHeight * DATETIME_TOP_FRACTION;
+        const topY = monitorY + Math.floor(top) + this._offset;
 
         dateLabel.set_position(0, 0);
         timeLabel.set_position(0, DATE_LABEL_HEIGHT);

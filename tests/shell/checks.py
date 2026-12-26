@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,8 +18,10 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).parent))
-from session import BINARY, UUIDS, Shell  # noqa: E402
+from session import BINARY, UUIDS, WALLPAPER, Shell  # noqa: E402
 
 HERE = Path(__file__).parent
 ENGINE, INDICATOR = UUIDS
@@ -1545,6 +1548,125 @@ def check_gestures():
 def check_lock_suite():
     """The same with the lock screen MK ships (the Sonoma suite)."""
     return check_lock((*UUIDS, SUITE))
+
+
+def check_lock_screen():
+    """The Sonoma lock screen: its options show at once, the line for a finger only with a reader, and
+    the video's player is gone with the screen off and in sleep, back after, never left on the desktop."""
+    if not os.path.isdir("/run/systemd/seats"):
+        return "skipped: no logind here"
+    path = "org/gnome/shell/extensions/wack-sonoma-lockscreen"
+    clip = str(Path(__file__).with_name("clip.webm"))
+    settings = {path: {"lock-clock-layout": "'vertical-stacked'", "clock-style": "'digital'", "lockscreen-wallpaper-path": f"'{WALLPAPER}'",
+                       "live-enabled": "false", "background-video-path": f"'{clip}'", "mpv-custom-args": "['--vo=wlshm', '--hwdec=no']",
+                       "unlock-animation": "'crossfade'"}}
+    ext = f"Main.extensionManager.lookup('{SUITE}').stateObj"
+    player = f"{ext}._live?._player"
+    with Shell(extensions=(*UUIDS, SUITE), settings=settings) as s:
+        def alive():
+            return subprocess.run(["pgrep", "-f", f"mpv .*{s.home}"], capture_output=True, text=True).stdout.split()
+
+        def lock():
+            s.run("Main.screenShield.lock(false); await sleep(900);", 30)
+            s.point(700, 500)                            # (GNOME fades to black as it locks: someone's there again)
+            s.wait("!Main.screenShield._shortLightbox.visible && !Main.screenShield._longLightbox.visible")
+            s.wait(f"Boolean({ext}._timeStyle && {ext}._dim)")
+
+        def shot(name):
+            if os.environ.get("MK_SHOTS"):
+                s.shot(f"{os.environ['MK_SHOTS']}/{name}.png")
+
+        def put(line):
+            s.run(f"{ext}._settings.{line}; await sleep(350);")
+
+        # ---- the look: Sonoma, whatever an older setting says
+        lock()
+        ok(s.js(f"{ext}._settings.get_string('clock-style')") == "rounded", "a retired typeface is still used")
+        time_ = f"{ext}._sonoma._clock._time"
+        ok("117px" in s.js(f"{time_}.style") and "font-weight: 700" in s.js(f"{time_}.style"), s.js(f"{time_}.style"))
+        put("set_int('lock-clock-size', 160)")
+        put("set_string('clock-weight', 'thin')")
+        style = s.js(f"{time_}.style")
+        ok("160px" in style and "font-weight: 200" in style, f"size and weight don't show: {style}")
+        shot("lock-top")
+        top = s.js(f"{time_}.get_transformed_position()[1]")
+        put("set_string('lock-clock-placement', 'center')")
+        mid = s.js(f"{time_}.get_transformed_position()[1] + {time_}.height / 2")
+        ok(mid > top + 100 and abs(mid / s.js("global.stage.height") - 0.42) < 0.02, f"not in the middle: {top} -> {mid}")
+        put("set_string('clock-format', '12h')")
+        ok(not s.js(f"{time_}.text").startswith("0"), "12-hour time")
+        put("set_string('lock-date-format', 'iso')")
+        ok(re.fullmatch(r"\d{4}-\d\d-\d\d", s.js(f"{ext}._sonoma._clock._dateOutput.text")), "the date's format")
+        put("set_int('lock-vignette', 60)")
+        put("set_int('dim-opacity', 20)")
+        ok(s.js(f"[{ext}._dim._corners.opacity, {ext}._dim._veil.opacity]") == [153, 51], "the vignette and the scrim")
+        blur = "Main.screenShield._dialog._backgroundGroup.get_first_child().get_effect('blur')"
+        ok(not s.js(f"{blur}.enabled"), "a blur pass runs with nothing to blur")
+        put("set_int('background-video-blur-radius', 24)")
+        ok(s.js(f"{blur}.radius") == 24 and s.js(f"{blur}.enabled"), "the background's blur")
+        still = f"{ext}._sonoma._wallpaperManager.customWallpaperOverlay"
+        ok(s.js(f"{still}.visible && {still}.get_first_child().get_effect('blur').radius") == 24, "the still picture, blurred too")
+        shot("lock-center")
+        ok(not alive(), "a player runs for a still picture")
+        # ---- the password field: no reader, no line; a reader, one line; your picture on and off
+        prompt = "Main.screenShield._dialog._authPrompt"
+        line = f"{ext}._biometrics.actor"
+        s.run("Main.screenShield._dialog._showPrompt(); await sleep(700);")
+        ok(s.js(f"Boolean({prompt}) && !{line}"), "it asks for a finger with no reader here")
+        ok(s.js(f"{prompt}._userWell.visible"), "no picture over the password field")
+        shot("lock-password")
+        put("set_boolean('show-avatar', false)")
+        ok(not s.js(f"{prompt}._userWell.visible"), "your picture stays when it's off")
+        s.run("Main.screenShield.deactivate(false);", 30)
+        s.wait("Main.sessionMode.currentMode === 'user'")
+        s.run("await sleep(1200);")
+        s.system("reader on")
+        lock()
+        s.run("Main.screenShield._dialog._showPrompt(); await sleep(700);")
+        ok("finger" in s.js(f"{line}.get_last_child().text"), "no line for the reader")
+        ok(not s.js(f"{prompt}._userWell.visible"), "a new password field forgets that your picture is off")
+        shot("lock-finger")
+        put("set_boolean('lock-biometric-line', false)")
+        ok(not s.js(f"Boolean({line})"), "the line stays when it's off")
+        # ---- the video: closed with the screen off and in sleep, not just paused
+        if shutil.which("mpv"):
+            def power(mode):
+                s.bus.call_sync("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.freedesktop.DBus.Properties", "Set",
+                                GLib.Variant("(ssv)", ("org.gnome.Mutter.DisplayConfig", "PowerSaveMode", GLib.Variant("i", mode))),
+                                None, Gio.DBusCallFlags.NONE, 5000, None)
+            playing = f"Boolean({ext}._live?._renderer?.clonesCreated() && !{player}.isPaused())"
+            put("set_boolean('live-enabled', true)")
+            s.wait(playing, 15)
+            s.wait(f"!{still}.visible")                  # (the still picture has dissolved into it)
+            shot("lock-video")
+            ok(s.js(f"Boolean({ext}._live._inhibitor)"), "sleep wouldn't wait for the player to close")
+            s.wait(f"{player}.position > 0.5", 10)
+            for off, on in ((lambda: power(3), lambda: power(0)),
+                            (lambda: s.system("sleep"), lambda: s.system("wake"))):
+                off()
+                wait(lambda: not alive(), "the player outlives the screen", 3)
+                ok(s.js(f"{still}.visible && {still}.opacity === 255 && !{ext}._live._renderer"), "no still picture to wake up to")
+                s.wait(f"!{ext}._live._inhibitor")
+                on()
+                ok(not alive(), "it starts again before the screen is back")
+                s.wait(playing, 15)
+                s.wait(f"{player}.position > 0.5", 10)
+            # asleep again while it's still starting: that one ends too
+            s.system("sleep")
+            s.system("wake")
+            s.run("await sleep(1300);")
+            s.system("sleep")
+            time.sleep(1)
+            wait(lambda: not alive(), "a player that was starting carried on into sleep", 3)
+            s.system("wake")
+            s.wait(playing, 15)
+        s.run("Main.screenShield.deactivate(true);", 30)
+        s.wait("Main.sessionMode.currentMode === 'user'")
+        s.wait(f"!{ext}._running", 5)
+        wait(lambda: not alive(), "the player is left on the desktop", 3)
+        ok(s.js("Main.modalCount") == 0, "a grab was left after unlocking")
+        quiet(s)
+    return None if shutil.which("mpv") else "ok, without the video (no mpv here)"
 
 
 def main():

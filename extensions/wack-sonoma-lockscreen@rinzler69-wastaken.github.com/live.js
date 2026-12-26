@@ -1,5 +1,7 @@
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as LoginManager from 'resource:///org/gnome/shell/misc/loginManager.js';
 import { Keys, ActionOnBlank } from './enums.js';
 
 import { resolveMediaPaths } from './utils/media_files.js';
@@ -19,23 +21,27 @@ import { BatteryWatcher } from './helpers/battery_watcher.js';
 import { ScreenBlankWatcher } from './helpers/screen_blank_watcher.js';
 
 const WINDOW_TIMEOUT = 10000;
+// MK: how long after the screen is back (from blank, from sleep) the video is started again:
+// the display, the graphics driver and the password field first
+const RESUME_BLANK = 400;
+const RESUME_SLEEP = 1200;
 
 export default class LockscreenExtension extends Extension {
     enable() {
         this._promptShown = false;
-        this._ready = false; // Whether the actors are setup and ready
-        this._sleeping = false; 
+        this._sleeping = false;
         // Last applied result of _isActive(), see _updateActive()
-        this._active = false;
+        this._active = true;
         // Paused through media controls, nothing else resumes playback until played again
         this._userPaused = false;
+        this._position = 0;                              // where the video was when it was last closed
         this._settings = this.getSettings();
 
-        // MK: every enable gets its own generation. Setting up waits (for the lock screen dialog,
-        // for mpv, for its window); unlocking meanwhile disables this part, and the setup that was
-        // under way must then stop where it is and end the mpv it started, never carry on after
-        // unlock (an mpv window left on the unlocked desktop sits invisible on top of every window
-        // and takes their clicks) and never disable a newer run's state with its own late error.
+        // MK: every enable gets its own generation, and so does every start of the player (_run):
+        // each waits (for the lock screen dialog, for mpv, for its window), and an unlock, a blank
+        // screen or a suspend meanwhile must stop it where it is and end the mpv it started.
+        // Never carry on after unlock: an mpv window left on the unlocked desktop sits invisible
+        // on top of every window and takes their clicks.
         const gen = this._gen = (this._gen ?? 0) + 1;
         this._setup(gen).catch((e) => {
             if (gen !== this._gen)
@@ -59,31 +65,109 @@ export default class LockscreenExtension extends Extension {
             return;
 
         this._readPlaybackSettings();
+        this._playlist = this._createPlaylist(videoPaths);
         this._setupWatchers();
         await this._setupInjector();
         if (!this._current(gen))
             return;
+        this._injected = true;
+        if (this._isActive())
+            this._start();
+        else
+            this._active = false;                        // (locked with the screen already off)
+    }
 
-        this._setupPlayer(this._createPlaylist(videoPaths));
-        if (this._settings.get_boolean(Keys.MPRIS_ENABLED))
+    // MK: open the player and show it. Until its first frame, and should any of this fail, the
+    // still picture is what you see.
+    _start() {
+        this._cancelResume();
+        if (this._player || !this._injected)
+            return;
+        const run = this._run = (this._run ?? 0) + 1;
+        const player = this._player = this._setupPlayer(this._playlist);
+        if (this._settings.get_boolean(Keys.MPRIS_ENABLED) && !this._mpris)
             this._setupMpris();
-
-        // (the player of this run, held here: disable() drops this._player)
-        const player = this._player;
-        const abandon = () => {
-            try {
-                player.destroy();                        // (ends its mpv: force_exit)
-            } catch {}
+        this._inhibitSleep();
+        const open = async () => {
+            const current = () => run === this._run && this._settings !== null;
+            await player.run();
+            if (!current())
+                return player.destroy();                 // (ends its mpv: force_exit)
+            const window = await player.waitForWindow(WINDOW_TIMEOUT);
+            if (!current())
+                return player.destroy();
+            this._setupRenderer(window);
         };
-        await player.run();
-        if (!this._current(gen))
-            return abandon();
-        const window = await player.waitForWindow(WINDOW_TIMEOUT);
-        if (!this._current(gen))
-            return abandon();
-        await this._setupRenderer(window);
-        if (!this._current(gen))
-            return abandon();
+        open().catch(e => {
+            player.destroy();
+            if (run !== this._run)
+                return;
+            logError(`The video didn't start, the still picture stays: ${e}`);
+            this._release();
+        });
+    }
+
+    // MK: the screen is off, or the computer is about to sleep: the player's process ends, there
+    // and then (paused, it would keep its decoder and its GPU context, which keeps a graphics
+    // card from powering down and is what some of them can't come back from). Its window's copies
+    // go first and the still picture shows in their place, so there's something to wake up to.
+    _release() {
+        this._cancelResume();
+        this._run = (this._run ?? 0) + 1;                // (a start still under way stops)
+        this._onCovered?.(false);
+        this._renderer?.destroy();
+        this._renderer = null;
+        const player = this._player;
+        this._player = null;
+        if (!player) {
+            this._allowSleep();
+            return;
+        }
+        this._position = player.position;
+        player.destroy();
+        // the suspend waits (logind's own limit: 5 s) until the process is really gone
+        player.exited.then(() => {
+            if (!this._player)
+                this._allowSleep();
+        });
+    }
+
+    // MK: how extension.js hears that the video covers the still picture (true), or doesn't
+    onCovered(callback) {
+        this._onCovered = callback;
+    }
+
+    // MK: a delay lock on sleep, held while there's a player to close first
+    _inhibitSleep() {
+        if (this._inhibitor || this._inhibiting)
+            return;
+        const cancel = this._inhibiting = new Gio.Cancellable();
+        LoginManager.getLoginManager().inhibit('The lock screen closes its video first', cancel).then(lock => {
+            if (cancel.is_cancelled()) {
+                lock?.close(null);
+                return;
+            }
+            this._inhibiting = null;
+            this._inhibitor = lock;
+        }).catch(() => {
+            if (this._inhibiting === cancel)
+                this._inhibiting = null;                 // (no logind: the player is closed all the same)
+        });
+    }
+
+    _allowSleep() {
+        this._inhibiting?.cancel();
+        this._inhibiting = null;
+        try {
+            this._inhibitor?.close(null);
+        } catch {}
+        this._inhibitor = null;
+    }
+
+    _cancelResume() {
+        if (this._resumeId)
+            GLib.source_remove(this._resumeId);
+        this._resumeId = 0;
     }
 
     // MK: zero-lag mode keeps the video in step with the screen (its refresh rate, from
@@ -143,9 +227,7 @@ export default class LockscreenExtension extends Extension {
      * so they have to be read before anything else is set up
      */
     _readPlaybackSettings() {
-        // MK: pause-on-sleep off carries on while the screen is off (suspending still pauses)
-        this._actionOnBlank = this._settings.get_boolean('pause-on-sleep')
-            ? this._settings.get_int(Keys.ACTION_ON_BLANK) : ActionOnBlank.IGNORE;
+        this._actionOnBlank = this._settings.get_int(Keys.ACTION_ON_BLANK);
         this._disableOnBattery = this._settings.get_boolean(Keys.PAUSE_ON_BATTERY);
         this._promptPause = this._settings.get_boolean(Keys.PROMPT_PAUSE);
     }
@@ -173,7 +255,10 @@ export default class LockscreenExtension extends Extension {
     }
 
     _setupPlayer(playlist) {
-        this._player = new MpvPlayerProcess({
+        return new MpvPlayerProcess({
+            // MK: where it was when it was last closed (the screen went off, or it slept)
+            startAt: this._position,
+            fadeMs: this._settings.get_int('animation-duration'),
             playlist,
             actionOnEnd: this._settings.get_int(Keys.ACTION_ON_END),
             imageDuration: this._settings.get_int(Keys.PHOTO_DURATION),
@@ -218,21 +303,21 @@ export default class LockscreenExtension extends Extension {
             load();
     }
 
-    async _setupRenderer(window) {
+    _setupRenderer(window) {
         this._renderer = new VideoRenderer({
             window,
             w: this._player.w,
             h: this._player.h,
             scalingMode: this._settings.get_int(Keys.SCALING_MODE),
             fadeInDuration: this._settings.get_int(Keys.FADE_IN_DURATION),
-            // MK: zero-lag mode: no blur while the clock shows (the prompt's blur still comes)
-            blurRadius: this._settings.get_boolean('zero-lag-lock') ? 0 : this._settings.get_int(Keys.BLUR_RADIUS),
+            blurRadius: this._settings.get_int(Keys.BLUR_RADIUS),
             blurBrightness: this._settings.get_double(Keys.BLUR_BRIGHTNESS),
             promptGrayscale: this._settings.get_boolean(Keys.PROMPT_GRAYSCALE),
             promptChangeBlur: this._settings.get_boolean(Keys.PROMPT_CHANGE_BLUR),
             promptAnimDuration: this._settings.get_int(Keys.PROMPT_BLUR_ANIM_DURATION),
             promptBlurBrightness: this._settings.get_double(Keys.PROMPT_BLUR_BRIGHTNESS),
-            promptBlurRadius: this._settings.get_int(Keys.PROMPT_BLUR_RADIUS),
+            // (never less blurred with the password field than without it)
+            promptBlurRadius: Math.max(this._settings.get_int(Keys.PROMPT_BLUR_RADIUS), this._settings.get_int(Keys.BLUR_RADIUS)),
             blackoutDuration: this._settings.get_boolean(Keys.PLAYLIST_FADE_ENABLED)
                 ? this._settings.get_int(Keys.PLAYLIST_FADE_DURATION)
                 : 0,
@@ -275,36 +360,23 @@ export default class LockscreenExtension extends Extension {
             });
         }
 
-        //NOTE:
         // Suspending also turns the screen off, so both watchers report the same
-        // transition. To avoid duplicate calls using same _updateActive function
+        // transition: _updateActive() takes the first and skips the second
         this._sleepWatcher = new SleepWatcher({
             onSleep: () => {
                 this._sleeping = true;
-                this._renderer?.sleepHide();
                 this._updateActive();
             },
             onResume: () => {
-                // MK: the still picture for 600 ms after waking, while the display comes back
-                // and the password field draws; then the video fades back in
-                if (this._resumeId)
-                    GLib.source_remove(this._resumeId);
-                this._resumeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
-                    this._resumeId = 0;
-                    this._sleeping = false;
-                    this._renderer?.wakeShow();
-                    this._updateActive();
-                    return GLib.SOURCE_REMOVE;
-                });
-            }
+                this._sleeping = false;
+                this._slept = true;
+                this._updateActive();
+            },
         });
-
-        if (this._actionOnBlank != ActionOnBlank.IGNORE) {
-            this._blankWatcher = new ScreenBlankWatcher({
-                onScreenOn: () => this._updateActive(),
-                onScreenOff: () => this._updateActive(),
-            });
-        }
+        this._blankWatcher = new ScreenBlankWatcher({
+            onScreenOn: () => this._updateActive(),
+            onScreenOff: () => this._updateActive(),
+        });
     }
 
     playVideo() {
@@ -315,7 +387,7 @@ export default class LockscreenExtension extends Extension {
             this._userPaused ||
             (this._promptPause && this._promptShown) ||
             (this._disableOnBattery && this._batteryWatcher?.isOnBattery()) ||
-            !this._isActive()
+            !this._active
         );
 
         if (!preventPlay)
@@ -323,42 +395,39 @@ export default class LockscreenExtension extends Extension {
     }
 
     /**
-     * Whether the video should be visible and running as far as
-     * sleep and screen state are concerned.
-     * No blank watcher (ActionOnBlank.IGNORE) means the screen state is ignored
+     * Whether there should be a player at all, as far as sleep and the screen are concerned
      */
     _isActive() {
         return !this._sleeping && (this._blankWatcher?.isOn ?? true);
     }
 
     _updateActive() {
-        if (!this._ready) return;
+        if (!this._injected) return;
 
         const active = this._isActive();
         // If the state hasnt changed, skip (avoiding duplicate calls)
         if (active === this._active) return;
         this._active = active;
 
-        if (active) {
-            //NOTE: Slight delay before running the animation so the screen is visible (ideally)
-            this._renderer?.fadeIn(50);
-            this.playVideo();
+        if (!active) {
+            this._release();
+            if (this._actionOnBlank === ActionOnBlank.RESTART) {
+                this._position = 0;
+            } else if (this._actionOnBlank === ActionOnBlank.NEXT) {
+                this._position = 0;
+                this._playlist.increment();
+            }
             return;
         }
-
-        this._renderer?.pauseFade();
-        if (this._actionOnBlank == ActionOnBlank.RESTART) {
-            this._player?.stopImmediately();
-        } else if (this._actionOnBlank == ActionOnBlank.NEXT) {
-            // The next video is loaded paused and starts once the screen is back
-            this._player?.pauseImmediately();
-            this._player?.next();
-        } else if (this._sleeping) {
-            // No time for the audio fade before the system suspends
-            this._player?.pauseImmediately();
-        } else if (this._actionOnBlank == ActionOnBlank.PAUSE) {
-            this._player?.pause();
-        }
+        // lazily: the display and the password field come back first
+        this._cancelResume();
+        const wait = this._slept ? RESUME_SLEEP : RESUME_BLANK;
+        this._slept = false;
+        this._resumeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, wait, () => {
+            this._resumeId = 0;
+            this._start();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _saveLastPlayed(path) {
@@ -371,15 +440,10 @@ export default class LockscreenExtension extends Extension {
     }
 
     _onReady() {
-        this._ready = true;
-        this._active = this._isActive();
-
-        // If the screen is blank dont start the playback and animation,
-        // _updateActive() starts them once the screen turns on
-        if (!this._active)
-            return;
-
+        if (this._promptShown)
+            this._renderer?.onPromptShown();             // (back while the password field shows)
         this._renderer?.fadeIn();
+        this._onCovered?.(true);
         this.playVideo();
     }
 
@@ -408,17 +472,14 @@ export default class LockscreenExtension extends Extension {
     disable() {
         this._gen = (this._gen ?? 0) + 1;                // (a setup still under way stops: _current)
         destroySleeps();
-        if (this._resumeId)
-            GLib.source_remove(this._resumeId);
-        this._resumeId = 0;
+        this._release();
+        this._injected = false;
 
         this._mpris?.destroy();
         this._batteryWatcher?.destroy();
         this._sleepWatcher?.destroy();
         this._blankWatcher?.destroy();
 
-        this._renderer?.destroy();
-        this._player?.destroy();
         this._injector?.destroy();
 
         this._settings = null;
@@ -426,8 +487,7 @@ export default class LockscreenExtension extends Extension {
         this._batteryWatcher = null;
         this._sleepWatcher = null;
         this._blankWatcher = null;
-        this._renderer = null;
-        this._player = null;
         this._injector = null;
+        this._onCovered = null;
     }
 }

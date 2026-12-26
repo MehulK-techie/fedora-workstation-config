@@ -23,10 +23,6 @@ Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async', 'communicate_
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish');
 Gio._promisify(Gio.OutputStream.prototype, 'write_bytes_async', 'write_bytes_finish');
 
-// This number is meant to match the animation
-// duration of lockscreen widgets + some ipc overhead
-const FADE_DURATION_MS = 450;   // MK: the sound ramps down with the 450 ms unlock crossfade
-
 // Profile names as defined in external/mpv.conf
 const PROFILE_NAMES = {
     [MpvProfile.QUALITY]: 'quality',
@@ -40,7 +36,7 @@ export class MpvPlayerProcess {
         volume, audio = false, extraArgs = [],
         useVideorate = false, framerate, imageDuration = 5,
         onSizeChange, onPauseChange, onFileChange, onNext, onPlaybackRestart,
-        configPath,
+        configPath, startAt = 0, fadeMs = 450,
         profile = MpvProfile.QUALITY, customArgs = [],
     }) {
         // Unique per player, inside the user's private runtime dir (/run/user/<uid>)
@@ -50,6 +46,12 @@ export class MpvPlayerProcess {
         ]);
 
         this._configPath = configPath;
+        // MK: resolves once the mpv process has really ended (at once if it never started)
+        this.exited = Promise.resolve();
+        // MK: seconds into the first file to carry on from
+        this._startAt = startAt;
+        // MK: the sound ramps for as long as the unlock animation takes
+        this._fadeMs = fadeMs;
         this._profile = profile;
         this._customArgs = customArgs;
 
@@ -148,11 +150,15 @@ export class MpvPlayerProcess {
         // "--" so a file name starting with "-" is not parsed as an option
         args.push('--', this._playlist.current());
 
+        if (this._shuttingDown)
+            return;                                      // (MK: closed while it was being set up)
         this._proc = Gio.Subprocess.new(
             args, 
             Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE
         );
         this._pid = parseInt(this._proc.get_identifier());
+        const proc = this._proc;
+        this.exited = new Promise(resolve => proc.wait_async(null, () => resolve()));
 
         await this._waitForSocketAndConnect(this._socketPath);
     }
@@ -421,6 +427,12 @@ export class MpvPlayerProcess {
                 // To ensure VideoRenderer always resizes window properly
                 // TBH it doesnt need to, but just another safety guard
                 this._onSizeChange?.(this.w, this.h);
+                // MK: the first file is open: on to where it was closed (not --start, which
+                // every loop and every later file would begin from too)
+                if (this._startAt > 0) {
+                    this._queueCommand('seek', this._startAt, 'absolute');
+                    this._startAt = 0;
+                }
             }
 
             if (data.name == 'playback-time' && data.data) {
@@ -486,6 +498,11 @@ export class MpvPlayerProcess {
         this._onFileChange?.(path);
     }
 
+    // MK: seconds into the current file
+    get position() {
+        return this._startAt || this._position || 0;
+    }
+
     get currentFile() {
         return this._playlist.current();
     }
@@ -527,7 +544,7 @@ export class MpvPlayerProcess {
         if (!this._fadeStartedAtMs) return this._lastSettledGain ?? 0;
 
         const elapsedMs = GLib.get_monotonic_time() / 1000 - this._fadeStartedAtMs;
-        const progress = Math.max(0, Math.min(1, elapsedMs / FADE_DURATION_MS));
+        const progress = Math.max(0, Math.min(1, elapsedMs / this._fadeMs));
 
         // linear (tri) curve assumed
         if (this._fadeDirection === 'in') {
@@ -553,14 +570,14 @@ export class MpvPlayerProcess {
         // If you have better ideas please contact me
         const pos = this._position ?? 0;
         const filterStr = direction === 'in'
-            ? `@fade:lavfi=[afade=t=in:st=${pos}:d=${FADE_DURATION_MS}ms:curve=tri:silence=${currentGain}]`
-            : `@fade:lavfi=[afade=t=out:st=${pos}:d=${FADE_DURATION_MS}ms:curve=tri:unity=${currentGain}]`;
+            ? `@fade:lavfi=[afade=t=in:st=${pos}:d=${this._fadeMs}ms:curve=tri:silence=${currentGain}]`
+            : `@fade:lavfi=[afade=t=out:st=${pos}:d=${this._fadeMs}ms:curve=tri:unity=${currentGain}]`;
 
         this._queueCommand('af', 'set', filterStr);
 
         this._transitionTimeoutId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT,
-            FADE_DURATION_MS + 10,
+            this._fadeMs + 10,
             () => {
                 this._queueCommand('af', 'clr', '');
                 this._transitionTimeoutId = null;

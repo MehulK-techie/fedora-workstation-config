@@ -40,45 +40,27 @@ import SonomaPart from './sonoma.js';
 import LivePart from './live.js';
 import * as LoginManager from 'resource:///org/gnome/shell/misc/loginManager.js';
 import { LockWidgets } from './lockWidgets.js';
-import { clockAlign, clockBlock, clockCard, glowColour, underClock } from './clockStack.js';
+import { underClock } from './clockStack.js';
+import { Backdrop } from './backdrop.js';
+import { BiometricLine } from './biometrics.js';
 import { TopBar, QuickSettingsHibernate } from './topbar.js';
 import { DesktopWallpaper } from './desktop.js';
 import { MediaWatcher } from './media.js';
 import { WeatherService } from './weather.js';
 
-const UNLOCK_FADE = 450;              // ms: the unlock crossfade, picture and sound together
-const STYLE_KEYS = ['dim-opacity', 'clock-style', 'clock-font', 'clock-color', 'date-color', 'clock-offset',
-    'show-notifications', 'show-avatar', 'hide-fingerprint-hint', 'zero-lag-lock', 'lock-clock-layout', 'lock-glass-card',
-    'lock-greeting', 'lock-clock-glow', 'lock-card-opacity', 'lock-date-format', 'lock-tagline',
-    'cupertino-lockscreen-message-text'];
-// the clock's layout presets: the time's size, the date's, how far up
-// the clock's layout presets: the time's size, the date's, how far up; where it sits (center,
-// left: 96 px in from the left, corner: the top-left corner); a glass card of its own; a glow
-const LAYOUTS = {
-    // Sonoma: 88 pt (117 px), bold and tight; the date above, the tagline and the pill under it
-    'sonoma-center': {time: 117, date: 0, lift: 0, place: 'center', extra: 'font-weight: 700; letter-spacing: -2px;'},
-    // Sequoia: the date and the time 80 px in from the left; the widget cards 80 px from the right
-    'sequoia-split': {time: 104, date: 26, lift: 0, place: 'left', inset: 80},
-    // Cyberpunk: hours over minutes in a mono face, lit in the dock's glow colour, a HUD line under it
-    'vertical-stacked': {time: 112, date: 24, lift: -24, place: 'center', neon: true,
-        extra: 'font-family: "JetBrains Mono", "Oswald", "Fira Code", monospace; font-weight: 800; letter-spacing: 2px;'},
-    // Corner HUD: small, 48 px from the bottom-left corner; the rest of the screen left clear
-    'corner-hud': {time: 56, date: 16, lift: 0, place: 'corner', inset: 48},
-    // Glass Card: the whole clock stack in one deep frosted pane
-    'glass-framed': {time: 112, date: 26, lift: 0, place: 'center', card: true},
-    'sequoia-compact': {time: 84, date: 22, lift: -48, place: 'center'},
-    'minimal-left': {time: 96, date: 24, lift: 0, place: 'left'},
-};
+const STYLE_KEYS = ['dim-opacity', 'lock-vignette', 'clock-style', 'clock-font', 'clock-color', 'date-color',
+    'clock-offset', 'lock-clock-size', 'lock-clock-placement', 'lock-clock-glow', 'lock-date-format', 'lock-tagline',
+    'cupertino-lockscreen-message-text', 'lock-greeting', 'show-notifications', 'show-avatar', 'lock-biometric-line',
+    'zero-lag-lock'];
 // a change to any of these restarts the lock screen's video (when it's showing)
-const LIVE_KEYS = ['live-enabled', 'lockscreen-audio-enabled', 'wallpaper-sync-mode', 'zero-lag-lock', 'pause-on-sleep'];
+const LIVE_KEYS = ['live-enabled', 'background-video-path', 'background-video-blur-radius', 'lockscreen-audio-enabled',
+    'wallpaper-sync-mode', 'zero-lag-lock'];
+// the clock's typeface (its weight is clock-weight, its size lock-clock-size); lib/mkworkstation/studio.py
+// draws its preview with the same
 const CLOCK_FONTS = {
-    'sonoma-bold': 'font-family: "SF Pro Rounded", "Inter Display", Inter, Cantarell, sans-serif; font-weight: 700;',
-    'cupertino-thin': 'font-family: "SF Pro Display", "Inter Display", Inter, Cantarell, sans-serif; font-weight: 200;',
-    'digital': 'font-family: "DSEG7 Classic", "DejaVu Sans Mono", monospace; font-weight: 700;',
-    'sf-rounded-heavy': 'font-family: "SF Pro Rounded", "Nunito", "Inter Display", Inter, Cantarell, sans-serif; font-weight: 900;',
-    'jetbrains-mono': 'font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-weight: 600;',
-    'editorial-serif': 'font-family: "Playfair Display", "Noto Serif Display", "DejaVu Serif", serif; font-weight: 600; font-style: italic;',
-    'futura-geometric': 'font-family: "Futura", "Jost", "Century Gothic", "URW Gothic", sans-serif; font-weight: 500;',
+    'rounded': 'font-family: "SF Pro Rounded", "Inter Display", Inter, Cantarell, sans-serif;',
+    'display': 'font-family: "SF Pro Display", "Inter Display", Inter, Cantarell, sans-serif;',
+    'serif': 'font-family: "New York", "Noto Serif Display", "Noto Serif", "DejaVu Serif", serif;',
 };
 // the date's own formats (full and short are WACK's own)
 const DATE_FORMATS = {numeric: '%x', iso: '%Y-%m-%d'};
@@ -236,8 +218,10 @@ export default class WackSonomaLiveLockscreen extends Extension {
             this._hidPanel = true;
         }
         this._sonoma = this._part(SonomaPart);
+        this._sonoma.onAuthPrompt = prompt => this._stylePrompt(prompt);
         if (this._settings.get_boolean('live-enabled'))
-            this._live = this._part(LivePart);
+            this._startLive();
+        this._biometrics = this._make('biometrics', () => new BiometricLine());
         this._widgets = this._make('lock widgets', () => new LockWidgets(this._settings));
         // the lock screen video's sound (when on): quiet while another player plays
         this._media = new MediaWatcher();
@@ -259,8 +243,14 @@ export default class WackSonomaLiveLockscreen extends Extension {
             return;
         this._stopPart('_live');
         if (this._settings.get_boolean('live-enabled'))
-            this._live = this._part(LivePart);
+            this._startLive();
         this._syncLockVolume();
+    }
+
+    // the video; the still picture under it goes while it plays, and is there whenever it isn't
+    _startLive() {
+        this._live = this._part(LivePart);
+        this._live.onCovered(covered => this._sonoma?._wallpaperManager?.setCovered(covered));
     }
 
     _stopPart(name) {
@@ -295,7 +285,7 @@ export default class WackSonomaLiveLockscreen extends Extension {
             () => this._greeting?.destroy(),
             () => this._tagline?.destroy(),
             () => this._unformatDate(),
-            () => this._unlayoutClock(),
+            () => this._biometrics?.destroy(),
             () => this._unwatchBlur(),
             () => this._media?.destroy(),
             () => this._stopPart('_widgets'),
@@ -309,7 +299,7 @@ export default class WackSonomaLiveLockscreen extends Extension {
                 console.error(`wack-sonoma-lockscreen: stopping the lock screen: ${e.message}`);
             }
         }
-        this._dim = this._greeting = this._tagline = this._media = null;
+        this._dim = this._greeting = this._tagline = this._media = this._biometrics = null;
         this._sweepLockPlayer();
     }
 
@@ -370,25 +360,13 @@ export default class WackSonomaLiveLockscreen extends Extension {
         if (dialog._clock && typeof dialog._clock.selectAuthHint !== 'function')
             dialog._clock.selectAuthHint = () => {};
         const s = this._settings;
-        // a light scrim, rgba(12,14,20,a), over the wallpaper and video, under the clock and the prompt
-        const dim = s.get_int('dim-opacity') / 100;
-        if (!this._dim || this._dim.get_parent() !== dialog) {
+        // a light scrim, rgba(12,14,20,a), and a vignette over the wallpaper or video, under the
+        // clock and the prompt (backdrop.js)
+        if (!this._dim || this._dim.dialog !== dialog) {
             this._dim?.destroy();
-            const veil = new St.Widget({style: 'background-color: rgb(12, 14, 20);', reactive: false,
-                constraints: new Clutter.BindConstraint({source: dialog, coordinate: Clutter.BindCoordinate.SIZE})});
-            veil.connect('destroy', () => {
-                if (this._dim === veil)
-                    this._dim = null;
-            });
-            this._dim = veil;
-            const bg = dialog._backgroundGroup;
-            if (bg?.get_parent() === dialog)
-                dialog.insert_child_above(this._dim, bg);
-            else
-                dialog.insert_child_at_index(this._dim, 0);
+            this._dim = new Backdrop(dialog);
         }
-        this._dim.opacity = Math.round(dim * 255);
-        this._dim.visible = dim > 0;
+        this._dim.set(s.get_int('dim-opacity') / 100, s.get_int('lock-vignette') / 100);
 
         // the clock: WACK's time and date, in the lock screen's group beside the dialog
         // (made as the lock screen appears: look again a few times)
@@ -397,41 +375,29 @@ export default class WackSonomaLiveLockscreen extends Extension {
         const clockBox = dialog._clock?.has_style_class_name?.('unlock-dialog-clock') ? dialog._clock : null;
         const time = clockBox?._time ?? findByClass(group, 'wack-time');
         const date = clockBox?._dateOutput ?? findByClass(group, 'wack-date');
-        const layout = LAYOUTS[s.get_string('lock-clock-layout')] ?? LAYOUTS['sonoma-center'];
         if (time) {
             const style = s.get_string('clock-style');
-            let font = CLOCK_FONTS[style] ?? '';
-            if (style === 'custom' && s.get_string('clock-font'))
-                font = fontToCss(s.get_string('clock-font'));
-            // the cyberpunk stack glows in the dock's glow colour (MK Shell Engine's dock-glow-color)
-            const neon = layout.neon ? glowColour() : null;
-            const colour = s.get_string('clock-color') || (neon ? neon.hex : '');
-            const glow = Math.max(s.get_int('lock-clock-glow'), layout.neon ? 45 : 0);
+            const font = style === 'custom' ? familyCss(s.get_string('clock-font')) : CLOCK_FONTS[style] ?? '';
+            const colour = s.get_string('clock-color');
+            const glow = s.get_int('lock-clock-glow');
             const shadow = glow ? ` text-shadow: 0 ${Math.round(glow / 25)}px ${Math.round(4 + glow * 0.3)}px ` +
-                `${neon ? `rgba(${neon.rgb}, ${(glow / 100).toFixed(2)})` : `rgba(0, 0, 0, ${(0.2 + glow / 160).toFixed(2)})`};` : '';
-            // the layout's size and face first, so a custom font's own still wins; laid over WACK's
-            // own style (it rewrites the time's colour and weight as it samples the wallpaper)
-            this._timeStyle = `${layout.time ? `font-size: ${layout.time}px; ` : ''}${layout.extra && style !== 'custom' ? `${layout.extra} ` : ''}` +
+                `rgba(0, 0, 0, ${(0.2 + glow / 160).toFixed(2)});` : '';
+            // laid over WACK's own style (its weight, and the colour it takes from the wallpaper)
+            this._timeStyle = `font-size: ${s.get_int('lock-clock-size')}px; letter-spacing: -2px; ` +
                 `${font}${colour ? ` color: ${colour};` : ''}${shadow}`;
-            this._clockLift = s.get_int('clock-offset') + layout.lift;
-            this._layoutClock(clockBlock(time), time, date, layout);
         }
         if (date) {
             const colour = s.get_string('date-color');
-            const size = layout.date ? `font-size: ${layout.date}px; ` : '';
-            this._dateStyle = `${size}${colour ? `color: ${colour};` : ''}`;
+            this._dateStyle = colour ? `color: ${colour};` : '';
         }
         this._overWack(clockBox, time, date);
+        this._sonoma?._clockLayoutManager?.setPlacement(s.get_string('lock-clock-placement') === 'center', s.get_int('clock-offset'));
         this._greet(dialog);
         this._tag(time ? underClock(time) : null);
         this._formatDate(date);
         this._avatar(dialog);
         if (!time)
             this._retryStyle();
-        // the user pill (avatar and name) above the password field
-        const well = dialog._authPrompt?._userWell;
-        if (well)
-            well.visible = s.get_boolean('show-avatar');
         // notifications on the lock screen
         if (dialog._notificationsBox)
             dialog._notificationsBox.visible = s.get_boolean('show-notifications');
@@ -440,11 +406,18 @@ export default class WackSonomaLiveLockscreen extends Extension {
             this._watchBlur(dialog);
         else
             this._unwatchBlur();
-        // no "touch the fingerprint reader" line (the reader still works)
-        if (s.get_boolean('hide-fingerprint-hint'))
-            dialog.add_style_class_name('mk-hide-fp-hint');
-        else
-            dialog.remove_style_class_name('mk-hide-fp-hint');
+        // GNOME's fingerprint hint never shows; MK's own line does, and only for what's really here
+        dialog.add_style_class_name('mk-hide-fp-hint');
+        this._stylePrompt(dialog._authPrompt);
+    }
+
+    // the password field, which GNOME makes again each time it shows: the user pill (picture and
+    // name) above it, the face and fingerprint line under it
+    _stylePrompt(prompt) {
+        const well = prompt?._userWell;
+        if (well)
+            well.visible = this._settings.get_boolean('show-avatar');
+        this._biometrics?.attach(this._settings.get_boolean('lock-biometric-line') ? prompt : null);
     }
 
     _retryStyle() {
@@ -455,80 +428,6 @@ export default class WackSonomaLiveLockscreen extends Extension {
             this._applyStyle();
             return GLib.SOURCE_REMOVE;
         });
-    }
-
-    // The clock's layout (LAYOUTS): its place (centred, 96 px in from the left, or the
-    // top-left corner), hours over minutes for the stack; the glass card behind it all.
-    // BLOCK is what holds the whole clock: WACK's wrapper (the date, the time, and the
-    // column under it with the tagline, the pill and Now Playing; clockStack.js)
-    _layoutClock(block, time, date, layout) {
-        if (!block)
-            return;
-        const s = this._settings, name = s.get_string('lock-clock-layout');
-        const card = s.get_boolean('lock-glass-card') || layout.card;
-        const tint = `background-color: rgba(16, 20, 32, ${(s.get_int('lock-card-opacity') / 100).toFixed(2)});`;
-        if (!clockCard(time, card, tint) && block.add_style_class_name) {
-            // (GNOME's own clock box: the card is its background)
-            (card ? block.add_style_class_name : block.remove_style_class_name).call(block, 'wack-glass-card');
-            block.set_style(card ? tint : null);
-        }
-        const left = layout.place !== 'center';
-        for (const a of [time, date])
-            if (a)
-                a.x_align = left ? Clutter.ActorAlign.START : Clutter.ActorAlign.CENTER;
-        if (!this._clockBlock || this._clockBlock !== block) {
-            this._unlayoutClock();
-            this._clockBlock = block;
-            this._clockTime = time;
-            this._clockDate = date;
-            this._blockId = block.connect('notify::allocation', () => this._placeClock());
-            this._timeId = time.clutter_text.connect('notify::text', () => this._stackTime());
-        }
-        time.clutter_text.line_alignment = left ? 0 : 1;       // Pango.Alignment LEFT / CENTER
-        clockAlign(time, left);
-        this._placeClock();
-        if (name === 'vertical-stacked')
-            this._stackTime();
-        else if (time.text.includes('\n'))
-            this._sonoma?._clock?._updateTime?.();             // back to one line
-    }
-
-    _stackTime() {
-        const time = this._clockTime;
-        if (!time || this._settings?.get_string('lock-clock-layout') !== 'vertical-stacked' || !time.text.includes(':'))
-            return;
-        time.text = time.text.replace(/\s*:\s*/, '\n');
-    }
-
-    _placeClock() {
-        const block = this._clockBlock;
-        if (!block || this._placing || !this._settings)
-            return;
-        this._placing = true;
-        const m = Main.layoutManager.primaryMonitor;
-        const place = (LAYOUTS[this._settings.get_string('lock-clock-layout')] ?? LAYOUTS['sonoma-center']).place;
-        // (measured on the time and date themselves: WACK's wrapper is as wide as the screen;
-        // and never while WACK slides the clock away for the password field)
-        if (!block.get_transition?.('translation-y') && !block.get_transition?.('scale-x')) {
-            const labels = [this._clockTime, this._clockDate].filter(a => a?.get_parent() === block);
-            const x = Math.min(...labels.map(a => a.get_transformed_position()[0]));
-            const y = Math.min(...labels.map(a => a.get_transformed_position()[1]));
-            const inset = (LAYOUTS[this._settings.get_string('lock-clock-layout')] ?? {}).inset ?? 96;
-            const tx = m && place !== 'center' ? Math.round(m.x + inset - (x - block.translation_x)) : 0;
-            // the corner: the whole stack (date, time, the column under it) 48 px off the bottom-left
-            let ty = this._clockLift ?? 0;
-            if (m && place === 'corner') {
-                const column = underClock(this._clockTime);
-                const [, cy] = column?.get_transformed_position?.() ?? [0, y];
-                const bottom = column && column !== block ? cy + column.height : y + this._clockTime.height;
-                ty = Math.round(m.y + m.height - inset - (bottom - y) - (y - block.translation_y));
-            }
-            if (Number.isFinite(tx) && Number.isFinite(ty)) {
-                block.translation_x = tx;
-                block.translation_y = ty;
-            }
-        }
-        this._placing = false;
     }
 
     // WACK's clock writes its own style on the time and date (colour, weight) whenever it
@@ -576,8 +475,6 @@ export default class WackSonomaLiveLockscreen extends Extension {
             clockBox.insert_child_at_index(this._tagline, after);
         }
         this._tagline.text = text;
-        this._tagline.x_align = (LAYOUTS[this._settings.get_string('lock-clock-layout')]?.place ?? 'center') === 'center'
-            ? Clutter.ActorAlign.CENTER : Clutter.ActorAlign.START;
     }
 
     // the date's format: full / short are WACK's own (date-style); numeric and ISO are written here
@@ -621,17 +518,6 @@ export default class WackSonomaLiveLockscreen extends Extension {
             icon._iconSize = 56;
             icon.update();
         }
-    }
-
-    _unlayoutClock() {
-        try {
-            if (this._blockId)
-                this._clockBlock.disconnect(this._blockId);
-            if (this._timeId)
-                this._clockTime.clutter_text.disconnect(this._timeId);
-        } catch {}                          // (gone with the lock screen)
-        this._blockId = this._timeId = 0;
-        this._clockBlock = this._clockTime = this._clockDate = null;
     }
 
     // a line of your own above the password field
@@ -751,9 +637,9 @@ export default class WackSonomaLiveLockscreen extends Extension {
             group.remove_all_transitions();              // (GNOME's slide, and its completion)
             group.translation_y = 0;
             group.set_pivot_point(0.5, 0.5);
-            // the crossfade: the lock screen (the video in it) and its sound go together, 450 ms
+            // the lock screen (the video in it) and its sound go together
             const duration = animate && preset !== 'none' && St.Settings.get().enable_animations
-                ? (preset === 'crossfade' ? UNLOCK_FADE : self._settings.get_int('animation-duration')) : 0;
+                ? self._settings.get_int('animation-duration') : 0;
             // zoom: one continuous motion: the lock screen lifts a touch (1.02x) as it fades, while
             // the desktop under it (wallpaper and windows) settles from 1.02x to its place
             if (preset === 'zoom' && duration > 0) {
@@ -783,7 +669,7 @@ export default class WackSonomaLiveLockscreen extends Extension {
         const player = this._live?._player;
         if (!player)
             return;
-        // the sound ramps down as the picture fades (mpv's own fade: 450 ms, core/mpv_player_process.js)
+        // the sound ramps down as the picture fades (mpv's own fade, core/mpv_player_process.js)
         if (this._settings.get_string('unlock-animation') !== 'none')
             player.pause?.();
         if (this._settings.get_string('unlock-animation') !== 'slow-stop')
@@ -858,16 +744,8 @@ function findByClass(actor, cls) {
     return null;
 }
 
-// "Inter Display Bold 96" -> CSS for St
-function fontToCss(desc) {
-    const fd = Pango.FontDescription.from_string(desc);
-    const parts = [];
-    if (fd.get_family())
-        parts.push(`font-family: "${fd.get_family()}";`);
-    parts.push(`font-weight: ${fd.get_weight()};`);
-    if (fd.get_size() > 0)
-        parts.push(`font-size: ${fd.get_size() / Pango.SCALE}${fd.get_size_is_absolute() ? 'px' : 'pt'};`);
-    if (fd.get_style() !== Pango.Style.NORMAL)
-        parts.push('font-style: italic;');
-    return parts.join(' ');
+// the family of "Inter Display Bold 96", as CSS for St
+function familyCss(desc) {
+    const family = desc ? Pango.FontDescription.from_string(desc).get_family() : '';
+    return family ? `font-family: "${family.replace(/"/g, '')}";` : '';
 }

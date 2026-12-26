@@ -13,7 +13,7 @@ Every command, file and format. How the parts fit together is in
 | `mk sync` | Re-apply everything in `sync.sh` (no sudo) |
 | `mk export` | Save current GNOME settings and extensions into `config/` (no commit) |
 | `mk restore [FILE]` | Restore the settings snapshot taken before the last sync |
-| `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock |
+| `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock, Power & Wake Health. `mk doctor power` shows only that last part |
 | `mk face [--models N] [--user NAME] [--tune-only]` | Face unlock wizard (sudo) |
 | `mk shortcuts` | Shortcuts window (Super+/ lists them; a click on one opens it here) |
 | `mk note "TEXT" [WHEN]` | Add a Companion note; the first line is its title |

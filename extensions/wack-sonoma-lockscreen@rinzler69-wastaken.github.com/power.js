@@ -26,7 +26,7 @@ export function hibernate() {
             if (!p.get_successful()) {
                 Main.notify('Hibernate isn\'t set up',
                     (err?.trim().split('\n').pop() || 'systemctl hibernate failed') +
-                    '\nSet it up once with: sudo scripts/setup-hibernate.sh');
+                    '\nSet it up once with: scripts/setup-hibernate.sh (it explains)');
             }
         } catch {}
     });

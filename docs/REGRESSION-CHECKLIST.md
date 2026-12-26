@@ -108,3 +108,4 @@ Keep a second terminal open with `sudo -i` for this part.
 | One missing setting stopped the whole sync | `shell/sync.sh` | |
 | Installed tools older than the repo | `shell/sync.sh` | `mk doctor`, under MK Workstation |
 | Preview before changing anything | | `sudo ./setup.sh --check` |
+| Setting up hibernation changed the system unasked | `test_power_health.py` | `mk doctor power`, then `scripts/setup-hibernate.sh --dry-run` |

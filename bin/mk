@@ -1031,7 +1031,7 @@ KEYRING
         echo "  sync       Re-apply MK desktop settings (shortcuts, extensions, tweaks)"
         echo "  export     Save this machine's GNOME settings into the repo (for your fork)"
         echo "  restore    Undo the last sync: restore the settings snapshot it saved"
-        echo "  doctor     Check system health: updates, codecs, extensions, face unlock"
+        echo "  doctor     Check system health (doctor power: only sleep, hibernation and waking)"
         echo "  face       Set up face unlock (add --models N or --user NAME)"
         echo "  shortcuts  Keyboard shortcuts: see, change, add or reset them (Super+/ lists them)"
         echo "  note       Add a note to the Companion: mk note \"idea\" [when]"

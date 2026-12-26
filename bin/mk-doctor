@@ -2,16 +2,36 @@
 # Health check for the MK Workstation (`mk doctor`). Read-only: changes nothing (the one
 # exception: a no-op brightness step, +0 %, to see that the screen's brightness can be set).
 #   mk doctor            the report
-#   mk doctor --strict   the same, and exit 1 when anything needs a look (for scripts)
+#   mk doctor power      only Power & Wake Health (sleep, hibernation, the last wakes)
+#   mk doctor --strict   the same as mk doctor, and exit 1 when anything needs a look (for scripts)
 set -uo pipefail
 STRICT=0
 [[ "${1:-}" == --strict ]] && STRICT=1
+ONLY="${1:-}"
 
 PASS=0
 WARN=0
 ok()   { printf '  \e[32m✔\e[0m %s\n' "$1"; PASS=$((PASS + 1)); }
 warn() { printf '  \e[33m⚠\e[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '      → %s\n' "$2"; WARN=$((WARN + 1)); }
+note() { printf '  \e[2m•\e[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '      → %s\n' "$2"; return 0; }
 section() { printf '\n\e[1m%s\e[0m\n' "$1"; }
+
+MK_LIB="$HOME/.local/share/mk-workstation/lib"
+# Sleep, hibernation and the last wakes (lib/mkworkstation/power_health.py; it only reads)
+power_health() {
+    section "Power & Wake Health"
+    local lines level text fix
+    lines=$(python3 -I "$MK_LIB/mkworkstation/power_health.py" 2>/dev/null)
+    if [[ -z "$lines" ]]; then warn "Couldn't be checked" "Run: mk sync"; return; fi
+    while IFS=$'\t' read -r level text fix; do
+        case "$level" in ok) ok "$text" ;; note) note "$text" "$fix" ;; *) warn "$text" "$fix" ;; esac
+    done <<< "$lines"
+}
+if [[ "$ONLY" == power ]]; then
+    power_health
+    printf '\n%d passed, %d to look at.\n' "$PASS" "$WARN"
+    exit 0
+fi
 
 # shellcheck source=/dev/null
 . /etc/os-release
@@ -94,7 +114,6 @@ else
     warn "Alt+Tab only shows the current workspace" "Run: mk sync"
 fi
 # Every key held by two actions (the same check the Shortcuts window shows).
-MK_LIB="$HOME/.local/share/mk-workstation/lib"
 clash_list=$(PYTHONPATH="$MK_LIB" python3 -m mkworkstation check-shortcuts 2>/dev/null)
 clash_code=$?
 clashes=()
@@ -271,6 +290,8 @@ if [[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" == LENOVO ]]; then
     esac
     if [[ -x /usr/local/libexec/mk-legion-helper ]]; then ok "mk legion helper installed"; else warn "mk legion helper isn't installed" "Run: sudo ./scripts/setup-legion.sh"; fi
 fi
+
+power_health
 
 section "Clipboard and camera"
 if command -v wl-copy &>/dev/null && command -v wl-paste &>/dev/null; then

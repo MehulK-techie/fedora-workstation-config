@@ -11,6 +11,7 @@ Start with `mk doctor`. It changes nothing, and names a fix for each thing it fi
 | An extension says ERROR | `journalctl --user -b -g mk-` shows why. `mk update` gets the newest version |
 | Top bar or dock looks wrong | `./sync.sh --reset-panel` puts only the top bar back to its preset |
 | Brightness | [BRIGHTNESS.md](BRIGHTNESS.md) |
+| It didn't wake up, or the screen stayed black after sleep | `mk doctor power` reads the last start's journal and NVIDIA's sleep settings, and names a fix |
 | A shortcut does nothing | `Super+/` shows which are taken twice; `mk doctor` lists them too |
 | Something you didn't want changed | `mk restore` puts back the settings from before the last sync |
 

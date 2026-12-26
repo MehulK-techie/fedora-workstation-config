@@ -29,6 +29,10 @@
 - **The video no longer runs behind a dark screen.** Its player is closed as the screen goes off and before the computer sleeps (sleep waits for it), and starts again where it was once the screen is back. Before, it was only paused and kept its hold on the graphics card. "Pause on Sleep" is gone, since it always does.
 - **The password field is a clear glass pill**, and the line about a fingerprint or face shows only on a computer that has one set up.
 
+### Why it didn't wake up, in `mk doctor`
+- **Power & Wake Health** (alone: `mk doctor power`): Secure Boot and whether the kernel lets you hibernate, the sleep mode, swap, the swap file's SELinux label and `resume_offset=`, NVIDIA's sleep services and video memory setting, and what went wrong with sleep the last time the computer was on. It only reads.
+- `scripts/setup-hibernate.sh` with no arguments now only checks. `--dry-run` lists every step, `sudo … --apply` does them and prints how to undo them. It stops before changing anything while Secure Boot keeps the kernel from hibernating. `sync.sh` never runs it.
+
 ### Photo Booth and MK Notes
 - **Photo Booth is simpler and faster.** One photo or a 4-photo strip, Auto (2 or 3 s apart) or Pose (each shot when you press), with a countdown ring, Retake Last and Retake All. Five frames, twelve looks, caption and date only if you ask. The face effects, the badges and the footer on saved pictures are gone. The preview works from a small copy on its own threads; only the shot itself is full size.
 - **Pictures in a note never land on each other.** Trailing empty lines were cut off when a note was saved, and every picture anchored to them fell onto the last line. Each picture now keeps its own place and page, is drawn smaller rather than cut off in a narrow window, and exports to the same PDF page. Notes saved before are repaired as they open. A selected picture moves with the arrow keys and goes with Delete.

@@ -156,7 +156,7 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
         page.add(group);
 
         const setup = new Adw.PreferencesGroup({title: 'Setting it up',
-            description: 'Once, in a terminal: sudo scripts/setup-hibernate.sh (a swap file the size of your memory, the kernel\'s resume setting, and permission to hibernate without a password). Secure Boot keeps the kernel from hibernating while it\'s on.'});
+            description: 'Once, in a terminal: scripts/setup-hibernate.sh shows what is set up; with sudo and --apply it does it (a swap file the size of your memory, the kernel\'s resume setting, and permission to hibernate without a password). Secure Boot keeps the kernel from hibernating while it\'s on.'});
         page.add(setup);
 
         const about = new Adw.PreferencesGroup({title: 'About',

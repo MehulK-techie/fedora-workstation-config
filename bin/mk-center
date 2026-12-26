@@ -247,7 +247,7 @@ class PageStack(Gtk.Stack):
 
 # Sidebar: sections and pages (id, title, icon). Old page names still work (ALIASES).
 SIDEBAR = [("section", "Overview"),
-           ("dashboard", "Dashboard", "speedometer-symbolic"),
+           ("dashboard", "Dashboard", "power-profile-performance-symbolic"),
            ("actions", "Actions", "view-grid-symbolic"),
            ("section", "Look & Feel"),
            ("shell", "Shell & Presets", "applications-graphics-symbolic"),
@@ -484,7 +484,7 @@ class Center(Adw.ApplicationWindow):
                    ("accessories-text-editor-symbolic", "Quick scratchpad", lambda: run_bg([tool("mk-scratchpad")])),
                    ("weather-clear-night-symbolic", "Distraction-free",
                     lambda: run_bg(mk("exam"), lambda c, o: self.say((o.strip().splitlines() or ["Done"])[-1]))),
-                   ("utilities-system-monitor-symbolic", "System health",
+                   ("power-profile-performance-symbolic", "System health",
                     lambda: run_bg(terminal(f"{shlex.quote(tool('mk'))} doctor")))]
         for i, (icon, label, cb) in enumerate(actions):
             b = Gtk.Button(css_classes=["card", "mk-action"])

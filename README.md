@@ -77,7 +77,7 @@ moment you let go, saved and copied.
 **Notes.** *MK Notes* (`Super+N`) is for writing: plain Markdown files in a folder you own. *Notes Studio* is for drawing on them: the same
 files as pages with ink, sticky notes, pictures and tables. A phone can sync over your own Wi-Fi, encrypted. [More](docs/NOTES.md)
 
-**Photo Booth.** `Super+C`: 43 live looks, frames, a four-shot strip, stamps and captions, saved at the camera's full size.
+**Photo Booth.** `Super+C`: one photo or a four-photo strip (timed, or posed one by one), a dozen looks, five frames, optional captions, saved at the camera's full size.
 
 **Small tools.** A focus timer, reminders, text from the screen, folders locked behind your fingerprint, a
 screensaver and a speed test. They're all in **MK Command Centre** (`mk center`).

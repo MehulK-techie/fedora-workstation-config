@@ -206,6 +206,8 @@ APPS=(
     "photo-booth|bin/camera-controls|"
     "photo-booth-countdown|bin/camera-controls|countdown"
     "photo-booth-drawer|bin/camera-controls|drawer"
+    "photo-booth-strip|bin/camera-controls|strip"
+    "photo-booth-edit|bin/camera-controls|edit"
     "focus-timer|bin/mk-timer|"
     "control-center-lock|bin/mk-center|lock"
     "speedtest|bin/mk-speedtest --gui|"

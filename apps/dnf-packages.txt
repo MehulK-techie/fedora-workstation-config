@@ -100,7 +100,7 @@ nodejs22-npm
 espeak-ng
 sox
 
-# v20: Photo Booth AR and fast looks (OpenCV face tracking, remap), live wallpapers
+# v20: Photo Booth's fast looks (OpenCV remap), live wallpapers
 # (mpv on the lock screen, GStreamer GTK 4 sink on the desktop)
 python3-opencv
 python3-numpy

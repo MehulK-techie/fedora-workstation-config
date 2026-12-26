@@ -2,6 +2,10 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### Photo Booth and MK Notes
+- **Photo Booth is simpler and faster.** One photo or a 4-photo strip, Auto (2 or 3 s apart) or Pose (each shot when you press), with a countdown ring, Retake Last and Retake All. Five frames, twelve looks, caption and date only if you ask. The face effects, the badges and the footer on saved pictures are gone. The preview works from a small copy on its own threads; only the shot itself is full size.
+- **Pictures in a note never land on each other.** Trailing empty lines were cut off when a note was saved, and every picture anchored to them fell onto the last line. Each picture now keeps its own place and page, is drawn smaller rather than cut off in a narrow window, and exports to the same PDF page. Notes saved before are repaired as they open. A selected picture moves with the arrow keys and goes with Delete.
+
 ### GNOME, polished for every day
 - **One island.** Click anywhere on the centre capsule and it opens with three tabs: Island (dial, player, six buttons), Calendar (month and that day's tasks) and Notifications (with recent copies). Nothing overlaps, and what Quick Settings already has isn't repeated. Covers and titles slide and fade as the song changes.
 - **Quick Settings reads at a glance:** matte dark tiles when off, solid with white text when on. Night Light's warmth moved into its own menu; the loose slider is gone.

@@ -73,7 +73,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `mk-voice [say\|render\|install\|remove\|status]` | login | Spoken greeting (cached WAV) |
 | `mk-sound [on\|off\|status]` | login | Speaker tuning profile |
 | `ocr-snip` | Super+Shift+C | Copy text from a screen area |
-| `camera-controls` | Super+C | Photo Booth: live looks, stickers, captions, webcam controls |
+| `camera-controls` | Super+C | Photo Booth: one photo or a 4-photo strip, looks, frames, captions, webcam controls |
 | `mk-lock` | | `mk lock` (apps, folders, `run -- COMMAND`, `close-all`, `reapply`, `watch`: auto-lock on sleep, screen lock and idle, from `config.json` `vault.autoLock`; the `mk-lock-watch` user service) |
 | `mk-users` | | `mk users`, `mk guest` |
 | `mk-speedtest` | | `mk speedtest` |

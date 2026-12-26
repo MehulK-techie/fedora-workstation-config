@@ -78,8 +78,9 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
 | Crashed on a camera node without a picture, or without a brightness control | `gui/photo_booth.py` | Open it with the real webcam; try each slider |
-| Copy copied nothing; the grid froze after Retake | `gui/photo_booth.py` | Copy, then paste in another app |
-| Auto cropped the 4-Cut Strip | `test_photo.py` | |
+| Copy copied nothing; the preview froze after Retake | `gui/photo_booth.py` | Copy, then paste in another app |
+| Frames cropped people out of the picture | `test_photo.py` | Wide frame, Full image on: the whole group is there |
+| The camera's light stayed on while editing | `gui/photo_booth.py` | The light goes out on the edit page and when you close the window |
 
 ## Signing in and security
 

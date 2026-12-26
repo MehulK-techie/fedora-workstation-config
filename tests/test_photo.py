@@ -22,41 +22,49 @@ def marked(w, h):
 
 
 @unittest.skipUnless(Image, "needs Pillow")
-class Shapes(unittest.TestCase):
-    def test_auto_follows_the_picture(self):
-        for size, want in (((1280, 720), 16 / 9), ((1280, 800), 16 / 9), ((640, 480), 4 / 3), ((500, 500), 1),
-                           ((480, 640), 3 / 4), ((720, 1280), 9 / 16)):
-            self.assertAlmostEqual(photo.auto_ratio(Image.new("RGB", size)), want, msg=size)
+class Prints(unittest.TestCase):
+    def test_whole_keeps_everyone(self):
+        """Full image: both edges of every photo are on the print, in every frame, one photo or four."""
+        for size in ((1280, 720), (640, 480), (480, 640)):
+            for count in (1, 4):
+                for style in photo.FRAMES:
+                    card, cells, _cap = photo.framed([marked(*size)] * count, style)
+                    self.assertEqual(len(cells), count)
+                    for x, y, w, h in cells:
+                        self.assertAlmostEqual(w / h, size[0] / size[1], delta=0.01, msg=style)
+                        self.assertEqual(card.getpixel((x + w // 40, y + h // 2)), (255, 0, 0), style)
+                        self.assertEqual(card.getpixel((x + w - 1 - w // 40, y + h // 2)), (0, 0, 255), style)
 
-    def test_auto_never_cuts_more_than_an_eighth(self):
-        for w in range(200, 3000, 70):
-            img = Image.new("RGB", (w, 900))
-            out, _box, _cap = photo.plain(img, "auto")
-            self.assertGreaterEqual(out.width * out.height, img.width * img.height * 7 / 8 - 3000, w)
+    def test_photos_never_meet_or_leave_the_card(self):
+        for count in (1, 4):
+            for style in photo.FRAMES:
+                for whole in (True, False):
+                    card, cells, cap = photo.framed([marked(1280, 720)] * count, style, whole)
+                    for x, y, w, h in cells + ([cap] if cap else []):
+                        self.assertTrue(x >= 0 and y >= 0 and x + w <= card.width and y + h <= card.height, style)
+                    boxes = cells + ([cap] if cap else [])
+                    for i, a in enumerate(boxes):
+                        for b in boxes[i + 1:]:
+                            self.assertTrue(a[0] + a[2] <= b[0] or a[1] + a[3] <= b[1] or b[0] + b[2] <= a[0], style)
 
-    def test_crop_and_contain(self):
-        img = marked(1280, 720)
-        for _label, ratio in photo.RATIOS.values():
-            if not isinstance(ratio, float):
-                continue
-            crop = photo.shape(img, ratio)
-            whole = photo.shape(img, ratio, contain=True)
-            self.assertAlmostEqual(crop.width / crop.height, ratio, delta=0.01)
-            self.assertAlmostEqual(whole.width / whole.height, ratio, delta=0.01)
-            self.assertGreaterEqual(whole.width, img.width)
-            y = whole.height // 2
-            self.assertEqual(whole.getpixel(((whole.width - 1280) // 2 + 5, y)), (255, 0, 0))
-            self.assertEqual(whole.getpixel(((whole.width + 1280) // 2 - 5, y)), (0, 0, 255))
+    def test_wide_is_sixteen_nine(self):
+        for size in ((1280, 720), (640, 480), (480, 640)):
+            for count in (1, 4):
+                card = photo.framed([marked(*size)] * count, "wide")[0]
+                self.assertAlmostEqual(card.width / card.height, 16 / 9, delta=0.01)
 
-    def test_every_frame_in_every_shape(self):
+    def test_no_frame_is_the_photo(self):
         img = marked(640, 360)
-        for style in list(photo.FRAME_COLOURS) + list(photo.FRAME_STYLES_EXTRA):
-            for _label, ratio in photo.RATIOS.values():
-                for contain in (False, True):
-                    card, (x, y, w, h), _cap = photo.frame(img, style, (0.5, 0.5), ratio, contain)
-                    self.assertTrue(x >= 0 and y >= 0 and x + w <= card.width and y + h <= card.height, style)
-                    if isinstance(ratio, float):
-                        self.assertAlmostEqual(w / h, ratio, delta=0.02, msg=style)
+        self.assertEqual(photo.framed([img])[0].tobytes(), img.tobytes())
+
+    def test_looks(self):
+        """Every look keeps the picture's shape, at any size, and there are no more than a trayful."""
+        self.assertLessEqual(len(photo.FILTERS), 12)
+        self.assertEqual({f.kind for f in photo.FILTERS.values()}, {"photo", "party"})
+        for name in photo.FILTERS:
+            for size in ((160, 90), (641, 479), (90, 160)):
+                out = photo.apply(marked(*size), name)
+                self.assertAlmostEqual(out.width / out.height, size[0] / size[1], delta=0.02, msg=name)
 
 
 if __name__ == "__main__":

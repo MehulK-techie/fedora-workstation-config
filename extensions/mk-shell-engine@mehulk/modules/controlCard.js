@@ -312,8 +312,7 @@ export class ControlCard extends Module {
         case 'brightness': brightness.set(value); break;
         case 'media':
             if (final) {
-                this._position = Math.round(value * this._media.lengthUs);
-                Main.panel._mkMediaSource?.seekTo?.(value);
+                this._seekPlayer(value);
                 this._syncSong();
             }
             break;
@@ -475,17 +474,24 @@ export class ControlCard extends Module {
     }
 
     _seekTo(share) {
-        this._position = Math.round(share * this._media.lengthUs);
-        Main.panel._mkMediaSource?.seekTo?.(share);
+        this._seekPlayer(share);
         this._syncSong();
         this._syncDial();
+    }
+
+    _seekPlayer(share) {
+        this._seeks = (this._seeks ?? 0) + 1;
+        this._position = Math.round(share * this._media.lengthUs);
+        Main.panel._mkMediaSource?.seekTo?.(share);
     }
 
     _askPosition() {
         if (!this._media)
             return;
+        const seeks = this._seeks;
         Main.panel._mkMediaSource?.position?.(us => {
-            if (!this.alive || !this.isOpen || us === null || this._drag || this._seek.dragging)
+            // (asked before a seek: that's where the song was, not where it is)
+            if (seeks !== this._seeks || !this.alive || !this.isOpen || us === null || this._drag || this._seek.dragging)
                 return;
             this._position = us;
             this._syncSong();

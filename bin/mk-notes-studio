@@ -40,7 +40,7 @@ gi.require_version("Adw", "1")
 gi.require_version("PangoCairo", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_foreign("cairo")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
 
 def _add_lib_path():
@@ -1531,6 +1531,7 @@ class FreeCanvasImage(Gtk.Box):
     def __init__(self, path, item_data, note_win, surface=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0,
                          halign=Gtk.Align.START, valign=Gtk.Align.START)
+        self.set_focusable(True)             # (chosen: Delete and the arrows are about it)
         self.path = Path(path)
         self.data = item_data
         self.win = note_win
@@ -1554,7 +1555,7 @@ class FreeCanvasImage(Gtk.Box):
         self.toolbar = Gtk.Box(spacing=3, halign=Gtk.Align.CENTER, css_classes=["mk-img-bar"], visible=False)
         # Google Docs' "In line with text": the picture moves with the line it sits on (Enter above
         # it pushes it down, Backspace pulls it up); off, it stays where it's put on the page
-        self.flow_btn = Gtk.ToggleButton(icon_name="format-text-wrap-symbolic", css_classes=["flat"],
+        self.flow_btn = Gtk.ToggleButton(icon_name="mk-wrap-symbolic", css_classes=["flat"],
                                          active=self.data.get("flow") == "text",
                                          tooltip_text="Move with text (on) or fixed on the page (off)")
         self.flow_btn.connect("toggled", lambda b: self.win.set_image_flow(self, b.get_active()))
@@ -1574,6 +1575,9 @@ class FreeCanvasImage(Gtk.Box):
         for icon, tip, how in LAYER_ACTIONS:
             lb = Gtk.Button(icon_name=icon, tooltip_text=tip, css_classes=["flat"])
             lb.connect("clicked", lambda _b, h=how: self.win.restack(self, h))
+            # (pictures in the text never lie on each other: layers are for loose ones)
+            self.flow_btn.bind_property("active", lb, "visible",
+                                        GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)
             self.toolbar.append(lb)
 
         # In-canvas Crop & Filter Popover (zero modal popups)
@@ -1689,11 +1693,22 @@ class FreeCanvasImage(Gtk.Box):
 
     def sync_zoom_geometry(self):
         z = self.win.zoom
-        self.disp_w = max(24, round(self.data["w"] * z))
-        self.disp_h = max(24, round(self.data["h"] * z))
+        w, h, angle = self.data["w"] * z, self.data["h"] * z, self.data.get("angle", 0)
+        # A picture in the text never comes out past the sheet: zoomed in or in a narrow window, where the sheet
+        # is smaller than the words, it's shown smaller (its own size isn't changed).
+        self.fit = 1.0
+        sheet_w, sheet_h = self.win.page_width(), self.win.page_height()
+        if self.data.get("wrap"):
+            bw, bh = canvas_math.rotated_bounds(w, h, angle)
+            self.fit = min(1.0, (sheet_w - 2 * self.PAD_SIDE - 16) / bw, (sheet_h - 2 * self.win.SHEET_EDGE * z) / bh)
+        self.disp_w = max(24, round(w * self.fit))
+        self.disp_h = max(24, round(h * self.fit))
         # Turned, the picture needs its bounding box: the canvas grows by the overhang on each side
         # (ex, ey) and moves back by as much, so the picture stays put and its corners are never cut off.
-        self.ex, self.ey = (math.ceil(v) for v in canvas_math.overhang(self.disp_w, self.disp_h, self.data.get("angle", 0)))
+        self.ex, self.ey = (math.ceil(v) for v in canvas_math.overhang(self.disp_w, self.disp_h, angle))
+        self.disp_x = round(self.data["x"] * z)
+        if self.data.get("wrap"):
+            self.disp_x = max(8 + self.ex, min(self.disp_x, sheet_w - 2 * self.PAD_SIDE - self.disp_w - self.ex))
         self.canvas.set_size_request(self.disp_w + 2 * (self.PAD_SIDE + self.ex),
                                      self.disp_h + self.PAD_TOP + self.PAD_SIDE + 2 * self.ey)
         if self.get_parent() is self.win.canvas_fixed:
@@ -1704,7 +1719,7 @@ class FreeCanvasImage(Gtk.Box):
         """Where the widget goes on the page, so that the picture itself is at its x and y. The toolbar
         (while selected) hangs above it, or under it at the top of the page: selecting never moves the picture."""
         z = self.win.zoom
-        x, y = round(self.data["x"] * z) - self.ex, round(self.data["y"] * z) - self.ey
+        x, y = self.disp_x - self.ex, round(self.data["y"] * z) - self.ey
         if self.toolbar.get_visible():
             _m, bar_h, _b1, _b2 = self.toolbar.measure(Gtk.Orientation.VERTICAL, -1)
             above = y - bar_h >= 0
@@ -1774,7 +1789,7 @@ class FreeCanvasImage(Gtk.Box):
         return near[1] if near[0] <= reach else "move"
 
     def _on_press(self, gesture, n_press, _x, _y):
-        self.win.select_canvas_image(self)
+        self.win.select_canvas_image(self, keys=True)
         if n_press == 2:
             self._open_studio()
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
@@ -2304,7 +2319,7 @@ class StudioInkCanvas(Gtk.DrawingArea):
         z = max(0.5, self.win.zoom)
         d = w.data
         if isinstance(w, FreeCanvasImage):
-            return d["x"] + w.PAD_SIDE / z, d["y"] + w.PAD_TOP / z, d.get("w", 0), d.get("h", 0)
+            return (w.disp_x + w.PAD_SIDE) / z, d["y"] + w.PAD_TOP / z, w.disp_w / z, w.disp_h / z
         if isinstance(w, StickyNoteWidget):
             return d["x"], d["y"], d.get("w", 0), d.get("h", 0)
         return d["x"], d["y"], w.get_width() / z, w.get_height() / z
@@ -3174,7 +3189,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
     sheets, one after the other down the page (a strict cursor: nothing
     overlaps), pictures at their size from the editor. Only the note's own
     content: no title or "Last edited / Exported" line on the page (the title
-    stays in the file's properties)."""
+    stays in the file's properties). Returns where each thing went: (page, kind, x0, y0, x1, y1), in points."""
     PAGE_W, PAGE_H = 595.0, 842.0
     MARGIN = 48.0
     CONTENT_W = PAGE_W - 2 * MARGIN
@@ -3183,12 +3198,34 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
     surface.set_metadata(cairo.PDFMetadata.TITLE, title)
     cr = cairo.Context(surface)
     y = MARGIN
+    page, placed = 1, []                     # (what went where: (page, kind, x0, y0, x1, y1), the return value)
 
     def ensure_space(needed):
-        nonlocal y
-        if y + needed > PAGE_H - MARGIN:
+        nonlocal y, page
+        if y + needed > PAGE_H - MARGIN and y > MARGIN:
             cr.show_page()
+            page += 1
             y = MARGIN
+
+    def draw_words(layout, x):
+        """LAYOUT at the cursor, row by row: a paragraph longer than what's left of the page goes on on the next."""
+        nonlocal y
+        rows, first = layout.get_iter(), None
+        while True:
+            _ink, box = rows.get_line_extents()
+            top, height = box.y / Pango.SCALE, box.height / Pango.SCALE
+            if first is None:
+                first = top
+            ensure_space(height)
+            cr.move_to(x + box.x / Pango.SCALE, y + (rows.get_baseline() / Pango.SCALE - top))
+            PangoCairo.show_layout_line(cr, rows.get_line_readonly())
+            put("words", x, y, box.width / Pango.SCALE, height)
+            y += height
+            if not rows.next_line():
+                break
+
+    def put(kind, x, top, w, h):
+        placed.append((page, kind, x, top, x + w, top + h))
 
     def draw_text_block(markup, font_str, color=(0.1, 0.12, 0.16), space_after=8.0):
         nonlocal y
@@ -3197,13 +3234,9 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         layout.set_font_description(Pango.FontDescription(font_str))
         layout.set_markup(markup, -1)
-        _ink, logical = layout.get_pixel_extents()
-        h = max(16.0, float(logical.height))
-        ensure_space(h + space_after)
         cr.set_source_rgb(*color)
-        cr.move_to(MARGIN, y)
-        PangoCairo.show_layout(cr, layout)
-        y += h + space_after
+        draw_words(layout, MARGIN)
+        y += space_after
 
     def image_surface(item, tw):
         """The picture, at most 2 pixels per point (sharp in print), as a Cairo surface."""
@@ -3252,6 +3285,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
                 cr.move_to(x + 5, y + 5)
                 PangoCairo.show_layout(cr, lay)
                 x += cws[c]
+            put("table", MARGIN, y, sum(cws), row_h)
             y += row_h
         y += 14.0
 
@@ -3268,7 +3302,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
             if len(line) > 2:
                 blocks.append((float(line[2]), 0, "text", line))
         for item in images_meta:
-            blocks.append((float(item.get("y", 0.0)), 1, "image", item))
+            blocks.append((float(item.get("top", item.get("y", 0.0))), 1, "image", item))
         for tdata in tables:
             blocks.append((float(tdata.get("y", 0.0)), 1, "table", tdata))
         blocks.sort(key=lambda b: (b[0], b[1]))
@@ -3284,14 +3318,13 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
                 layout.set_wrap(Pango.WrapMode.WORD_CHAR)
                 layout.set_font_description(Pango.FontDescription(PDF_FONTS.get(style, PDF_FONTS["body"])))
                 layout.set_markup(markup, -1)
-                _ink, logical = layout.get_pixel_extents()
-                ensure_space(logical.height)
-                if style != "body" and y > MARGIN:
-                    y += 6.0
+                if style != "body":
+                    ensure_space(layout.get_pixel_extents()[1].height + 30)      # (never left alone at the end of a page)
+                    if y > MARGIN:
+                        y += 6.0
                 cr.set_source_rgb(0.1, 0.12, 0.16)
-                cr.move_to(left, y)
-                PangoCairo.show_layout(cr, layout)
-                y += logical.height + LINE_GAP
+                draw_words(layout, left)
+                y += LINE_GAP
             elif kind == "image":
                 want_w = float(what.get("w", 380)) * sc
                 tw = min(text_w, want_w)
@@ -3316,6 +3349,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
                 cr.set_source_surface(surf, 0, 0)
                 cr.paint()
                 cr.restore()
+                put("image " + what.get("name", ""), x, y, bw, bh)
                 y += bh + IMAGE_GAP
             else:
                 draw_table(what)
@@ -3345,6 +3379,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
             cr.set_source_surface(surf, 0, 0)
             cr.paint()
             cr.restore()
+            put("image " + item.get("name", ""), MARGIN, y, tw, th)
             y += th + 14.0
 
     for tdata in tables:
@@ -3415,6 +3450,7 @@ def export_pdf_direct(title, meta_line, lines, images_meta, out_path, resolve_im
         y += box_h + 12.0
 
     surface.finish()
+    return placed
 
 
 class SimpleNotePicker(Adw.Dialog):
@@ -3606,14 +3642,19 @@ class NotesWindow(Adw.ApplicationWindow):
 
         for img in sorted(self.canvas_images, key=lambda w: (w.selected, w.data.get("z", 0)), reverse=True):
             # (the selected one's handles first, then from the front to the back)
-            local_x = x - (round(img.data["x"] * z) - img.ex)
+            local_x = x - (img.disp_x - img.ex)
             local_y = y - (round(img.data["y"] * z) - img.ey)
             if img.touches(local_x, local_y):
-                self.select_canvas_image(img)
+                self._journal_objects()      # (where everything is now: what Ctrl+Z comes back to)
+                self.select_canvas_image(img, keys=True)
                 mode = img.hit_handle(local_x, local_y)
                 img.drag_mode = mode
                 self._ov_drag_target = ("image", img)
                 self._ov_drag_mode = mode
+                if img.fit < 1:              # (shown smaller than it is: what's on the page is what's resized)
+                    if mode != "move":
+                        img.data.update(w=round(img.disp_w / z, 1), h=round(img.disp_h / z, 1))
+                    img.data["x"] = round(img.disp_x / z, 1)
                 self._ov_box = img.box()
                 self._ov_origin_px = x
                 self._ov_origin_py = y
@@ -3659,7 +3700,7 @@ class NotesWindow(Adw.ApplicationWindow):
         mode = self._ov_drag_mode
         state = _gesture.get_current_event_state()
         if mode == "rotate":
-            cx = widget.data["x"] * z + widget.PAD_SIDE + widget.disp_w / 2
+            cx = widget.disp_x + widget.PAD_SIDE + widget.disp_w / 2
             cy = widget.data["y"] * z + widget.PAD_TOP + widget.disp_h / 2
             widget.data["angle"] = round(canvas_math.pointer_angle(
                 cx, cy, self._ov_origin_px + dx, self._ov_origin_py + dy,
@@ -4041,7 +4082,7 @@ class NotesWindow(Adw.ApplicationWindow):
         # Quick Highlight: draw roughly along a line of text; it becomes a
         # clean bar of colour behind that line
         self.quick_hl_colour = "#facc15"
-        self.quick_hl = Gtk.ToggleButton(child=Adw.ButtonContent(icon_name="marker-symbolic", label="Highlight"),
+        self.quick_hl = Gtk.ToggleButton(child=Adw.ButtonContent(icon_name="mk-marker-symbolic", label="Highlight"),
                                          css_classes=["flat"],
                                          tooltip_text="Quick Highlight: swipe along a line of text; it settles behind it")
         self.quick_hl.connect("toggled", self._on_quick_hl)
@@ -4082,12 +4123,12 @@ class NotesWindow(Adw.ApplicationWindow):
         lasso_btn.connect("clicked", lambda *_: self._start_lasso())
         ribbon.append(lasso_btn)
         ribbon.append(table_btn)
-        text_btn = Gtk.Button(label="Text Box", icon_name="format-text-plus-symbolic",
+        text_btn = Gtk.Button(label="Text Box", icon_name="mk-text-symbolic",
                               tooltip_text="Text box: type anywhere on the page, on a printout or picture",
                               css_classes=["flat"])
         text_btn.connect("clicked", lambda *_: self.add_sticky_note(text_box=True))
         ribbon.append(text_btn)
-        pad_btn = Gtk.Button(label="Sticky", icon_name="note-symbolic", css_classes=["flat"],
+        pad_btn = Gtk.Button(label="Sticky", icon_name="mk-note-symbolic", css_classes=["flat"],
                              tooltip_text="Sticky note: pastel paper with a pinned header, on top of the page")
         pad_btn.set_child(Adw.ButtonContent(icon_name="mail-attachment-symbolic", label="Sticky"))
         pad_btn.connect("clicked", lambda *_: self.add_pinned_sticky())
@@ -4485,38 +4526,80 @@ class NotesWindow(Adw.ApplicationWindow):
         self._flow_id = 0
         self._keep_room()
         z = max(0.5, self.zoom)
+        for line, widgets in self._line_pictures().items():     # right under their line, in the room kept there
+            tops, _room = self._stack(line, widgets)
+            for w, top in zip(widgets, tops):
+                if w.selected and w.drag_mode:
+                    continue
+                w.data["anchor"] = self.buffer.get_iter_at_line(line)[1].get_offset()
+                self._move_picture(w, (top - w.PAD_TOP + w.ey) / z)
         for w in self.canvas_images:
             mark = getattr(w, "flow_mark", None)
-            if w.data.get("flow") != "text" or mark is None or mark.get_deleted() or w.selected and \
-                    getattr(w, "drag_mode", None):
-                continue
-            it = self.buffer.get_iter_at_mark(mark)
-            it.set_line_offset(0)
-            w.data["anchor"] = it.get_offset()
-            if w.data.get("wrap"):              # right under its line, in the room kept for it there
-                _top, line_h = self.view.get_line_yrange(it)
-                room = self._gaps.get(it.get_line(), 0)
-                y = round(self._line_y(it) + (line_h - room - w.PAD_TOP + w.ey) / z + self.WRAP_PAD, 1)
-            else:
-                y = round(self._line_y(it) + w.data.get("dy", 0), 1)
-            if abs(y - w.data.get("y", 0)) >= 0.5:
-                w.data["y"] = y
-                w.sync_zoom_geometry()
+            if w.data.get("flow") == "text" and not self._in_text(w) and mark is not None and not mark.get_deleted() \
+                    and not (w.selected and w.drag_mode):
+                it = self.buffer.get_iter_at_mark(mark)
+                it.set_line_offset(0)
+                w.data["anchor"] = it.get_offset()
+                self._move_picture(w, self._line_y(it) + w.data.get("dy", 0))
+            w.data["page"] = self._page_of(w)
         self.ensure_page_height_for_images()
         return GLib.SOURCE_REMOVE
 
-    WRAP_PAD = 8                             # clear space above and below a picture in the text, page units
+    @staticmethod
+    def _move_picture(w, y):
+        if abs(y - w.data.get("y", 0)) >= 0.5:
+            w.data["y"] = round(y, 1)
+            w.sync_zoom_geometry()
 
-    def _keep_room(self):
-        """Hold the space for pictures inserted in the text: the line each hangs from gets that much space
-        under it (a tag, so nothing is added to the words), and the text goes on below the picture."""
-        z = max(0.5, self.zoom)
-        want = {}
+    def _picture_top(self, w):
+        """The top of picture W as it's seen (turned corners included), in pixels on the page."""
+        return w.data.get("y", 0) * max(0.5, self.zoom) + w.PAD_TOP - w.ey
+
+    def _page_of(self, w):
+        return 1 + max(0, int((self._picture_top(w) + 1) // self.page_height()))
+
+    WRAP_PAD = 8                             # clear space above and below a picture in the text, page units
+    SHEET_EDGE = PAGE_GAP / 2 + WRAP_PAD     # the nearest one comes to the end of its sheet
+
+    def _line_pictures(self):
+        """Line number -> the pictures in the text that hang from it, from the top down."""
+        lines = {}
         for w in self.canvas_images:
             if self._in_text(w):
-                line = self.buffer.get_iter_at_mark(w.flow_mark).get_line()
-                want[line] = max(want.get(line, 0), round(w.disp_h + 2 * w.ey + 2 * self.WRAP_PAD * z))
-        key = (want, getattr(self, "_text_rev", 0), z)
+                lines.setdefault(self.buffer.get_iter_at_mark(w.flow_mark).get_line(), []).append(w)
+        for widgets in lines.values():
+            widgets.sort(key=self._picture_top)          # (stable: pictures saved on one spot keep their order)
+        return lines
+
+    def _stack(self, line, widgets):
+        """Where the pictures under LINE go, one below the other: (the top of each, in pixels on the page; the
+        height they need under the words). One that would cross the end of a sheet starts on the next sheet."""
+        z = max(0.5, self.zoom)
+        page_h, pad = self.page_height(), self.WRAP_PAD * z
+        edge = self.SHEET_EDGE * z
+        _ok, it = self.buffer.get_iter_at_line(line)
+        if not it.ends_line():
+            it.forward_to_line_end()
+        last = self.view.get_iter_location(it)           # (its last row of words: no room or page push in it)
+        start = last.y + last.height + self.view.get_pixels_below_lines() + self.view.get_top_margin()
+        y, tops = start, []
+        for w in widgets:
+            y += pad
+            height = w.disp_h + 2 * w.ey
+            sheet = math.floor(y / page_h)
+            if sheet and y < sheet * page_h + edge:
+                y = sheet * page_h + edge
+            if y + height > (sheet + 1) * page_h - edge and height <= page_h - 2 * edge + 2:
+                y = (sheet + 1) * page_h + edge
+            tops.append(y)
+            y += height + pad
+        return tops, round(y - start)
+
+    def _keep_room(self):
+        """Hold the space for pictures inserted in the text: the line they hang from gets that much space
+        under it (a tag, so nothing is added to the words), and the text goes on below the last one."""
+        want = {line: self._stack(line, widgets)[1] for line, widgets in self._line_pictures().items()}
+        key = (want, getattr(self, "_text_rev", 0), self.zoom)
         if key == getattr(self, "_room_key", None) or (not want and not self._gaps):
             return
         table = self.buffer.get_tag_table()
@@ -4541,7 +4624,7 @@ class NotesWindow(Adw.ApplicationWindow):
             self._gaps = held
             self._paginated = None           # (lines moved: the page breaks again)
             self._queue_pages()
-        self._room_key = (want, getattr(self, "_text_rev", 0), z)
+        self._room_key = key
 
     def _drop_in_text(self, widget, moved=True):
         """A picture in the text was dragged (it hangs from the line above where it was let go) or
@@ -4556,12 +4639,14 @@ class NotesWindow(Adw.ApplicationWindow):
                 it.backward_line()           # let go over the upper half of a line: before it
             it.set_line_offset(0)
             self.buffer.move_mark(widget.flow_mark, it)
+            widget.data["moves"] = widget.data.get("moves", 0) + 1      # (by hand: a step for Ctrl+Z)
         self._room_key = None
         self._flow_images()
 
     def _anchor_all_images(self):
         """After loading: each moving picture's mark, at its saved line."""
         end = self.buffer.get_end_iter().get_offset()
+        self._part_piles()
         for w in self.canvas_images:
             if w.data.get("flow") != "text":
                 continue
@@ -4576,6 +4661,23 @@ class NotesWindow(Adw.ApplicationWindow):
         self._room_key = None
         self._queue_flow()
 
+    def _part_piles(self):
+        """Loose pictures saved on one spot (an old version could put them all at the top of page 1) go one
+        below the other. Pictures laid over each other on purpose are never on exactly the same spot."""
+        spots, low = set(), 0.0
+        z = max(0.5, self.zoom)
+        for w in self.canvas_images:
+            if w.data.get("flow") == "text":
+                continue
+            spot = (round(w.data["x"] / 2), round(w.data["y"] / 2))
+            if spot in spots:
+                w.data["y"] = low
+                self.keep_off_gaps(w)
+                w.sync_zoom_geometry()
+            spots.add(spot)
+            low = max(low, w.data["y"] + w.data["h"] + (2 * w.ey + w.PAD_SIDE) / z)
+            w.data["page"] = self._page_of(w)
+
     # ---------- one history (text + objects)
     HISTORY_STEPS, HISTORY_BYTES = 200, 24 * 2**20
 
@@ -4583,10 +4685,22 @@ class NotesWindow(Adw.ApplicationWindow):
         """The note's objects as (pictures, text boxes, pads, stroke, stroke ...), each part JSON. A part that
         didn't change is the same string as in the last snapshot, so a step costs what changed, not
         the whole page (a written page is megabytes of ink, times 200 steps)."""
+        for w in self.canvas_images:
+            if self._in_text(w):             # (where its line is now)
+                w.data["anchor"] = self.buffer.get_iter_at_mark(w.flow_mark).get_offset()
         known = {part: part for part in self._obj_last or ()}
         parts = [[dict(w.data) for w in self.canvas_images], [dict(w.data) for w in self.sticky_notes],
                  [dict(w.data) for w in self.pinned_stickies], *self.ink_canvas.strokes]
         return tuple(known.get(text, text) for text in (json.dumps(part, default=str) for part in parts))
+
+    @staticmethod
+    def _obj_same(a, b):
+        """Two snapshots without a change of anyone's: a picture in the text goes where its line goes, and a step
+        for that would be a Ctrl+Z that does nothing."""
+        def moved_only(part):
+            return [{k: v for k, v in item.items() if not item.get("wrap") or k not in ("y", "dy", "anchor", "page")}
+                    for item in json.loads(part)]
+        return a[1:] == b[1:] and (a[0] == b[0] or moved_only(a[0]) == moved_only(b[0]))
 
     def _trim_history(self):
         """At most HISTORY_STEPS steps, and HISTORY_BYTES of text between them: the oldest go first."""
@@ -4612,7 +4726,9 @@ class NotesWindow(Adw.ApplicationWindow):
         if self._restoring or self._obj_last is None:
             self._obj_last = now
             return
-        if now != self._obj_last:
+        if self._obj_same(now, self._obj_last):
+            self._obj_last = now
+        else:
             text = self._plain_text()
             if self._journal and self._journal[-1][-1] == text:
                 text = self._journal[-1][-1]             # (the same words: one copy)
@@ -4708,10 +4824,49 @@ class NotesWindow(Adw.ApplicationWindow):
         if self.selected_img and keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_BackSpace):
             self.remove_canvas_image(self.selected_img)
             return True
-        if self.selected_img and keyval == Gdk.KEY_Escape:
+        if self.selected_img and keyval in (Gdk.KEY_Escape, Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self.select_canvas_image(None)
             return True
+        step = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}.get(keyval)
+        if self.selected_img and step and isinstance(focus, FreeCanvasImage):
+            self.nudge_image(self.selected_img, *step, 24 if _state & Gdk.ModifierType.SHIFT_MASK else 4)
+            return True
         return False
+
+    def nudge_image(self, widget, dx, dy, by):
+        """An arrow key: a picture in the text goes sideways, or to the line above or below; a loose one goes
+        that way. (All steps in a row are saved, and undone, as one.)"""
+        if not getattr(self, "_nudge_id", 0):
+            self._journal_objects()
+        z = max(0.5, self.zoom)
+        if dx:
+            most = (self.page_width() - 2 * widget.PAD_SIDE - widget.disp_w - widget.ex) / z
+            widget.data["x"] = round(max(8.0 + widget.ex / z, min(widget.disp_x / z + dx * by, most)), 1)
+        elif self._in_text(widget):
+            it = self.buffer.get_iter_at_mark(widget.flow_mark)
+            line = max(0, min(it.get_line() + dy, self.buffer.get_line_count() - 1))
+            if line == it.get_line():
+                return
+            self.buffer.move_mark(widget.flow_mark, self.buffer.get_iter_at_line(line)[1])
+            widget.data["moves"] = widget.data.get("moves", 0) + 1
+            widget.data["y"] += dy * 1e5             # (over, or under, the pictures that hang there already)
+            self._room_key = None
+            self._flow_images()
+        else:
+            widget.data["y"] = round(max(8.0 + widget.ey / z, widget.data["y"] + dy * by), 1)
+        widget.sync_zoom_geometry()
+        self.dirty = True
+        if getattr(self, "_nudge_id", 0):
+            GLib.source_remove(self._nudge_id)
+
+        def settle():
+            self._nudge_id = 0
+            if widget in self.canvas_images:
+                if not self._in_text(widget):
+                    self.keep_off_gaps(widget)
+                self.save_note_meta()
+            return GLib.SOURCE_REMOVE
+        self._nudge_id = GLib.timeout_add(600, settle)
 
     def _on_nb_toggle(self, btn):
         self._slide_panel(self.side_rev, self.sep_side, btn.get_active())
@@ -4770,7 +4925,7 @@ class NotesWindow(Adw.ApplicationWindow):
         grp = None
         for tool, icon, label, tip in (
             ("pen", "document-edit-symbolic", "Pen", "Freehand Pen"),
-            ("highlighter", "marker-symbolic", "Highlighter", "Translucent Marker"),
+            ("highlighter", "mk-marker-symbolic", "Highlighter", "Translucent Marker"),
             ("eraser", "mk-eraser-symbolic", "Stroke Eraser", "Touch any stroke to erase it"),
             ("lasso", "edit-select-symbolic", "Lasso",
              "Draw round ink, pictures or text to select them: drag to move, a corner to scale, Delete to remove"),
@@ -6364,7 +6519,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 img_name = m_img.group(1).strip()
                 extracted_images.append({"name": img_name, "x": 18.0, "y": img_y, "w": 400.0, "angle": 0,
                                          "flow": "text", "wrap": True, "line": max(0, len(clean_lines) - 1)})
-                img_y += 260.0
+                img_y += 5000.0              # (only their order: each gets its real place under its line)
                 continue
             if raw_line.strip() == "---":
                 continue
@@ -6484,7 +6639,7 @@ class NotesWindow(Adw.ApplicationWindow):
                 clean_txt, line_styles, in_file, _links, _tags = self._import_markdown_to_clean_doc(raw_md)
                 if "md" in meta:             # pictures added or removed in the other app count; the ones that
                     known = {w.get("name"): w for w in images}               # stayed keep their size and turn
-                    images = [dict(known.get(it["name"], it), **({"line": it["line"]} if
+                    images = [dict(known.get(it["name"], it), **({"line": it["line"], "y": it["y"]} if
                                    known.get(it["name"], it).get("wrap") else {})) for it in in_file]
             self.buffer.set_text(clean_txt)
             if not same:                     # (before the tables: they take up a character each)
@@ -6521,6 +6676,12 @@ class NotesWindow(Adw.ApplicationWindow):
             if hasattr(self, "scratch_view"):
                 self.scratch_view.get_buffer().set_text(self.scratch_text)
             self.comments = list(meta.get("comments", []))
+            # versions before this one saved the words without their last empty lines, and with them the
+            # lines the pictures hung from: they all fell on the last line, on top of each other
+            hung = [int(it["anchor"]) for it in images if same and it.get("wrap") and "anchor" in it]
+            missing = max(hung, default=-1) + 1 - self.buffer.get_end_iter().get_offset()
+            if missing > 0:
+                self.buffer.insert(self.buffer.get_end_iter(), "\n" * min(missing, 200))
             self._rebuild_canvas_objects(images, meta.get("stickies", []),
                                          meta.get("pinned_stickies", []))
             if floating:
@@ -6606,10 +6767,7 @@ class NotesWindow(Adw.ApplicationWindow):
     def _markdown_body(self):
         """The page's words as Markdown (headings, bold, lists, checkboxes), for the file on disk: it reads
         right in MK Notes, on the phone and in Obsidian. The page itself keeps its own copy."""
-        pictures = {}                        # line -> the pictures that hang from it
-        for w in self.canvas_images:
-            if self._in_text(w):
-                pictures.setdefault(self.buffer.get_iter_at_mark(w.flow_mark).get_line(), []).append(w.data["name"])
+        pictures = {line: [w.data["name"] for w in ws] for line, ws in self._line_pictures().items()}
         out = []
         for n in range(self.buffer.get_line_count()):
             _ok, it = self.buffer.get_iter_at_line(n)
@@ -6741,6 +6899,7 @@ class NotesWindow(Adw.ApplicationWindow):
         for n in range(buf.get_line_count()):
             _ok, it = buf.get_iter_at_line(n)
             y, h = self.view.get_line_yrange(it)
+            room = self._gaps.get(n, 0)      # (pictures under the line find their own sheet: _stack)
             y = self.view.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, 0, y)[1]   # on the page
             tags = it.get_tags()
             push = sum(pushes.get(t.props.name or "", 0) for t in tags)
@@ -6748,7 +6907,7 @@ class NotesWindow(Adw.ApplicationWindow):
                          if not (t.props.name or "").startswith("pb-") and t.props.pixels_above_lines_set),
                         self.view.get_pixels_above_lines())
             heading = any((t.props.name or "") in ("title", "h1", "h2", "h3") for t in tags)
-            lines.append((y - shift, h - push, heading, push, base))
+            lines.append((y - shift, h - push - room, heading, push, base))
             shift += push
         want, offset = [0.0] * len(lines), 0.0
 
@@ -6801,7 +6960,7 @@ class NotesWindow(Adw.ApplicationWindow):
         z = max(0.5, self.zoom)
         page_h = self.page_height() / z
         if isinstance(widget, FreeCanvasImage):
-            lead, h = FreeCanvasImage.PAD_TOP / z, widget.data.get("h", 0)
+            lead, h = (widget.PAD_TOP - widget.ey) / z, widget.data.get("h", 0) + 2 * widget.ey / z
         elif isinstance(widget, StickyNoteWidget):
             lead, h = 0.0, widget.data.get("h", 0)
         else:
@@ -6825,8 +6984,14 @@ class NotesWindow(Adw.ApplicationWindow):
     def _update_pages(self):
         """As many A4 sheets as the text, tables, pictures and stickies need:
         a new page appears as soon as anything passes the last one's bottom."""
-        key = (self.page_width(), round(self.zoom, 3), getattr(self, "_text_rev", 0))
+        # (its height too: a long note is laid out a bit at a time, and lines move until that's done)
+        key = (self.page_width(), round(self.zoom, 3), getattr(self, "_text_rev", 0),
+               round(self.page_scroll.get_vadjustment().get_upper()))
         if key != getattr(self, "_paginated", None):
+            if getattr(self, "_shown_w", 0) != key[0]:
+                self._shown_w = key[0]
+                for w in self.canvas_images:     # (the sheet is another width: pictures fit it again)
+                    w.sync_zoom_geometry()
             self._paginate()
             self._paginated = key
             self._queue_flow()               # (pictures in the text follow the lines that moved)
@@ -6871,13 +7036,22 @@ class NotesWindow(Adw.ApplicationWindow):
             self.view.set_bottom_margin(max_bottom)
         self._queue_pages()
 
-    def select_canvas_image(self, target):
+    def select_canvas_image(self, target, keys=False):
+        """KEYS: chosen by hand, so Delete and the arrows are the picture's until the text is clicked again
+        (a picture just pasted leaves them to the text)."""
         self.selected_img = target
+        if keys and target is not None:
+            target.grab_focus()
+        elif target is None and isinstance(self.get_focus(), FreeCanvasImage):
+            self.view.grab_focus()
         for w in self.canvas_images:
             w.set_selected(w is target)
 
     def remove_canvas_image(self, widget):
         if widget in self.canvas_images:
+            self._journal_objects()
+            if self.get_focus() is widget:
+                self.view.grab_focus()
             self.canvas_images.remove(widget)
             try:
                 self.canvas_fixed.remove(widget)
@@ -6979,7 +7153,8 @@ class NotesWindow(Adw.ApplicationWindow):
             self.save_id = 0
         if not self.rel or self.loading or not self.dirty:
             return GLib.SOURCE_REMOVE
-        body = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), False).rstrip()
+        # (as it is, empty lines at the end too: pictures hang from them)
+        body = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), False)
         tail = []
         for lnk in getattr(self, "note_links", []):
             tail.append(f"[[{lnk}]]")
@@ -7194,9 +7369,9 @@ class NotesWindow(Adw.ApplicationWindow):
                 buf.place_cursor(buf.get_end_iter())
             _ok, it = buf.get_iter_at_line(line)
         x = 32.0 - FreeCanvasImage.PAD_SIDE / z if at is None else at[0] / z - w / 2
-        item = {"name": Path(att).name, "x": round(max(8.0, min(x, page_w - w - 32)), 1), "y": 8.0,
+        item = {"name": Path(att).name, "x": round(max(8.0, min(x, page_w - w - 32)), 1), "y": 1e6,
                 "w": round(w, 1), "h": round(h, 1), "angle": 0, "z": self._next_z(), "flow": "text", "wrap": True}
-        widget = FreeCanvasImage(self.vault.path(att), item, self, surface)
+        widget = FreeCanvasImage(self.vault.path(att), item, self, surface)      # (y: below any others there)
         widget.flow_mark = buf.create_mark(None, it, False)
         self.canvas_fixed.put(widget, *widget.place())
         self.canvas_images.append(widget)
@@ -7527,7 +7702,7 @@ class NotesWindow(Adw.ApplicationWindow):
         if tags:
             section("TAGS")
             for tag, cnt in tags[:30]:
-                item(f"#{tag}", "tag-symbolic", ("tag", tag), count=cnt)
+                item(f"#{tag}", "mk-tag-symbolic", ("tag", tag), count=cnt)
 
     def _on_sidebar_row(self, _box, row):
         if not row or not getattr(row, "scope", None):
@@ -8016,12 +8191,15 @@ class NotesWindow(Adw.ApplicationWindow):
         tables = [dict(t.data, **self._table_page_xy(t)) for t in self._live_tables()]
         pads = [dict(p.data) for p in self.pinned_stickies] if self.export_pads.get_active() else []
         z = max(0.5, self.zoom)
+        for item, w in zip(imgs, self.canvas_images):    # (as seen: the picture itself, without the room for its handles)
+            item.update(x=(w.disp_x + w.PAD_SIDE) / z, y=(self._picture_top(w) + w.ey) / z, w=w.disp_w / z, h=w.disp_h / z,
+                        top=self._picture_top(w) / z)
         page_w = self.page_width() / z
         geometry = {"page_w": page_w, "stride": page_w * 1.414 + PAGE_GAP, "left": self.view.get_left_margin() / z}
         return lambda: export_pdf_direct(title, meta, lines, imgs, out_path, resolve, stickies, tables, pads, geometry)
 
     def _do_export(self, out_path, fmt):
-        self._export_job(out_path, fmt)()
+        return self._export_job(out_path, fmt)()
 
     def quick_export(self):
         if not self.rel:

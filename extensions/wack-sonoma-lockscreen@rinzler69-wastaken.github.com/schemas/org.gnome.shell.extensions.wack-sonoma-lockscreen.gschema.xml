@@ -5,13 +5,10 @@
   <schema id="org.gnome.shell.extensions.wack-sonoma-lockscreen" path="/org/gnome/shell/extensions/wack-sonoma-lockscreen/">
     <!-- WACK Sonoma Lockscreen -->
     <key name="lockscreen-mode" type="s">
-      <choices>
-        <choice value="wack"/>
-        <choice value="cupertino"/>
-      </choices>
+      <choices><choice value="wack"/></choices>
       <default>'wack'</default>
-      <summary>Lockscreen mode</summary>
-      <description>Visual style of the lock screen. WACK is the classic GNOME-compliant mode; Cupertino emulates macOS Sonoma style.</description>
+      <summary>Lock screen mode</summary>
+      <description>MK: one lock screen, Sonoma's. The other mode upstream has is retired: a value stored for it reads as this one.</description>
     </key>
     <key name="cupertino-always-show-user" type="b">
       <default>false</default>
@@ -56,7 +53,7 @@
       <description>Animation applied to the authentication prompt while it appears.</description>
     </key>
     <key name="enable-unblank" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Keep screen on when locked</summary>
       <description>Prevent the screen/monitor from blanking or turning off when locked.</description>
     </key>
@@ -92,15 +89,10 @@
       <summary>Lockscreen Message Text</summary>
       <description>The text to display on the lock screen in Cupertino mode.</description>
     </key>
-    <key name="lockscreen-wallpaper-enable" type="b">
-      <default>false</default>
-      <summary>Custom Lockscreen Wallpaper</summary>
-      <description>Use a custom image overlay as the lock screen background.</description>
-    </key>
     <key name="lockscreen-wallpaper-path" type="s">
       <default>''</default>
       <summary>Custom Lockscreen Wallpaper Path</summary>
-      <description>File path to the custom lock screen wallpaper image.</description>
+      <description>The still picture; empty (or wallpaper-sync-mode on): the desktop's own wallpaper.</description>
     </key>
     <key name="date-style" type="s">
       <choices>
@@ -118,6 +110,7 @@
     </key>
     <key name="clock-weight" type="s">
       <choices>
+        <choice value="thin"/>
         <choice value="light"/>
         <choice value="regular"/>
         <choice value="medium"/>
@@ -125,7 +118,7 @@
         <choice value="bold"/>
         <choice value="heavy"/>
       </choices>
-      <default>'semibold'</default>
+      <default>'bold'</default>
       <summary>Clock font weight</summary>
       <description>Font weight of the lockscreen time.</description>
     </key>
@@ -172,7 +165,7 @@
         <key name="general-action-on-blank" type="i">
             <range min="0" max="3" />
             <default>1</default>
-            <summary>What do to when the screen goes blank (0 - nothing, 1 - pause, 2 - restart video, 3 - next video)</summary>
+            <summary>Where the video carries on after the screen was off (0 and 1 - where it was, 2 - its start, 3 - the next one); it is always closed while the screen is off</summary>
         </key>
         <key name="general-action-on-end" type="i">
             <range min="0" max="2" />
@@ -229,7 +222,7 @@
         <key name="background-video-blur-radius" type="i">
             <range min="0" max="100" />
             <default>0</default>
-            <summary>Background video blur radius</summary>
+            <summary>Background blur radius while the clock shows (video or still picture)</summary>
         </key>
         <key name="background-video-blur-brightness" type="d">
             <range min="0" max="1" />
@@ -297,8 +290,8 @@
     <!-- MK -->
     <key name="live-enabled" type="b">
       <default>true</default>
-      <summary>Live wallpaper</summary>
-      <description>Show the media file (video, GIF or picture) behind the lock screen.</description>
+      <summary>Background: live video</summary>
+      <description>On: the video (background-video-path) plays behind the clock, with the still picture until it does and whenever it has to stop. Off: the still picture only, and no video player at all.</description>
     </key>
     <key name="dim-opacity" type="i">
       <range min="0" max="85"/>
@@ -313,8 +306,8 @@
       <description>slow-stop: the video slows to a stop and dissolves as the lock screen slides away; zoom: it lifts a little (1.02x) as it fades while the desktop settles from 1.02x into place; crossfade: a plain fade; none: at once.</description>
     </key>
     <key name="animation-duration" type="i">
-      <range min="120" max="600"/>
-      <default>260</default>
+      <range min="120" max="900"/>
+      <default>450</default>
       <summary>Animation duration (ms)</summary>
       <description>How long the lock and unlock animations take.</description>
     </key>
@@ -324,15 +317,37 @@
       <description>The lock screen fades in from 1.04x to its size as the screen locks.</description>
     </key>
     <key name="clock-style" type="s">
-      <choices><choice value="sonoma-bold"/><choice value="cupertino-thin"/><choice value="digital"/><choice value="sf-rounded-heavy"/><choice value="jetbrains-mono"/><choice value="editorial-serif"/><choice value="futura-geometric"/><choice value="custom"/></choices>
-      <default>'sonoma-bold'</default>
-      <summary>Clock style</summary>
-      <description>sonoma-bold, cupertino-thin, digital, or custom (clock-font).</description>
+      <choices><choice value="rounded"/><choice value="display"/><choice value="serif"/><choice value="custom"/></choices>
+      <default>'rounded'</default>
+      <summary>Clock typeface</summary>
+      <description>rounded (SF Pro Rounded, else Inter), display (SF Pro Display, else Inter), serif (New York, else Noto Serif) or custom (clock-font's family). A style from before (digital, futura...) reads as rounded.</description>
+    </key>
+    <key name="lock-clock-size" type="i">
+      <range min="64" max="200"/>
+      <default>117</default>
+      <summary>Clock size (px)</summary>
+    </key>
+    <key name="lock-clock-placement" type="s">
+      <choices><choice value="top"/><choice value="center"/></choices>
+      <default>'top'</default>
+      <summary>Clock placement</summary>
+      <description>top: a tenth of the way down, as macOS has it; center: the time a little above the middle of the screen.</description>
+    </key>
+    <key name="lock-vignette" type="i">
+      <range min="0" max="80"/>
+      <default>20</default>
+      <summary>Vignette (%)</summary>
+      <description>Darker towards the corners, over the background and under the clock; 0: none.</description>
+    </key>
+    <key name="lock-biometric-line" type="b">
+      <default>true</default>
+      <summary>Face and fingerprint line</summary>
+      <description>One quiet line under the password field, only for what this computer can do: a fingerprint reader with a finger enrolled, or face unlock set up. GNOME's own hint stays hidden either way.</description>
     </key>
     <key name="clock-font" type="s">
       <default>''</default>
       <summary>Custom clock font</summary>
-      <description>A Pango font description (family, weight, size), used when clock-style is custom.</description>
+      <description>A Pango font description; its family is used when clock-style is custom (the weight and size have their own settings).</description>
     </key>
     <key name="clock-color" type="s">
       <default>''</default>
@@ -359,11 +374,6 @@
       <default>true</default>
       <summary>User avatar</summary>
       <description>Show your picture above the password field.</description>
-    </key>
-    <key name="hide-fingerprint-hint" type="b">
-      <default>true</default>
-      <summary>Hide the fingerprint hint</summary>
-      <description>No "or touch the fingerprint reader" line under the password field (the reader still works).</description>
     </key>
 
     <!-- MK v17: wallpapers and audio -->
@@ -470,12 +480,7 @@
     <key name="zero-lag-lock" type="b">
       <default>true</default>
       <summary>Zero-lag lock screen</summary>
-      <description>No heavy background blur (a light scrim instead; a single blur pass only while the password field shows), video in step with the screen's refresh rate.</description>
-    </key>
-    <key name="pause-on-sleep" type="b">
-      <default>true</default>
-      <summary>Pause on sleep and screen off</summary>
-      <description>The video pauses as the screen turns off or the computer sleeps, and plays again 250 ms after waking.</description>
+      <description>A blur pass runs only while there's something to blur (your own background blur, or the password field showing), and the video keeps step with the screen's refresh rate.</description>
     </key>
     <key name="wake-to-password" type="b">
       <default>true</default>
@@ -506,17 +511,6 @@
       <summary>Round custom logo</summary>
       <description>A custom picture is cropped to a circle, like an avatar.</description>
     </key>
-    <key name="lock-clock-layout" type="s">
-      <choices><choice value="sonoma-center"/><choice value="sequoia-split"/><choice value="vertical-stacked"/><choice value="corner-hud"/><choice value="glass-framed"/><choice value="sequoia-compact"/><choice value="minimal-left"/></choices>
-      <default>'sonoma-center'</default>
-      <summary>Clock layout</summary>
-      <description>sonoma-center (Sonoma Classic Center), sequoia-split (the clock left, the widgets right), vertical-stacked (Cyberpunk Vertical Stack: hours over minutes), corner-hud (Minimalist Corner HUD: small, top left), glass-framed (centred in a glass card); also sequoia-compact and minimal-left.</description>
-    </key>
-    <key name="lock-glass-card" type="b">
-      <default>false</default>
-      <summary>Glass card behind the clock</summary>
-      <description>A frosted card behind the clock, the battery and weather pill and Now Playing.</description>
-    </key>
     <key name="lock-greeting" type="s">
       <default>''</default>
       <summary>Greeting above the password field</summary>
@@ -529,11 +523,6 @@
       <default>0</default>
       <summary>Clock glow (%)</summary>
       <description>A soft glow and drop shadow behind the time, 0 (none) to 100.</description>
-    </key>
-    <key name="lock-card-opacity" type="i">
-      <range min="10" max="90"/>
-      <default>60</default>
-      <summary>Glass card opacity (%)</summary>
     </key>
     <key name="lock-date-format" type="s">
       <choices><choice value="full"/><choice value="short"/><choice value="numeric"/><choice value="iso"/></choices>

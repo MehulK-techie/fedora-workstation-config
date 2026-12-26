@@ -1,11 +1,5 @@
-"""MK Control Center's Studio pages (bin/mk-center studio | topbar; mk-control-center).
-
-  Wallpaper & Sonoma Lockscreen Studio   a live 16:9 preview of the screen, the
-      desktop and lock screen media, their sound and volume, the clock's layout,
-      style and colour, the scrim, the glass card, the greeting
-  Top Bar, Logo & Dock Studio             the Finder logo (preset, picture, round
-      crop, 14-30 px), its label, the app indicator and its animation, the dock's
-      look and translucency
+"""MK Settings' Wallpaper and Top Bar & Dock pages (bin/mk-center studio | topbar), and the rows the Lock
+Screen page (lockscreen_page.py) shares with them.
 
 Every control writes the same settings as the extensions' own gear
 (MehulK Workstation & Sonoma Suite: org.gnome.shell.extensions.wack-sonoma-lockscreen;
@@ -17,7 +11,6 @@ import json
 import os
 import re
 import subprocess
-from datetime import datetime
 from pathlib import Path
 
 import gi
@@ -25,7 +18,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 EXT_DIR = Path(GLib.get_user_data_dir()) / "gnome-shell/extensions"
 SUITE = "wack-sonoma-lockscreen@rinzler69-wastaken.github.com"
@@ -36,15 +29,6 @@ MEDIA_TYPES = ["video/mp4", "video/webm", "video/x-matroska", "video/quicktime",
                "image/jpeg", "image/webp"]
 IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"]
 VIDEO = re.compile(r"\.(mp4|webm|mkv|mov|m4v|avi)$", re.I)
-W, H = 380, 214
-SCALE = W / 1920
-FONTS = {
-    "sonoma-bold": 'font-family: "SF Pro Rounded", "Inter Display", Inter, Cantarell, sans-serif; font-weight: 700;',
-    "cupertino-thin": 'font-family: "SF Pro Display", "Inter Display", Inter, Cantarell, sans-serif; font-weight: 200;',
-    "digital": 'font-family: "DSEG7 Classic", "DejaVu Sans Mono", monospace; font-weight: 700;',
-}
-LAYOUT_SIZE = {"sonoma-center": 128, "sequoia-compact": 84, "minimal-left": 96, "vertical-stacked": 112}
-LAYOUT_DATE = {"sonoma-center": 30, "sequoia-compact": 22, "minimal-left": 24, "vertical-stacked": 24}
 COLOUR = re.compile(r"^[#a-zA-Z0-9(),.\s%]*$")
 
 
@@ -63,24 +47,6 @@ def _exists(path):
 
 
 # ----------------------------------------------------------------- the preview
-LAYOUTS = {
-    "sonoma-center": {"time": 117, "date": 30, "place": "center"},
-    "sequoia-split": {"time": 104, "date": 26, "place": "left", "split": True, "inset": 80},
-    "vertical-stacked": {"time": 112, "date": 24, "place": "center", "stack": True, "neon": True},
-    "corner-hud": {"time": 56, "date": 16, "place": "corner", "inset": 48},
-    "glass-framed": {"time": 112, "date": 26, "place": "center", "card": True},
-    "sequoia-compact": {"time": 84, "date": 22, "place": "center"},
-    "minimal-left": {"time": 96, "date": 24, "place": "left"},
-}
-FONTS.update({
-    "sf-rounded-heavy": 'font-family: "SF Pro Rounded", "Nunito", "Inter Display", Inter, sans-serif; font-weight: 900;',
-    "jetbrains-mono": 'font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-weight: 600;',
-    "editorial-serif": 'font-family: "Playfair Display", "Noto Serif Display", "DejaVu Serif", serif; font-weight: 600; font-style: italic;',
-    "futura-geometric": 'font-family: "Futura", "Jost", "Century Gothic", "URW Gothic", sans-serif; font-weight: 500;',
-})
-DATES = {"full": "%A, %B {day}", "short": "%a, %b {day}", "numeric": "%x", "iso": "%Y-%m-%d"}
-
-
 def scaled(path, size):
     """A picture scaled to fit SIZE x SIZE: its natural size is then SIZE, never the file's
     (a full-size logo used to fill the whole preview)."""
@@ -100,125 +66,49 @@ def avatar_path():
     return None
 
 
-class Preview(Gtk.Frame):
-    """The screen at 360 x 210: media, scrim, a mini 18 px top bar with the Finder logo,
-    the clock, tagline, pill, your 28 px picture and name, the greeting, a password field."""
+def desktop_picture():
+    """The desktop's own wallpaper (light or dark, as it is now), or None."""
+    try:
+        bg = Gio.Settings(schema_id="org.gnome.desktop.background")
+        dark = Gio.Settings(schema_id="org.gnome.desktop.interface").get_string("color-scheme") == "prefer-dark"
+        uri = bg.get_string("picture-uri-dark" if dark else "picture-uri") or bg.get_string("picture-uri")
+        return Gio.File.new_for_uri(uri).get_path() if uri else None
+    except GLib.Error:
+        return None
 
+
+class BarPreview(Gtk.Box):
+    """The top bar's left end at its real size, over the wallpaper: the Finder logo and its label."""
     serial = 0
 
     def __init__(self, suite):
-        super().__init__(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, css_classes=["mk-preview"])
-        Preview.serial += 1
-        self.id = i = f"mkstudio{Preview.serial}"
+        super().__init__(halign=Gtk.Align.CENTER)
+        BarPreview.serial += 1
         self.s = suite
-        self.media_path = None
-        self.stream = None
-        self.round = False
-        overlay = Gtk.Overlay(width_request=W, height_request=H)
+        self.id = i = f"mkbar{BarPreview.serial}"
+        overlay = Gtk.Overlay(width_request=360, height_request=120, css_classes=[i])
         overlay.set_overflow(Gtk.Overflow.HIDDEN)
-        self.set_child(overlay)
-        # (a fixed-size base, the picture over it: a big wallpaper never makes the preview grow)
-        overlay.set_child(Gtk.Box(width_request=W, height_request=H, hexpand=False, vexpand=False))
-        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
-        overlay.add_overlay(self.picture)
-        overlay.set_clip_overlay(self.picture, True)
-        overlay.add_overlay(Gtk.Box(css_classes=[f"{i}-scrim"]))
-        bar = Gtk.Box(valign=Gtk.Align.START, spacing=4, height_request=18, css_classes=[f"{i}-bar"])
-        self.logo = Gtk.Picture(margin_start=6, valign=Gtk.Align.CENTER, halign=Gtk.Align.START,
-                                content_fit=Gtk.ContentFit.COVER, can_shrink=False)
+        overlay.set_child(Gtk.Box(width_request=360, height_request=120))
+        wall = desktop_picture()
+        overlay.add_overlay(Gtk.Picture(paintable=scaled(wall, 720) if wall else None, content_fit=Gtk.ContentFit.COVER, can_shrink=True))
+        bar = Gtk.Box(valign=Gtk.Align.START, spacing=8, height_request=36, css_classes=[f"{i}-bar"])
+        self.logo = Gtk.Picture(margin_start=12, valign=Gtk.Align.CENTER, content_fit=Gtk.ContentFit.COVER, can_shrink=False)
         self.logo.set_overflow(Gtk.Overflow.HIDDEN)
-        self.logo_label = Gtk.Label(css_classes=[f"{i}-barlabel"], valign=Gtk.Align.CENTER)
+        self.label = Gtk.Label(valign=Gtk.Align.CENTER, css_classes=[f"{i}-label"])
         bar.append(self.logo)
-        bar.append(self.logo_label)
+        bar.append(self.label)
         overlay.add_overlay(bar)
-        overlay.set_clip_overlay(bar, True)
-        self.clock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START, margin_top=30,
-                             css_classes=[f"{i}-card"])
-        self.date = Gtk.Label(css_classes=[f"{i}-date"])
-        self.time = Gtk.Label(css_classes=[f"{i}-time"], justify=Gtk.Justification.CENTER)
-        self.tagline = Gtk.Label(css_classes=[f"{i}-tagline"])
-        self.pill = Gtk.Label(label="82%  ·  21°C", halign=Gtk.Align.CENTER, margin_top=4, css_classes=[f"{i}-pill"])
-        for w in (self.date, self.time, self.pill, self.tagline):
-            self.clock.append(w)
-        overlay.add_overlay(self.clock)
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START, halign=Gtk.Align.END,
-                              margin_top=60, margin_end=18, spacing=4)
-        self.col_pill = Gtk.Label(label="82%  ·  21°C", css_classes=[f"{i}-pill"])
-        self.col_media = Gtk.Label(label="♪  Now Playing", css_classes=[f"{i}-pill"])
-        self.column.append(self.col_pill)
-        self.column.append(self.col_media)
-        overlay.add_overlay(self.column)
-        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.END, halign=Gtk.Align.CENTER,
-                         margin_bottom=12, spacing=3)
-        self.greeting = Gtk.Label(css_classes=[f"{i}-greeting"])
-        # (an Image keeps its 28 px: a Picture took the column's width)
-        avatar = Gtk.Image(halign=Gtk.Align.CENTER, pixel_size=28, css_classes=[f"{i}-avatar"])
-        avatar.set_overflow(Gtk.Overflow.HIDDEN)
-        face = avatar_path()
-        tex = scaled(face, 28) if face else None
-        if tex:
-            avatar.set_from_paintable(tex)
-        else:
-            avatar.set_from_icon_name("avatar-default-symbolic")
-        name = Gtk.Label(label=GLib.get_real_name() or GLib.get_user_name(), css_classes=[f"{i}-name"])
-        for w in (self.greeting, avatar, name, Gtk.Label(label="••••••", width_request=96, css_classes=[f"{i}-field"])):
-            bottom.append(w)
-        overlay.add_overlay(bottom)
-        self.css = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.idle = 0
-        suite.connect("changed", lambda *_: self.queue())
-        GLib.timeout_add_seconds(20, lambda: (self.sync(), True)[1])
+        self.append(overlay)
+        css = Gtk.CssProvider()
+        css.load_from_string(f".{i} {{ border-radius: 14px; }} .{i}-bar {{ background-color: rgba(14,16,22,0.6); }} "
+                             f".{i}-label {{ color: white; font-weight: 700; }} picture.{i}-round {{ border-radius: 999px; }}")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        suite.connect("changed", lambda _s, key: key.startswith("finder-") and self.sync())
         self.sync()
 
-    def queue(self):
-        if not self.idle:
-            self.idle = GLib.idle_add(self._idle_sync)
-
-    def _idle_sync(self):
-        self.idle = 0
-        self.sync()
-        return False
-
-    def _media(self):
+    def sync(self):
         s = self.s
-        lock = (s.get_string("desktop-wallpaper-path") or s.get_string("background-video-path")) \
-            if s.get_boolean("wallpaper-sync-mode") else s.get_string("background-video-path")
-        if s.get_boolean("live-enabled") and _exists(lock):
-            return str(Path(lock).expanduser())
-        try:
-            bg = Gio.Settings(schema_id="org.gnome.desktop.background")
-            dark = Gio.Settings(schema_id="org.gnome.desktop.interface").get_string("color-scheme") == "prefer-dark"
-            uri = bg.get_string("picture-uri-dark" if dark else "picture-uri") or bg.get_string("picture-uri")
-            return Gio.File.new_for_uri(uri).get_path() if uri else None
-        except GLib.Error:
-            return None
-
-    def _sync_media(self):
-        path = self._media()
-        if path == self.media_path:
-            return
-        self.media_path = path
-        if self.stream:
-            self.stream.pause()
-            self.stream = None
-        if not path:
-            self.picture.set_paintable(None)
-        elif VIDEO.search(path):
-            self.stream = Gtk.MediaFile.new_for_filename(path)
-            self.stream.set_muted(True)
-            self.stream.set_loop(True)
-            self.stream.play()
-            self.picture.set_paintable(self.stream)
-        else:
-            self.picture.set_paintable(scaled(path, 720))
-
-    def _sync_logo(self):
-        """The Finder logo in the mini bar: the slider's 14-30 px, scaled to the 18 px bar (8-15 px)."""
-        s = self.s
-        preset = s.get_string("finder-logo-preset")
-        px = max(8, min(15, round(s.get_int("finder-icon-size") / 2)))
+        preset, px = s.get_string("finder-logo-preset"), s.get_int("finder-icon-size")
         custom = str(Path(s.get_string("finder-custom-logo")).expanduser()) if s.get_string("finder-custom-logo") else ""
         path = None
         if preset == "custom" and _exists(custom):
@@ -232,80 +122,9 @@ class Preview(Gtk.Frame):
         self.logo.set_paintable(None if preset == "none" else tex)
         self.logo.set_visible(preset != "none" and tex is not None)
         self.logo.set_size_request(px, px)
-        self.round = preset == "custom" and path == custom and s.get_boolean("finder-logo-circular") \
-            and not custom.lower().endswith(".svg")
-        self.logo_label.set_label(s.get_string("finder-label") if s.get_boolean("finder-show-label") else "")
-
-    def sync(self):
-        s = self.s
-        self._sync_media()
-        self._sync_logo()
-        name = s.get_string("lock-clock-layout")
-        layout = LAYOUTS.get(name, LAYOUTS["sonoma-center"])
-        left = layout["place"] != "center"
-        self.clock.set_halign(Gtk.Align.START if left else Gtk.Align.CENTER)
-        self.clock.set_margin_start(round(layout.get("inset", 96) * SCALE) + 8 if left else 0)
-        corner = layout["place"] == "corner"                 # (the corner HUD sits at the bottom left)
-        self.clock.set_valign(Gtk.Align.END if corner else Gtk.Align.START)
-        self.clock.set_margin_bottom(round(48 * SCALE) + 8 if corner else 0)
-        self.clock.set_margin_top(0 if corner else 24 if name == "sequoia-compact" else 30)
-        for label in (self.date, self.time, self.tagline):
-            label.set_halign(Gtk.Align.START if left else Gtk.Align.CENTER)
-        self.time.set_justify(Gtk.Justification.LEFT if left else Gtk.Justification.CENTER)
-        twelve = Gio.Settings(schema_id="org.gnome.desktop.interface").get_string("clock-format") == "12h"
-        now = datetime.now()
-        text = now.strftime("%I:%M").lstrip("0") if twelve else now.strftime("%H:%M")
-        self.time.set_label(text.replace(":", "\n") if layout.get("stack") else text)
-        self.date.set_label(now.strftime(DATES.get(s.get_string("lock-date-format"), DATES["full"]).replace("{day}", str(now.day))))
-        self.tagline.set_label(s.get_string("lock-tagline").strip()
-                               or s.get_string("cupertino-lockscreen-message-text").strip() or "MK Workstation")
-        pill = s.get_boolean("lock-status-pill")
-        self.pill.set_visible(pill and not layout.get("split"))   # (Sequoia: cards in the right-hand column)
-        self.column.set_visible(bool(layout.get("split")))
-        self.col_pill.set_visible(pill and bool(layout.get("split")))
-        self.col_media.set_visible(s.get_boolean("lock-media-controls"))
-        greeting = s.get_string("lock-greeting").strip()
-        self.greeting.set_label(greeting)
-        self.greeting.set_visible(bool(greeting))
-        style = s.get_string("clock-style")
-        font = FONTS.get(style, "")
-        size = layout["time"] * SCALE
-        if style == "custom" and s.get_string("clock-font"):
-            fd = Pango.FontDescription.from_string(s.get_string("clock-font"))
-            family = (fd.get_family() or "").replace('"', "")
-            font = (f'font-family: "{family}"; ' if family else "") + f"font-weight: {int(fd.get_weight())};"
-            if fd.get_size() > 0:
-                size = fd.get_size() / Pango.SCALE * (1 if fd.get_size_is_absolute() else 4 / 3) * SCALE
-        colour = lambda key, default: s.get_string(key) if s.get_string(key) and COLOUR.match(s.get_string(key)) else default  # noqa: E731
-        neon = layout.get("neon", False)
-        glow = max(s.get_int("lock-clock-glow"), 45 if neon else 0)
-        shadow = (f"text-shadow: 0 {glow / 60:.1f}px {1 + glow * 0.06:.1f}px "
-                  + (f"rgba(34,211,238,{glow / 100:.2f});" if neon else f"rgba(0,0,0,{0.2 + glow / 160:.2f});")) if glow else ""
-        card = (f"background-color: rgba(16,20,32,{s.get_int('lock-card-opacity') / 100:.2f}); "
-                "border: 1px solid rgba(255,255,255,0.24); border-radius: 10px; padding: 6px 14px;") \
-            if s.get_boolean("lock-glass-card") or layout.get("card") else "background: none; border: none; padding: 0;"
-        i = self.id
-        self.css.load_from_string(f"""
-            .mk-preview {{ border-radius: 10px; }}
-            .{i}-scrim {{ background-color: rgba(12, 14, 20, {s.get_int('dim-opacity') / 100:.2f}); }}
-            .{i}-bar {{ background-color: rgba(0, 0, 0, 0.30); min-height: 18px; }}
-            .{i}-barlabel {{ color: white; font-weight: 800; font-size: 8px; }}
-            .{i}-card {{ {card} }}
-            .{i}-time {{ {font} font-size: {size:.1f}px; {shadow}
-                color: {colour('clock-color', '#67e8f9' if neon else 'rgba(255,255,255,0.85)')}; }}
-            .{i}-date {{ font-size: {layout['date'] * SCALE:.1f}px; font-weight: 600;
-                color: {colour('date-color', 'rgba(255,255,255,0.65)')}; }}
-            .{i}-tagline {{ font-size: 6px; font-weight: 600; color: rgba(255,255,255,0.8); }}
-            .{i}-pill {{ font-size: 7px; font-weight: 600; color: white; background-color: rgba(255,255,255,0.14);
-                border-radius: 99px; padding: 1px 6px; }}
-            .{i}-greeting {{ font-size: 7px; font-weight: 600; color: rgba(255,255,255,0.88); }}
-            .{i}-name {{ font-size: 7px; font-weight: 700; color: white; }}
-            .{i}-field {{ font-size: 7px; color: rgba(255,255,255,0.7); background-color: rgba(255,255,255,0.16);
-                border-radius: 99px; padding: 2px 10px; }}
-            image.{i}-avatar {{ border-radius: 999px; }}
-            picture.{i}-round {{ border-radius: 999px; }}
-        """)
-        self.logo.set_css_classes([f"{i}-round"] if self.round else [])
+        round_ = path == custom and s.get_boolean("finder-logo-circular") and not custom.lower().endswith(".svg")
+        self.logo.set_css_classes([f"{self.id}-round"] if path and round_ else [])
+        self.label.set_label(s.get_string("finder-label") if s.get_boolean("finder-show-label") else "")
 
 
 # ----------------------------------------------------------------- rows
@@ -560,50 +379,14 @@ def missing(page, what):
     return page
 
 
-def lock_now(_b=None):
-    subprocess.Popen(["loginctl", "lock-session"])
-
-
 # ----------------------------------------------------------------- the split view
-PRESETS = [("sonoma-center", "Sonoma"), ("sequoia-split", "Sequoia"), ("vertical-stacked", "Cyberpunk"),
-           ("corner-hud", "Corner HUD"), ("glass-framed", "Glass Card")]
-
-
-def split(s, page, title):
-    """Two columns: on the left (always in view, it never scrolls away) the live preview, the
-    lock screen button and the layout presets; on the right the settings, scrolling. Every
-    change shows in the preview beside it at once."""
+def side_by_side(widgets, page, width):
+    """Two columns: on the left WIDGETS, always in view; on the right PAGE, the settings, scrolling."""
     outer = Gtk.Box(spacing=0, hexpand=True, vexpand=True)
-    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=18, margin_bottom=18,
-                   margin_start=18, margin_end=12, width_request=W + 24, css_classes=["mk-studio-sticky"])
-    left.append(Gtk.Label(label=title.replace("&amp;", "&"), xalign=0, css_classes=["title-4"]))
-    left.append(Preview(s))
-    lock = Gtk.Button(label="Preview Fullscreen Lock Screen", css_classes=["pill"],
-                      tooltip_text="Locks the screen now (your password unlocks it)")
-    lock.connect("clicked", lock_now)
-    left.append(lock)
-    left.append(Gtk.Label(label="Lock screen layout", xalign=0, css_classes=["caption-heading", "dim-label"]))
-    presets = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3, min_children_per_line=3,
-                          column_spacing=6, row_spacing=6, homogeneous=True)
-    buttons = {}
-    group = None
-    for value, label in PRESETS:
-        b = Gtk.ToggleButton(label=label, css_classes=["pill"])
-        if group:
-            b.set_group(group)
-        group = group or b
-        b.connect("toggled", lambda btn, v=value: btn.get_active() and s.get_string("lock-clock-layout") != v
-                  and s.set_string("lock-clock-layout", v))
-        buttons[value] = b
-        presets.append(b)
-
-    def follow(*_):
-        b = buttons.get(s.get_string("lock-clock-layout"))
-        if b and not b.get_active():
-            b.set_active(True)
-    follow()
-    s.connect("changed::lock-clock-layout", follow)
-    left.append(presets)
+    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=18, margin_bottom=18,
+                   margin_start=18, margin_end=12, width_request=width + 24, css_classes=["mk-studio-sticky"])
+    for w in widgets:
+        left.append(w)
     outer.append(left)
     sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
     outer.append(sep)
@@ -612,10 +395,10 @@ def split(s, page, title):
     outer.append(page)                       # (an Adw.PreferencesPage scrolls by itself)
     if not hasattr(Adw, "BreakpointBin"):    # libadwaita < 1.4: the side-by-side layout only
         return outer
-    # Inside MK Control Center the sidebar takes ~280 px, so below ~1000 px of its own width
-    # the preview goes on top of the settings instead of squeezing them off the right edge.
+    # Once the settings would have less than ~460 px beside it, the preview goes on top of them
+    # instead of squeezing them off the right edge.
     bin_ = Adw.BreakpointBin(child=outer, width_request=360, height_request=320)
-    bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1000px"))
+    bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {width + 480}px"))
     bp.add_setter(outer, "orientation", Gtk.Orientation.VERTICAL)
     bp.add_setter(sep, "orientation", Gtk.Orientation.HORIZONTAL)
     bp.add_setter(left, "margin-end", 18)
@@ -630,67 +413,40 @@ def wallpaper_studio(window):
     s = settings_for(SUITE, SUITE_SCHEMA)
     if not s:
         return missing(page, "MehulK Workstation &amp; Sonoma Suite")
-    media = Adw.PreferencesGroup(title="Media")
-    media.add(file_row(window, s, "desktop-wallpaper-path", "Desktop", MEDIA_TYPES, "GNOME's own wallpaper",
-                       GLib.UserDirectory.DIRECTORY_VIDEOS))
-    media.add(switch_row(s, "live-enabled", "Live Lock Screen"))
-    media.add(switch_row(s, "wallpaper-sync-mode", "Lock Screen Same as the Desktop"))
-    lock_file = file_row(window, s, "background-video-path", "Lock Screen", MEDIA_TYPES, "GNOME's own wallpaper",
-                         GLib.UserDirectory.DIRECTORY_VIDEOS)
-    s.bind("wallpaper-sync-mode", lock_file, "sensitive", Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
-    media.add(lock_file)
-    page.add(media)
+    walls = Adw.PreferencesGroup(title="Pictures")
+    walls.add(grid_row())
+    page.add(walls)
 
-    sound = Adw.PreferencesGroup(title="Sound")
-    sound.add(switch_row(s, "desktop-audio-enabled", "Desktop Video Sound"))
-    sound.add(desktop_sound_status(s))
-    vol = scale_row(s, "desktop-audio-volume", "Desktop Volume", 0, 100, 1, lambda v: f"{round(v)} %", "pct")
+    live = Adw.PreferencesGroup(title="Live wallpaper", description="A video behind your windows. None is the steadier choice")
+    live.add(file_row(window, s, "desktop-wallpaper-path", "Video", MEDIA_TYPES, "None: GNOME's own wallpaper",
+                      GLib.UserDirectory.DIRECTORY_VIDEOS))
+    live.add(switch_row(s, "desktop-audio-enabled", "Its sound"))
+    live.add(desktop_sound_status(s))
+    vol = scale_row(s, "desktop-audio-volume", "Volume", 0, 100, 1, lambda v: f"{round(v)} %", "pct")
     s.bind("desktop-audio-enabled", vol, "sensitive", Gio.SettingsBindFlags.GET)
-    sound.add(vol)
-    sound.add(switch_row(s, "lockscreen-audio-enabled", "Lock Screen Video Sound"))
-    lvol = scale_row(s, "lockscreen-audio-volume", "Lock Screen Volume", 0, 100, 1, lambda v: f"{round(v)} %", "pct")
-    s.bind("lockscreen-audio-enabled", lvol, "sensitive", Gio.SettingsBindFlags.GET)
-    sound.add(lvol)
-    sound.add(switch_row(s, "audio-auto-mute-on-other-media", "Mute While Other Media Plays"))
-    page.add(sound)
+    live.add(vol)
+    live.add(switch_row(s, "audio-auto-mute-on-other-media", "Quiet while other media plays"))
+    page.add(live)
 
-    clock = Adw.PreferencesGroup(title="Clock Styler")
-    clock.add(combo_row(s, "lock-clock-layout", "Layout", [("sonoma-center", "Sonoma Classic Center"),
-                                                          ("sequoia-split", "Sequoia Split (Clock Left, Widgets Right)"),
-                                                          ("vertical-stacked", "Cyberpunk Vertical Stack"),
-                                                          ("corner-hud", "Minimalist Corner HUD"),
-                                                          ("glass-framed", "Glass Card Framed")]))
-    clock.add(combo_row(s, "clock-style", "Typography", [("sf-rounded-heavy", "SF Pro Rounded Heavy"),
-                                                        ("jetbrains-mono", "JetBrains Mono Tech"),
-                                                        ("editorial-serif", "Editorial Serif"),
-                                                        ("futura-geometric", "Futura Geometric"),
-                                                        ("sonoma-bold", "Sonoma Bold Rounded"),
-                                                        ("cupertino-thin", "Cupertino Thin"),
-                                                        ("digital", "Classic Digital"), ("custom", "Custom System Font")]))
-    clock.add(scale_row(s, "lock-clock-glow", "Glow &amp; Shadow", 0, 100, 5, lambda v: f"{round(v)} %"))
-    clock.add(combo_row(s, "lock-date-format", "Date Format", [("full", "Monday, November 9"), ("short", "Mon, Nov 9"),
-                                                              ("numeric", "Numeric (your locale)"),
-                                                              ("iso", "ISO (2026-11-09)")]))
-    clock.add(colour_row(s, "clock-color", "Clock Colour"))
-    clock.add(colour_row(s, "date-color", "Date Colour"))
-    clock.add(scale_row(s, "dim-opacity", "Scrim", 0, 85, 5, lambda v: f"{round(v)} %"))
-    clock.add(switch_row(s, "weather-enabled", "Live Weather",
-                         "Open-Meteo for where your connection is (no account); shown under the clock and by the calendar's date"))
-    clock.add(switch_row(s, "lock-glass-card", "Glass Card Behind the Clock"))
-    clock.add(scale_row(s, "lock-card-opacity", "Glass Card Opacity", 10, 90, 2, lambda v: f"{round(v)} %"))
-    tagline = Adw.EntryRow(title="Tagline Under the Clock", text=s.get_string("lock-tagline"), show_apply_button=True)
-    tagline.connect("apply", lambda e: s.set_string("lock-tagline", e.get_text().strip()))
-    clock.add(tagline)
-    greeting = Adw.EntryRow(title="Greeting or Quote Above the Password Field", text=s.get_string("lock-greeting"),
-                            show_apply_button=True)
-    greeting.connect("apply", lambda e: s.set_string("lock-greeting", e.get_text().strip()))
-    clock.add(greeting)
-    more = Adw.ActionRow(title="Every Setting", subtitle="The suite's own window (five pages)", activatable=True)
-    more.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-    more.connect("activated", lambda _r: subprocess.Popen(["gnome-extensions", "prefs", SUITE]))
-    clock.add(more)
-    page.add(clock)
-    return split(s, page, "Wallpaper &amp; Sonoma Lockscreen Studio")
+    more = Adw.PreferencesGroup()
+    lock = Adw.ActionRow(title="Lock screen", subtitle="Its own video or picture, the clock and the unlock", activatable=True)
+    lock.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+    lock.connect("activated", lambda _r: window.stack.set_visible_child_name("lockscreen"))
+    more.add(lock)
+    suite = Adw.ActionRow(title="Performance and hibernate", subtitle="The suite's own window", activatable=True)
+    suite.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+    suite.connect("activated", lambda _r: subprocess.Popen(["gnome-extensions", "prefs", SUITE]))
+    more.add(suite)
+    page.add(more)
+    return page
+
+
+def grid_row():
+    row = Adw.ActionRow(title="Wallpaper Grid", subtitle="Pictures/Wallpapers and MK's own: search, shuffle, auto-rotate (Super+W)")
+    button = Gtk.Button(label="Open", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
+    button.connect("clicked", open_wallpaper_grid)
+    row.add_suffix(button)
+    return row
 
 
 def topbar_studio(window):
@@ -731,14 +487,6 @@ def topbar_studio(window):
                           subtitle="Never application windows"))
         page.add(bar)
 
-        walls = Adw.PreferencesGroup(title="Wallpapers")
-        grid = Adw.ActionRow(title="Wallpaper Grid", subtitle="Pictures/Wallpapers and MK's own: search, shuffle, auto-rotate (Super+W)")
-        button = Gtk.Button(label="Open Wallpaper Grid", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
-        button.connect("clicked", open_wallpaper_grid)
-        grid.add_suffix(button)
-        walls.add(grid)
-        page.add(walls)
-
     dock = Adw.PreferencesGroup(title="Dock")
     if engine:
         dock.add(combo_row(engine, "dock-style", "Theme", [("spider-glow", "Spider-Verse Crimson Glow"),
@@ -769,4 +517,4 @@ def topbar_studio(window):
     else:
         dock.set_description("MK Shell Engine isn't installed: run ./sync.sh (mk sync) once.")
     page.add(dock)
-    return split(s, page, "Top Bar, Circular Logo &amp; Dock Studio")
+    return side_by_side([BarPreview(s)], page, 360)

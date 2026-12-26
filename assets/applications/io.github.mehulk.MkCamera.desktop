@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Photo Booth
-Comment=Your webcam with live looks (Polaroid, Thermal, Pop Art...), stickers, captions, and its hardware controls
+Comment=Photos and 4-photo strips from your webcam, with looks, frames and captions
 Exec=@BIN@/camera-controls
 Icon=io.github.mehulk.MkCamera
 Categories=AudioVideo;Video;Graphics;Photography;
-Keywords=webcam;camera;photo;booth;selfie;polaroid;filter;sticker;brightness;mk;
+Keywords=webcam;camera;photo;booth;selfie;strip;filter;sticker;brightness;mk;
 StartupNotify=true
 StartupWMClass=io.github.mehulk.MkCamera

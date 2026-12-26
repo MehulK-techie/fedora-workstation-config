@@ -26,6 +26,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | An overlay froze the desktop (eyedropper, wallpaper grid, snap layouts) | `overlays` (all but the eyedropper) | Pick a colour with the eyedropper, then again and press Esc |
 | Overview clicks swallowed; journal full of `get_transformed_extents` | `js/geometry.test.js` | |
 | Media keys skipped several tracks while held | `js/mediaFilter.test.js` | Hold the next-track key: one skip |
+| The lock screen's video held the graphics card with the screen off | `lock_screen` | Lock, let the screen go off, wait 15 min, wake it: the picture is there at once, then the video. `pgrep -af mk-live-wallpaper-lock` over ssh is empty while it's off |
 | Media tile stayed after its player quit, or showed on the lock screen | `media` | Play in Spotify, quit it: the tile goes within a second |
 | `Super+W` did nothing while the Sonoma suite was on | `overlays` | |
 | Clicks on the wallpaper grid or Alt+Tab did nothing | `wallpaper_clicks`, `alt_tab_click` | |
@@ -44,9 +45,11 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py`, `shell/sync.sh` | `Super+L` locks |
 | Wallpaper keys leaked, or a shuffle showed the same picture | `wallpaper_keys`, `wallpaper_shuffle` | Super+W: arrows, Enter; Super+Shift+W three times |
 | Calendar and notifications ran into each other | `island_tabs` | Click the date, then each tab |
+| The island needed a mouse; pressing its key twice fast left it half open | `island_keys` | Super+I, then only Tab, arrows and Enter; tap Super+I quickly ten times, then click the desktop |
+| 3 and 4 fingers did only what GNOME or an extension allowed; a gesture left half done kept the window switcher open | `gestures` (what a touchpad would say, not a real one) | Each swipe in MK Settings › Touchpad Gestures; the Overview and desktops must follow your fingers |
 | Super+Shift+Right kept the window here | `move_to_workspace` | On the last workspace, twice |
 | The Overview's search bar and folders were flat grey | `overview_glass` | Super, type "set", open a folder |
-| The shortcuts list showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, then change a key and look again |
+| The shortcuts list was a wall of 60 rows, and showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, click a row, press new keys, then `mk sync` and look again |
 | `Ctrl+Alt+←/→` taken from Zen | `test_shortcuts.py` | Switch Zen's workspaces with it |
 | A sync switched off your own extensions or erased your shortcuts | `shell/sync.sh` | |
 | `Super+Shift+S` kept the last area | | Take two in a row: the second starts empty |
@@ -57,6 +60,8 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | `Super+V` was slow the first time, or its grab froze the desktop | `clipboard` | Press it right after login, and with a text field focused |
 | Clicks on a card, or on the calendar's tiles, did nothing | `clipboard_clicks` | Click each, then paste |
+| Editing an entry's text did nothing and hid the list; a preview was small | `clipboard_keys`, `clipboard_screenshots` | E on a text, change it, Ctrl+Enter; Space on a screenshot |
+| Pasting ten screenshots took ten openings | `clipboard_screenshots` | In your PDF tool: Super+V, Tab, Shift+Enter several times, then Ctrl+Shift+D |
 | A key it showed did nothing; the wheel didn't scroll it | `clipboard_keys` | Scroll it with two fingers; try every key in its bottom line |
 | A huge copy was stored twice | | Copy a very long text twice: it's there once |
 | Passwords from a password manager kept | | Copy one from yours: it isn't in the list |
@@ -78,8 +83,9 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | Once broken | Automatic | By hand |
 | :--- | :--- | :--- |
 | Crashed on a camera node without a picture, or without a brightness control | `gui/photo_booth.py` | Open it with the real webcam; try each slider |
-| Copy copied nothing; the grid froze after Retake | `gui/photo_booth.py` | Copy, then paste in another app |
-| Auto cropped the 4-Cut Strip | `test_photo.py` | |
+| Copy copied nothing; the preview froze after Retake | `gui/photo_booth.py` | Copy, then paste in another app |
+| Frames cropped people out of the picture | `test_photo.py` | Wide frame, Full image on: the whole group is there |
+| The camera's light stayed on while editing | `gui/photo_booth.py` | The light goes out on the edit page and when you close the window |
 
 ## Signing in and security
 
@@ -102,3 +108,4 @@ Keep a second terminal open with `sudo -i` for this part.
 | One missing setting stopped the whole sync | `shell/sync.sh` | |
 | Installed tools older than the repo | `shell/sync.sh` | `mk doctor`, under MK Workstation |
 | Preview before changing anything | | `sudo ./setup.sh --check` |
+| Setting up hibernation changed the system unasked | `test_power_health.py` | `mk doctor power`, then `scripts/setup-hibernate.sh --dry-run` |

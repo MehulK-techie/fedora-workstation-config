@@ -92,9 +92,8 @@ PAGES = [
      "when the screen locks, and Lock all now closes it at once.",
      [("Open MK Lock", "mk-center lock"), ("Open the vault", "mk-lock vault")]),
     ("camera-photo-symbolic", "Photo Booth",
-     "Super+C: your webcam with live looks (Polaroid, Instant 600, Film, Noir, Pop Art...), a 3x3 grid "
-     "of them all (G), a 3-2-1 countdown, then text, stickers you drag, resize and rotate, and a date "
-     "stamp on a Polaroid frame. The webcam's own "
+     "Super+C: one photo, or a strip of four, timed or posed one by one. A dozen looks, five frames, "
+     "then text and stamps you drag, resize and rotate. The webcam's own "
      "brightness, contrast and white balance are a click away, with a reset.",
      [("Open Photo Booth", "camera-controls")]),
     ("face-smile-big-symbolic", "Emoji anywhere",
@@ -353,18 +352,18 @@ SLIDES = [
      "shelf that never shuffles, and Focus 25m to silence notifications while you work.",
      ("Open the Calendar", "calendar")),
     ("system-lock-screen-symbolic", "A Lock Screen That's Yours",
-     "A Sonoma-style lock screen with a live video or picture behind the clock, five layouts, your fonts and "
-     "colours. The desktop's live wallpaper can play sound, only while you're on the bare desktop. MK Command "
-     "Centre shows a live preview right beside every setting, dock glow colour included.",
-     ("Open MK Command Centre", "mk-control-center studio")),
+     "A Sonoma-style lock screen with a live video or a still picture behind the clock, and your "
+     "typeface, size and place for it. MK Settings shows a live preview right beside every setting. The video "
+     "closes whenever the screen is off, so nothing keeps the graphics card awake.",
+     ("Open MK Command Centre", "mk-control-center lockscreen")),
     ("input-keyboard-symbolic", "Screenshots and Snapping, Like Windows",
      "PrtSc takes the whole screen at once (saved and copied). Super+Shift+S: drag an area and it's taken the "
      "moment you let go. Super+Left and Super+Right snap a window to half the screen, Super+Up maximizes, "
      "Super+Down restores. Every shortcut is listed and editable.", ("View Shortcuts", "show-shortcuts")),
     ("applications-graphics-symbolic", "Studio Apps: Notes and Photo Booth",
      "MK Notes writes like Google Docs: a floating toolbar on any selection, pictures that move with your text, "
-     "one Ctrl+Z for words and pictures alike, and PDFs exactly as you see them. Photo Booth: live looks, AR "
-     "hearts, crowns, ears and shades that follow your face, photo-strip and Polaroid frames, fullscreen (F11).",
+     "one Ctrl+Z for words and pictures alike, and PDFs exactly as you see them. Photo Booth: "
+     "single photos and four-photo strips, with looks, frames and captions, fullscreen (F11).",
      ("Open Photo Booth", "camera-controls")),
     ("emblem-ok-symbolic", "You're All Set",
      "Everything is plain text in the repo: change it, run ./sync.sh, and it's yours. Updating later is "

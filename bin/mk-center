@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MK Control Center: the MK tools in one window (GTK 4 + libadwaita).
 
-  mk-center [dashboard | actions | shell | modules | studio | topbar | quick | audio
+  mk-center [dashboard | actions | shell | island | gestures | modules | studio | lockscreen | topbar | quick | audio
              | hardware | health | lock | security]      (old names: home, hub)
         (also: mk-control-center, mk center, the app grid; mk hub opens Actions)
 
@@ -12,16 +12,17 @@ Dashboard: live CPU / dGPU / iGPU / memory tiles, the power mode with its LED co
 (Quiet blue, Balanced white, Performance red, kept in step with Fn+Q) and the boot
 profile, the battery with "Plugged In · Conservation" and its switch.
 Shell & Presets: MacGlass / HyprMinimal / FedoraClean as live cards, plus fine-tuning.
+Island: the opened Dynamic Island's quick actions, in sets (lib/mkworkstation/island_page.py).
+Touchpad Gestures: what 3 and 4 fingers do (lib/mkworkstation/gestures_page.py).
 Modules: every shell-engine module and every MK app in the grid, each with a switch
 (written to ~/.config/mk-workstation/config.json, then applied).
 Audio & DSP: the speaker tuning preset and ambient auto-pause.
 System Health: read-only checks, mk doctor / mk sync in a terminal, reset to defaults.
 
-Studio: the Wallpaper & Sonoma Lockscreen Studio (a live 16:9 preview; desktop
-and lock screen media, sound and volume, the clock styler). Top Bar: the Top
-Bar, Circular Logo & Dock Studio (the Finder logo, its round crop and 14-30 px
-size, the app indicator's animation, the dock's translucency). Both write the
-extensions' own settings (lib/mkworkstation/studio.py).
+Wallpaper (studio): the wallpaper grid, the desktop's live wallpaper and its sound. Lock Screen:
+its background, clock, password field and unlock beside a live preview
+(lib/mkworkstation/lockscreen_page.py). Top Bar & Dock (topbar): the Finder logo, the app
+indicator, the dock (lib/mkworkstation/studio.py). All write the extensions' own settings.
 
 Actions: every mk command as a card, by category, with a search box; star
 the ones you use most and they stay on top (~/.config/mk-workstation/hub-pins).
@@ -65,6 +66,9 @@ if (_common / "mkcommon").is_dir():
     sys.path.insert(0, str(_common))
 from mkworkstation import auth, radios, studio  # noqa: E402
 from mkworkstation import center_pages as pages  # noqa: E402
+from mkworkstation.gestures_page import GesturesPage  # noqa: E402
+from mkworkstation.lockscreen_page import LockScreenPage  # noqa: E402
+from mkworkstation.island_page import IslandPage  # noqa: E402
 from mkcommon import theme, verify  # noqa: E402
 from mkcommon import widgets as W  # noqa: E402
 
@@ -247,12 +251,15 @@ class PageStack(Gtk.Stack):
 
 # Sidebar: sections and pages (id, title, icon). Old page names still work (ALIASES).
 SIDEBAR = [("section", "Overview"),
-           ("dashboard", "Dashboard", "speedometer-symbolic"),
+           ("dashboard", "Dashboard", "power-profile-performance-symbolic"),
            ("actions", "Actions", "view-grid-symbolic"),
            ("section", "Look & Feel"),
            ("shell", "Shell & Presets", "applications-graphics-symbolic"),
+           ("island", "Island", "view-grid-symbolic"),
+           ("gestures", "Touchpad Gestures", "input-touchpad-symbolic"),
            ("modules", "Modules", "application-x-addon-symbolic"),
-           ("studio", "Wallpaper & Lock Screen", "preferences-desktop-wallpaper-symbolic"),
+           ("studio", "Wallpaper", "preferences-desktop-wallpaper-symbolic"),
+           ("lockscreen", "Lock Screen", "system-lock-screen-symbolic"),
            ("topbar", "Top Bar & Dock", "view-app-grid-symbolic"),
            ("section", "System"),
            ("quick", "Quick Settings", "emblem-system-symbolic"),
@@ -307,8 +314,11 @@ class Center(Adw.ApplicationWindow):
         builders = {"dashboard": lambda: self.dashboard.widget,
                     "actions": self._actions,
                     "shell": lambda: pages.ShellPage(self).widget,
+                    "island": lambda: IslandPage(self, pages.engine_settings()).widget,
+                    "gestures": lambda: GesturesPage(self, pages.engine_settings()).widget,
                     "modules": lambda: pages.ModulesPage(self).widget,
                     "studio": lambda: studio.wallpaper_studio(self),
+                    "lockscreen": lambda: LockScreenPage(self).widget,
                     "topbar": lambda: studio.topbar_studio(self),
                     "quick": self._home,
                     "audio": lambda: pages.AudioPage(self).widget,
@@ -353,6 +363,9 @@ class Center(Adw.ApplicationWindow):
 
     def tool(self, name):
         return tool(name)
+
+    def run_tool(self, name, *args):
+        run_bg([tool(name), *args])
 
     def in_terminal(self, command):
         run_bg(terminal(command))
@@ -479,12 +492,12 @@ class Center(Adw.ApplicationWindow):
                                                                         lambda c, o: self.say("Vault: " + (o.strip().splitlines() or ["done"])[-1].strip("✔ ")))),
                    ("network-wireless-signal-excellent-symbolic", "Speed test",
                     lambda: run_bg([tool("mk-speedtest"), "--gui", "--start"])),
-                   ("preferences-desktop-wallpaper-symbolic", "Wallpaper studio",
-                    lambda: self.stack.set_visible_child_name("studio")),
+                   ("system-lock-screen-symbolic", "Lock screen",
+                    lambda: self.stack.set_visible_child_name("lockscreen")),
                    ("accessories-text-editor-symbolic", "Quick scratchpad", lambda: run_bg([tool("mk-scratchpad")])),
                    ("weather-clear-night-symbolic", "Distraction-free",
                     lambda: run_bg(mk("exam"), lambda c, o: self.say((o.strip().splitlines() or ["Done"])[-1]))),
-                   ("utilities-system-monitor-symbolic", "System health",
+                   ("power-profile-performance-symbolic", "System health",
                     lambda: run_bg(terminal(f"{shlex.quote(tool('mk'))} doctor")))]
         for i, (icon, label, cb) in enumerate(actions):
             b = Gtk.Button(css_classes=["card", "mk-action"])

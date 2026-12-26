@@ -7,16 +7,18 @@ from gi.repository import Gio, GLib
 XML = """<node><interface name="org.mpris.MediaPlayer2"><property name="Identity" type="s" access="read"/>
   <property name="DesktopEntry" type="s" access="read"/><property name="CanRaise" type="b" access="read"/></interface>
   <interface name="org.mpris.MediaPlayer2.Player"><method name="Next"/><method name="Previous"/><method name="PlayPause"/>
+  <method name="SetPosition"><arg type="o" direction="in"/><arg type="x" direction="in"/></method>
   <property name="PlaybackStatus" type="s" access="read"/><property name="Metadata" type="a{sv}" access="read"/>
   <property name="Position" type="x" access="read"/><property name="CanPlay" type="b" access="read"/>
   <property name="CanControl" type="b" access="read"/></interface></node>"""
 PLAYER = "org.mpris.MediaPlayer2.Player"
 name, title, status = sys.argv[1:4]
+position = 30_000_000
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 
 
 def get(_c, _s, _p, _i, prop):
-    return {"PlaybackStatus": GLib.Variant("s", status), "Position": GLib.Variant("x", 30_000_000),
+    return {"PlaybackStatus": GLib.Variant("s", status), "Position": GLib.Variant("x", position),
             "Identity": GLib.Variant("s", name), "DesktopEntry": GLib.Variant("s", "org.mktest.Alpha"),
             "Metadata": GLib.Variant("a{sv}", {"xesam:title": GLib.Variant("s", title), "xesam:artist": GLib.Variant("as", ["Nobody"]),
                                                "mpris:length": GLib.Variant("x", 120_000_000),
@@ -30,11 +32,13 @@ def command(channel, _condition):
     return bool(line)
 
 
-def call(_c, _s, _p, _i, method, _args, invocation):
-    global title
+def call(_c, _s, _p, _i, method, args, invocation):
+    global title, position
     invocation.return_value(None)
     if method == "PlayPause":
         become("Paused" if status == "Playing" else "Playing")
+    elif method == "SetPosition":
+        position = args.unpack()[1]
     elif method == "Next":
         title += "+"
         become(status)

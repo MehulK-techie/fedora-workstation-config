@@ -37,7 +37,7 @@ Leave it on. Two things depend on it:
 - **NVIDIA's driver** is built on your computer and signed with a key made there. Setup prints the
   `mokutil --import` command; at the next start choose *Enroll MOK* and type the password you picked.
 - **Hibernation** doesn't work while Secure Boot is on, because the kernel refuses it. MK's Hibernate
-  buttons sleep instead and say so.
+  buttons sleep instead and say so. `mk doctor power` shows where you stand.
 
 ## Shared hardware
 

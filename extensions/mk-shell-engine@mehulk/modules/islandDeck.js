@@ -9,11 +9,15 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { Module } from './base.js';
-import { slideIn } from './motion.js';
+import { moving, slideIn } from './motion.js';
 
 export const TABS = [['controls', 'Island'], ['calendar', 'Calendar'], ['notifications', 'Notifications']];
 const SWITCH_MS = 140;
+// how the card comes and goes: the graphics card's work only (scale, position, opacity)
+const OPEN = {scale: 0.96, y: -8, ms: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC};
+const CLOSE = {scale: 0.97, y: -6, ms: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD};
 
 const column = style_class => new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class, visible: false});
 
@@ -43,8 +47,12 @@ export class IslandDeck extends Module {
             this._tabs.add_child(b);
             return [id, b];
         });
-        this.own(this._tabs);
-        this.menu.box.insert_child_at_index(this._tabs, 0);
+        // the tabs in the middle; at the right, what a page puts there (header())
+        this._head = this.own(new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, style_class: 'mk-deck-head'}));
+        this._tabs.x_expand = true;
+        this._head.add_child(this._tabs);
+        this._extras = [];
+        this.menu.box.insert_child_at_index(this._head, 0);
 
         // beside the month: the day's tasks; beside the notifications: the latest copies
         this.agenda = this.own(column('mk-deck-side mk-deck-agenda'));
@@ -61,6 +69,7 @@ export class IslandDeck extends Module {
         this.connect(this.menu, 'open-state-changed', (_m, open) => this._toggled(open));
         this.connect(this.menu.actor, 'captured-event', (_a, event) => this._key(event));
         this.connect(Main.sessionMode, 'updated', () => this._show());
+        this._ownMotion();
         Main.panel._mkDeck = this;
         this._show();
         this.onDestroy(() => {
@@ -81,6 +90,77 @@ export class IslandDeck extends Module {
 
     get isOpen() {
         return this.menu.isOpen;
+    }
+
+    // ACTOR at the header's right, while TAB is shown
+    header(actor, tab) {
+        actor.set({x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER});
+        this._head.add_child(actor);
+        this._extras.push([actor, tab]);
+        this._show();
+    }
+
+    // the tabs' buttons, for the keyboard (or only the one that's shown)
+    tabs(shown = false) {
+        return shown ? this._buttons.find(([id]) => id === this.tab)[1] : this._buttons.map(([, b]) => b);
+    }
+
+    // This one menu's own way of opening and closing. Each starts from where the card is now, so pressing the
+    // key again halfway turns it round; and however it ends, a closed card is hidden: nothing is left over the
+    // desktop that takes clicks. (GNOME's own open and close do the rest, without their animation.)
+    _ownMotion() {
+        const card = this.menu.actor, {NONE} = BoxPointer.PopupAnimation;
+        const rest = {opacity: 255, scale_x: 1, scale_y: 1, translation_y: 0};
+        let closing = false;
+        const open = (animate, done) => {
+            const from = card.visible && closing ? {opacity: card.opacity, scale_x: card.scale_x, scale_y: card.scale_y,
+                translation_y: card.translation_y} : {opacity: 0, scale_x: OPEN.scale, scale_y: OPEN.scale, translation_y: OPEN.y};
+            closing = false;
+            card.remove_all_transitions();
+            delete card.open;                        // (the class's own, once)
+            card.open(NONE, done);
+            card.open = open;
+            card.remove_all_transitions();
+            card.set(rest);
+            if (!animate || !moving())
+                return;
+            card.set_pivot_point(0.5, 0);
+            card.set(from);
+            card.ease({...rest, duration: OPEN.ms, mode: OPEN.mode});
+        };
+        const close = (animate, done) => {
+            if (!card.visible)
+                return;
+            card.remove_all_transitions();
+            const end = () => {
+                closing = false;
+                delete card.close;
+                card.close(NONE, done);
+                card.close = close;
+                card.remove_all_transitions();
+                card.set(rest);
+            };
+            if (!animate || !moving() || !card.mapped) {
+                end();
+                return;
+            }
+            closing = true;
+            card.set_pivot_point(0.5, 0);
+            for (const part of [card._muteInput, card._muteKeys].filter(Boolean))
+                part.enabled = true;                 // (a card on its way out takes no key and no click)
+            card.ease({opacity: 0, scale_x: CLOSE.scale, scale_y: CLOSE.scale, translation_y: CLOSE.y, duration: CLOSE.ms, mode: CLOSE.mode,
+                onStopped: finished => finished && closing && end()});
+        };
+        card.open = open;
+        card.close = close;
+        this.onDestroy(() => {
+            card.remove_all_transitions();
+            delete card.open;
+            delete card.close;
+            card.set(rest);
+            if (!this.menu.isOpen)
+                card.hide();
+        });
     }
 
     // Open on TAB, or go to it when it's already open
@@ -119,6 +199,8 @@ export class IslandDeck extends Module {
             parts.forEach(p => (p.visible = id === this.tab));
         for (const [id, b] of this._buttons)
             (id === this.tab ? b.add_style_pseudo_class : b.remove_style_pseudo_class).call(b, 'checked');
+        for (const [actor, tab] of this._extras)
+            actor.visible = tab === this.tab;
     }
 
     _toggled(open) {
@@ -136,16 +218,23 @@ export class IslandDeck extends Module {
         this._onChange(this.tab);
     }
 
-    // Ctrl+Tab, Ctrl+Shift+Tab: the next tab, the one before
+    // Ctrl+Tab or ], Ctrl+Shift+Tab or [: the next tab, the one before
     _key(event) {
-        if (event.type() !== Clutter.EventType.KEY_PRESS || !(event.get_state() & Clutter.ModifierType.CONTROL_MASK))
+        if (event.type() !== Clutter.EventType.KEY_PRESS)
             return Clutter.EVENT_PROPAGATE;
-        const sym = event.get_key_symbol(), back = sym === Clutter.KEY_ISO_Left_Tab ||
-            (sym === Clutter.KEY_Tab && (event.get_state() & Clutter.ModifierType.SHIFT_MASK));
-        if (sym !== Clutter.KEY_Tab && !back)
+        const sym = event.get_key_symbol(), state = event.get_state(), {CONTROL_MASK, SHIFT_MASK, MOD1_MASK, SUPER_MASK} = Clutter.ModifierType;
+        let by = 0;
+        if (state & CONTROL_MASK)
+            by = sym === Clutter.KEY_ISO_Left_Tab || (sym === Clutter.KEY_Tab && state & SHIFT_MASK) ? -1 : sym === Clutter.KEY_Tab ? 1 : 0;
+        else if (!(state & (MOD1_MASK | SUPER_MASK)) && !(global.stage.get_key_focus() instanceof Clutter.Text))
+            by = sym === Clutter.KEY_bracketleft ? -1 : sym === Clutter.KEY_bracketright ? 1 : 0;
+        if (!by)
             return Clutter.EVENT_PROPAGATE;
         const i = TABS.findIndex(([id]) => id === this.tab);
-        this.select(TABS[(i + (back ? TABS.length - 1 : 1)) % TABS.length][0]);
+        this.select(TABS[(i + by + TABS.length) % TABS.length][0]);
+        // (the page that had the keyboard is gone: Tab goes on from the header into the new one)
+        if (this.tab !== 'controls')
+            global.stage.set_key_focus(this.tabs(true));
         return Clutter.EVENT_STOP;
     }
 }

@@ -74,7 +74,8 @@ class Shell:
             env[key] = str(self.home / sub)
             (self.home / sub).mkdir(parents=True, exist_ok=True)
         (self.home / "run").chmod(0o700)
-        env |= {"HOME": str(self.home), "GSETTINGS_BACKEND": "keyfile", "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_ID": "1", "LC_ALL": "C.UTF-8"}
+        env |= {"HOME": str(self.home), "GSETTINGS_BACKEND": "keyfile", "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_ID": "1", "LC_ALL": "C.UTF-8",
+                "PATH": f"{self.home}/.local/bin:{os.environ['PATH']}"}
         self.env = env
         target = self.home / ".local/share/gnome-shell/extensions"
         for uuid in self.extensions:
@@ -216,7 +217,7 @@ class Shell:
         return child
 
     def system(self, command):
-        """What a system service does (mocks.py): "battery 15 2", "sleep", "wake"."""
+        """What a system service does (mocks.py): "battery 15 2", "sleep", "wake", "reader on"."""
         self.mocks.stdin.write(command + "\n")
         self.mocks.stdin.flush()
         time.sleep(0.4)
@@ -226,7 +227,7 @@ class Shell:
         """Press COMBO ("super+shift+s"); HOLD ms before the last key is released."""
         names = {"super": "Super_L", "ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L", "esc": "Escape", "tab": "Tab",
                  "enter": "Return", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "period": "period",
-                 "slash": "slash", "space": "space", "delete": "Delete"}
+                 "slash": "slash", "space": "space", "delete": "Delete", "home": "Home"}
         keys = [names.get(k, k) for k in combo.split("+")]
         self.run(f"""
             const seat = global.stage.get_context().get_backend().get_default_seat();

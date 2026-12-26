@@ -50,6 +50,21 @@
       <summary>Control card</summary>
       <description>The card under the top bar's centre capsule: a dial (volume, brightness, song, power mode), the record that plays, and eight switches.</description>
     </key>
+    <key name="island-profiles" type="a(sas)">
+      <default><![CDATA[[('Work', ['snip', 'ocr', 'clipboard', 'note', 'deepFocus', 'caffeine']), ('Study', ['snip', 'ocr', 'note', 'exam', 'nightLight', 'caffeine']), ('Chill', ['shuffle', 'quiet', 'nightLight', 'caffeine', 'mic', 'lock']), ('Custom', ['windowShot', 'clipboard', 'monitor', 'mic', 'quiet', 'shortcuts'])]]]></default>
+      <summary>The island's quick actions</summary>
+      <description>Sets of up to six actions, each for one kind of work: (name, [actions]). An action of your own is 'command:Name|command line'. MK Settings, Island, edits them.</description>
+    </key>
+    <key name="island-profile" type="s">
+      <default>'Work'</default>
+      <summary>The set of quick actions in use</summary>
+      <description>The name of one of island-profiles.</description>
+    </key>
+    <key name="island-profile-next" type="as">
+      <default><![CDATA[['<Super><Alt>i']]]></default>
+      <summary>Next set of quick actions</summary>
+      <description>Changes the actions in the Dynamic Island to the next set. In the open island, T does the same.</description>
+    </key>
     <key name="shortcuts-hud" type="as">
       <default><![CDATA[['<Super>slash']]]></default>
       <summary>Shortcuts and gestures</summary>
@@ -298,6 +313,70 @@
       <default>'mac-glass'</default>
       <summary>Shell preset</summary>
       <description>The look as a whole (presets/NAME.json sets the other keys; this one switches the stylesheet's .mk-preset-NAME rules). MK Control Center, the top-bar preset menu and `python3 -m mkcommon.apply preset NAME` change it.</description>
+    </key>
+    <key name="gesture-sensitivity" type="d">
+      <range min="0.5" max="2.0"/>
+      <default>1.0</default>
+      <summary>How little the fingers need to move</summary>
+      <description>1 is about 60 px of travel for an action; 2 is half as far, 0.5 twice as far. GNOME's own 1:1 swipes keep their speed.</description>
+    </key>
+    <key name="gesture-natural-horizontal" type="b">
+      <default>true</default>
+      <summary>Left and right as set</summary>
+      <description>Off: a swipe left does what's set for right, and the other way round.</description>
+    </key>
+    <key name="gesture-natural-vertical" type="b">
+      <default>true</default>
+      <summary>Up and down as set</summary>
+      <description>Off: a swipe up does what's set for down, and the other way round.</description>
+    </key>
+    <key name="gesture-3-up" type="s">
+      <default>'overview'</default>
+      <summary>3 fingers up</summary><description>An action of modules/gestureRules.js, 'keys:&lt;Control&gt;&lt;Alt&gt;t' or 'command:Name|command line'.</description>
+    </key>
+    <key name="gesture-3-down" type="s">
+      <default>'showDesktop'</default>
+      <summary>3 fingers down</summary>
+    </key>
+    <key name="gesture-3-left" type="s">
+      <default>'windowSwitch'</default>
+      <summary>3 fingers left</summary>
+    </key>
+    <key name="gesture-3-right" type="s">
+      <default>'windowSwitch'</default>
+      <summary>3 fingers right</summary>
+    </key>
+    <key name="gesture-3-in" type="s">
+      <default>'volumeDown'</default>
+      <summary>3 fingers pinched together</summary>
+    </key>
+    <key name="gesture-3-out" type="s">
+      <default>'volumeUp'</default>
+      <summary>3 fingers spread apart</summary>
+    </key>
+    <key name="gesture-4-up" type="s">
+      <default>'maximize'</default>
+      <summary>4 fingers up</summary>
+    </key>
+    <key name="gesture-4-down" type="s">
+      <default>'minimize'</default>
+      <summary>4 fingers down</summary>
+    </key>
+    <key name="gesture-4-left" type="s">
+      <default>'workspaceRight'</default>
+      <summary>4 fingers left</summary>
+    </key>
+    <key name="gesture-4-right" type="s">
+      <default>'workspaceLeft'</default>
+      <summary>4 fingers right</summary>
+    </key>
+    <key name="gesture-4-in" type="s">
+      <default>'showDesktop'</default>
+      <summary>4 fingers pinched together</summary>
+    </key>
+    <key name="gesture-4-out" type="s">
+      <default>'showDesktop'</default>
+      <summary>4 fingers spread apart</summary>
     </key>
     <key name="disabled-modules" type="as">
       <default>[]</default>

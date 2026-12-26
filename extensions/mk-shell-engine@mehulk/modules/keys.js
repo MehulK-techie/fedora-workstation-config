@@ -7,6 +7,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const bound = new Set();
 
+// is NAME a key that does something now? (false: its module is off, or another action holds the key)
+export const isBound = name => bound.has(name);
+
 export function addKey(name, settings, flags, modes, handler) {
     if (bound.has(name))
         removeKey(name);

@@ -227,6 +227,12 @@ case "${1:-help}" in
         echo "✔ Settings restored. Log out and back in to reload extensions."
         ;;
 
+    gestures)
+        # What 3 and 4 fingers on the touchpad do: mk gestures [mk | windows | mac] (a preset); one by one in MK Settings
+        shift
+        PYTHONPATH="$REPO_DIR/lib:$REPO_DIR/apps/common" python3 -m mkworkstation.gestures "$@"
+        ;;
+
     doctor)
         shift
         "$HOME/.local/bin/mk-doctor" "$@"
@@ -1025,7 +1031,7 @@ KEYRING
         echo "  sync       Re-apply MK desktop settings (shortcuts, extensions, tweaks)"
         echo "  export     Save this machine's GNOME settings into the repo (for your fork)"
         echo "  restore    Undo the last sync: restore the settings snapshot it saved"
-        echo "  doctor     Check system health: updates, codecs, extensions, face unlock"
+        echo "  doctor     Check system health (doctor power: only sleep, hibernation and waking)"
         echo "  face       Set up face unlock (add --models N or --user NAME)"
         echo "  shortcuts  Keyboard shortcuts: see, change, add or reset them (Super+/ lists them)"
         echo "  note       Add a note to the Companion: mk note \"idea\" [when]"

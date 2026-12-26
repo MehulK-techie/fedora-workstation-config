@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MK Shortcuts: see, change, add and reset every key (Super+/, then a click on one).
+"""MK Shortcuts: see, change, add and reset every key (Super+/, then More…).
 
   show-shortcuts                      the window
   show-shortcuts --edit ACTION        the window, asking for ACTION's new keys at once. ACTION is what
@@ -35,42 +35,32 @@ def _add_lib_path():
 
 _add_lib_path()
 import mkworkstation as mk  # noqa: E402
+from mkworkstation import gestures  # noqa: E402
+from mkworkstation.keycapture import CSS as KEY_CSS, KeyCaptureDialog, key_label  # noqa: E402
 from dataclasses import replace  # noqa: E402
 
 APP_ID = "io.github.mehulk.MkShortcuts"
-MODIFIER_KEYS = {getattr(Gdk, f"KEY_{n}") for n in (
-    "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Super_L",
-    "Super_R", "Meta_L", "Meta_R", "Hyper_L", "Hyper_R", "ISO_Level3_Shift", "Caps_Lock")}
-GESTURE_UUID = "touchpad-gesture-customization@coooolapps.com"
-GESTURE_SCHEMA = "org.gnome.shell.extensions.touchpad-gesture-customization"
-GESTURES = [
-    ("3 fingers left / right", "horizontal-swipe-3-fingers-gesture"),
-    ("4 fingers left / right", "horizontal-swipe-4-fingers-gesture"),
-    ("3 fingers up / down", "vertical-swipe-3-fingers-gesture"),
-    ("4 fingers up / down", "vertical-swipe-4-fingers-gesture"),
-    ("3-finger pinch", "pinch-3-finger-gesture"),
-    ("4-finger pinch", "pinch-4-finger-gesture"),
-]
+ENGINE_UUID, ENGINE_SCHEMA = "mk-shell-engine@mehulk", "org.gnome.shell.extensions.mk-shell-engine"
 
-CSS = b"""
-.mk-key { background: alpha(@accent_bg_color, 0.16); color: @window_fg_color;
-          border: 1px solid alpha(@accent_bg_color, 0.45); border-radius: 7px;
-          padding: 2px 8px; font-weight: 700; font-size: 0.9em; }
-.mk-key-big { font-size: 1.6em; padding: 8px 18px; border-radius: 12px; }
+CSS = KEY_CSS + b"""
 .mk-ok { color: #57e389; }
-.mk-warn { color: #f6d32d; }
 .mk-error { color: #ff7b8f; }
 .mk-off { color: alpha(@window_fg_color, 0.45); }
 .mk-chip { border-radius: 999px; padding: 3px 12px; background: alpha(@window_fg_color, 0.07); }
 """
 
 
-def key_label(accel):
-    accel = accel.replace("Above_Tab", "grave")        # (GNOME's own name for that key, which GTK doesn't know)
-    ok, key, mods = Gtk.accelerator_parse(accel)
-    if not ok or not key:
-        return accel
-    return Gtk.accelerator_get_label(key, mods)
+TABS = {"Essentials": (), "Island & Media": ("Media",), "Windows & Workspaces": ("Windows", "Workspaces"),
+        "Screenshots & Clipboard": ("Screenshots",), "Apps": None, "All": ()}
+
+
+def in_tab(tab, sc):
+    if tab == "All":
+        return True
+    if tab == "Essentials":
+        return sc.ident in mk.ESSENTIALS
+    home = next((name for name, groups in TABS.items() if groups and sc.group in groups), "Apps")
+    return tab == ("Screenshots & Clipboard" if "clipboard" in sc.ident else home)
 
 
 def chips(keys):
@@ -84,103 +74,6 @@ def chips(keys):
         label.add_css_class("dim-label")
         box.append(label)
     return box
-
-
-class KeyCaptureDialog(Adw.Dialog):
-    """Press a key combination. Esc cancels, Backspace alone removes the key."""
-
-    def __init__(self, title, can_add, who_uses, on_done):
-        super().__init__(title=title, content_width=420)
-        self.on_done = on_done
-        self.who_uses = who_uses
-        self.accel = None
-
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                      margin_top=12, margin_bottom=20, margin_start=20, margin_end=20)
-        hint = Gtk.Label(label="Press the new key combination", wrap=True)
-        hint.add_css_class("title-4")
-        box.append(hint)
-        self.preview = Gtk.Label(label="…")
-        self.preview.add_css_class("mk-key")
-        self.preview.add_css_class("mk-key-big")
-        self.preview.set_halign(Gtk.Align.CENTER)
-        box.append(self.preview)
-        self.warning = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
-        self.warning.add_css_class("mk-warn")
-        box.append(self.warning)
-        small = Gtk.Label(label="Esc cancels · Backspace removes the key")
-        small.add_css_class("dim-label")
-        small.add_css_class("caption")
-        box.append(small)
-
-        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-        self.set_btn = Gtk.Button(label="Set", sensitive=False)
-        self.set_btn.add_css_class("suggested-action")
-        self.set_btn.add_css_class("pill")
-        self.set_btn.connect("clicked", lambda *_: self._finish("replace"))
-        buttons.append(self.set_btn)
-        self.add_btn = Gtk.Button(label="Add as extra key", sensitive=False, visible=can_add)
-        self.add_btn.add_css_class("pill")
-        self.add_btn.connect("clicked", lambda *_: self._finish("add"))
-        buttons.append(self.add_btn)
-        remove = Gtk.Button(label="No key")
-        remove.add_css_class("pill")
-        remove.connect("clicked", lambda *_: self._finish("remove"))
-        buttons.append(remove)
-        box.append(buttons)
-
-        view = Adw.ToolbarView()
-        view.add_top_bar(Adw.HeaderBar())
-        view.set_content(box)
-        self.set_child(view)
-
-        keys = Gtk.EventControllerKey()
-        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        keys.connect("key-pressed", self._on_key)
-        self.add_controller(keys)
-        self.connect("map", self._inhibit)
-        self.connect("closed", self._restore)
-
-    # While capturing, GNOME must not act on the keys (Super+S, Print, ...).
-    def _toplevel(self):
-        root = self.get_root()
-        surface = root.get_surface() if root else None
-        return surface if isinstance(surface, Gdk.Toplevel) else None
-
-    def _inhibit(self, *_):
-        top = self._toplevel()
-        if top:
-            top.inhibit_system_shortcuts(None)
-
-    def _restore(self, *_):
-        top = self._toplevel()
-        if top:
-            top.restore_system_shortcuts()
-
-    def _on_key(self, ctrl, keyval, keycode, state):
-        if keyval in MODIFIER_KEYS:
-            return True
-        mods = state & Gtk.accelerator_get_default_mod_mask()
-        if not mods and keyval == Gdk.KEY_Escape:
-            self.close()
-            return True
-        if not mods and keyval == Gdk.KEY_BackSpace:
-            self._finish("remove")
-            return True
-        # Use the unshifted key: Super+Shift+4, not Super+Shift+dollar.
-        ok, base, *_ = self.get_display().translate_key(keycode, 0, 0)
-        keyval = Gdk.keyval_to_lower(base if ok and base else keyval)
-        self.accel = Gtk.accelerator_name(keyval, mods)
-        self.preview.set_label(key_label(self.accel))
-        users = self.who_uses(self.accel)
-        self.warning.set_label(f"Also used by: {', '.join(users)}" if users else "")
-        self.set_btn.set_sensitive(True)
-        self.add_btn.set_sensitive(True)
-        return True
-
-    def _finish(self, mode):
-        self.on_done(mode, self.accel)
-        self.close()
 
 
 class CommandDialog(Adw.Dialog):
@@ -261,6 +154,15 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         search_btn.bind_property("active", bar, "search-mode-enabled",
                                  GObject.BindingFlags.BIDIRECTIONAL)
 
+        # the same tabs as Super+/ (a search looks through all of them)
+        self.tab = "Essentials"
+        self.tabs = Gtk.Box(css_classes=["linked"], halign=Gtk.Align.CENTER, margin_top=6)
+        lead = None
+        for name in TABS:
+            pill = Gtk.ToggleButton(label=name, active=name == self.tab, group=lead)
+            lead = lead or pill
+            pill.connect("toggled", lambda b, name=name: b.get_active() and self._show_tab(name))
+            self.tabs.append(pill)
         self.summary = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=6, margin_bottom=6)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                 margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
@@ -269,6 +171,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         body.append(bar)
+        body.append(Gtk.ScrolledWindow(child=self.tabs, vscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True))
         body.append(self.summary)
         body.append(self.scroller)
         self.toasts = Adw.ToastOverlay(child=body)
@@ -302,6 +205,11 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
+
+    def _show_tab(self, name):
+        self.tab = name
+        self.refresh()
+        self.scroller.get_vadjustment().set_value(0)
 
     # ---------- live data ----------
     def queue_refresh(self, *_):
@@ -385,7 +293,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             state, note = self._status(sc, settings, key, live)
             counts[state] += 1
             text = f"{sc.label} {sc.group} {' '.join(key_label(k) for k in live)}".lower()
-            if query and query not in text:
+            if query not in text if query else not in_tab(self.tab, sc):
                 continue
             groups.setdefault(sc.group, []).append(self._row(sc, live, state, note))
 
@@ -395,7 +303,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
                 group.add(row)
             self.list_box.append(group)
 
-        if self.others:
+        if self.others and (query or self.tab in ("Apps", "All")):
             group = Adw.PreferencesGroup(title="Your other shortcuts",
                                          description="Made in GNOME Settings or another tool")
             shown = 0
@@ -408,9 +316,9 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             if shown:
                 self.list_box.append(group)
 
-        gestures = self._gesture_group(query)
-        if gestures:
-            self.list_box.append(gestures)
+        touchpad = self._gesture_group(query) if query or self.tab in ("Windows & Workspaces", "All") else None
+        if touchpad:
+            self.list_box.append(touchpad)
 
         for child in list(self.summary):
             self.summary.remove(child)
@@ -482,23 +390,21 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         CommandDialog(self, "Edit shortcut", s.get_string("name"), s.get_string("command"), s.get_string("binding"), save).present(self)
 
     def _gesture_group(self, query):
-        source = mk._ext_source(GESTURE_UUID)
-        schema = source.lookup(GESTURE_SCHEMA, True) if source else None
-        if not schema:
+        source = mk._ext_source(ENGINE_UUID)
+        schema = source.lookup(ENGINE_SCHEMA, True) if source else None
+        if not schema or not schema.has_key(gestures.key(3, "up")) or mk.extension_enabled(gestures.OTHER):
             return None
         settings = Gio.Settings.new_full(schema, None, None)
         self._watch_settings(settings)
-        group = Adw.PreferencesGroup(
-            title="Touchpad gestures",
-            description="Change them in Extension Manager › Touchpad Gesture Customization")
+        group = Adw.PreferencesGroup(title="Touchpad gestures")
+        change = Gtk.Button(label="Change…", css_classes=["flat"], valign=Gtk.Align.CENTER)
+        change.connect("clicked", lambda *_: Gio.Subprocess.new([os.path.expanduser("~/.local/bin/mk-center"), "gestures"], Gio.SubprocessFlags.NONE))
+        group.set_header_suffix(change)
         shown = 0
-        for label, key in GESTURES:
-            if not schema.has_key(key):
+        for what, fingers in gestures.summary(lambda n, d: settings.get_string(gestures.key(n, d))):
+            if query and query not in f"{fingers} {what}".lower():
                 continue
-            value = settings.get_string(key).replace("_", " ").capitalize()
-            if query and query not in f"{label} {value}".lower():
-                continue
-            row = Adw.ActionRow(title=label, subtitle=value)
+            row = Adw.ActionRow(title=GLib.markup_escape_text(what), subtitle=fingers)
             row.add_prefix(Gtk.Image(icon_name="input-touchpad-symbolic"))
             group.add(row)
             shown += 1
@@ -522,12 +428,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             if ident == path:
                 self._edit_other(s)
                 return
-        found = next((s for s in mk.load_shortcuts() if s.ident == ident), None)
-        if found is None and len(ident.split()) == 2:
-            # (one of GNOME's that MK says nothing about: its keys are kept with yours once you change them)
-            schema = Gio.SettingsSchemaSource.get_default().lookup(ident.split()[0], True)
-            if schema and schema.has_key(ident.split()[1]):
-                found = mk.Shortcut("Your shortcuts", schema.get_key(ident.split()[1]).get_summary() or ident.split()[1], ident, [])
+        found = mk.find(ident)
         if found is None:
             self.toast("That one can't be changed here")
             return

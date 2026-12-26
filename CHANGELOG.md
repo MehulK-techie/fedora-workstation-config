@@ -2,6 +2,41 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### The island, by keyboard, with your own actions
+- **Super+I opens the island with the keyboard in it, and closes it.** Tab goes from the dial to the player, the actions and the header; arrows move, or turn the dial (with Shift, 1 % at a time); Enter presses; 1 to 4 choose what the dial turns; [ and ] change the tab; Esc gives the keyboard back to your window.
+- **Six quick actions of your choice, in sets.** Work, Study, Chill and Custom to start with; the pill in the header, T, or Super+Alt+I goes to the next. MK Settings › Island adds, swaps, orders and removes them: fifteen to pick from, or a command of your own.
+- **It opens and closes in one smooth movement** (180 and 130 ms, only the graphics card's work) and turns round halfway if you press the key again.
+
+### Clipboard, for a pile of screenshots
+- **Shift+Enter pastes and keeps Super+V open**, on the next entry: press it ten times and ten screenshots go into your document. What you pasted is marked.
+- **Screenshots have a grid**, three to a row, sharper than before; arrows move in it, Space shows one as large as the screen allows, arrows go on to the next.
+- **Clearing up is instant:** Delete goes on to the next entry, with Undo (Ctrl+Z) for 5 seconds; Ctrl+Shift+D removes every pasted screenshot you haven't pinned; Alt+A removes each one as you paste it (off by default).
+- **Editing a text works again.** On GNOME 51 the pencil hid the list and showed nothing. E opens it, Ctrl+Enter saves.
+
+### Super+/, calmer
+- **It opens on fifteen keys**, not on every one there is. Tabs have the rest (Island & Media, Windows & Workspaces, Screenshots & Clipboard, Apps, All), Tab goes through them, and typing searches all of them at once.
+- **Change a key in its row:** click it (or Enter), press the new keys. It says when another action has them, and keeps your change through every sync. "More…" opens the Shortcuts window, which has the same tabs.
+- **Nothing dead is listed:** keys of modules and extensions that are off, and of programs that aren't installed, are left out.
+
+### Touchpad gestures of your own
+- **3 and 4 fingers do what you choose.** Four swipes and a pinch each way, for either number of fingers, with nineteen actions, a shortcut or a command of your own: MK Settings › Touchpad Gestures. Presets for MK, Windows 11 and macOS; sensitivity and direction too.
+- **The Overview and desktops still follow your fingers**, because those swipes stay GNOME's own.
+- **One extension less.** Touchpad Gesture Customization is switched off once, by the next sync. The default gestures are the ones MK had set up in it, except: 3 fingers down shows the desktop, 4 fingers down minimizes.
+
+### One lock screen, Sonoma's
+- **The other layouts are gone** (Sequoia, Cyberpunk, Corner HUD, Glass Card and two more, and their typefaces). An older choice becomes Sonoma's by itself.
+- **MK Settings › Lock Screen** has everything about it beside a live preview: a live video or a still picture, or the same as the desktop; blur, dimming, vignette; the clock's typeface, weight, size, place, hours and date; your picture; the unlock and its length, which the preview plays.
+- **The video no longer runs behind a dark screen.** Its player is closed as the screen goes off and before the computer sleeps (sleep waits for it), and starts again where it was once the screen is back. Before, it was only paused and kept its hold on the graphics card. "Pause on Sleep" is gone, since it always does.
+- **The password field is a clear glass pill**, and the line about a fingerprint or face shows only on a computer that has one set up.
+
+### Why it didn't wake up, in `mk doctor`
+- **Power & Wake Health** (alone: `mk doctor power`): Secure Boot and whether the kernel lets you hibernate, the sleep mode, swap, the swap file's SELinux label and `resume_offset=`, NVIDIA's sleep services and video memory setting, and what went wrong with sleep the last time the computer was on. It only reads.
+- `scripts/setup-hibernate.sh` with no arguments now only checks. `--dry-run` lists every step, `sudo … --apply` does them and prints how to undo them. It stops before changing anything while Secure Boot keeps the kernel from hibernating. `sync.sh` never runs it.
+
+### Photo Booth and MK Notes
+- **Photo Booth is simpler and faster.** One photo or a 4-photo strip, Auto (2 or 3 s apart) or Pose (each shot when you press), with a countdown ring, Retake Last and Retake All. Five frames, twelve looks, caption and date only if you ask. The face effects, the badges and the footer on saved pictures are gone. The preview works from a small copy on its own threads; only the shot itself is full size.
+- **Pictures in a note never land on each other.** Trailing empty lines were cut off when a note was saved, and every picture anchored to them fell onto the last line. Each picture now keeps its own place and page, is drawn smaller rather than cut off in a narrow window, and exports to the same PDF page. Notes saved before are repaired as they open. A selected picture moves with the arrow keys and goes with Delete.
+
 ### GNOME, polished for every day
 - **One island.** Click anywhere on the centre capsule and it opens with three tabs: Island (dial, player, six buttons), Calendar (month and that day's tasks) and Notifications (with recent copies). Nothing overlaps, and what Quick Settings already has isn't repeated. Covers and titles slide and fade as the song changes.
 - **Quick Settings reads at a glance:** matte dark tiles when off, solid with white text when on. Night Light's warmth moved into its own menu; the loose slider is gone.

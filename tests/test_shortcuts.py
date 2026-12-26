@@ -35,6 +35,14 @@ class Shortcuts(unittest.TestCase):
     def test_super_l_only_locks(self):
         self.assertEqual(bindings()["<super>l"], ["org.gnome.settings-daemon.plugins.media-keys screensaver"])
 
+    def test_the_same_essentials(self):
+        rows = (REPO / "extensions/mk-shell-engine@mehulk/modules/shortcutRows.js").read_text()
+        block = rows[rows.index("export const ESSENTIALS = ["):]
+        shell = re.findall(r"^    \['([^']+)', ", block[:block.index("\n];")], re.M)
+        window = (REPO / "lib/mkworkstation/__init__.py").read_text()
+        block = window[window.index("ESSENTIALS = ["):]
+        self.assertEqual(shell, re.findall(r'"([^"]+)"', block[:block.index("]")]))
+
     def test_the_page_matches(self):
         done = subprocess.run([sys.executable, REPO / "scripts/make-keybindings.py", "--check"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)

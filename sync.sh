@@ -38,8 +38,7 @@ check_deps() {
 #   --dry-run    print what this sync would apply (config.json, preset, launchers) and change nothing
 #   --profile P  auto | legion | generic: which hardware profile's desktop parts (default: config.json)
 #   --apply-preset NAME  switch the shell look to a preset (mac-glass | hypr-minimal | fedora-clean) now, even on an update
-#   --gestures windows   touchpad: 3-finger left/right switch windows, 3-finger up Overview, 4-finger left/right desktops,
-#                        4-finger pinch Show Desktop (the Windows 11 layout; also the fresh-install default)
+#   --gestures NAME      a preset for 3 and 4 fingers on the touchpad: mk (the default), windows or mac
 #   --reset-panel        put the top bar's settings back to the preset's values (nothing else of yours changes)
 #   --skip-apps  leave MK's app launchers out of the app grid this run (tools still install)
 RESET_DEFAULTS=0
@@ -260,8 +259,7 @@ if (( ! FRESH )); then
 fi
 # The extensions MK uses (a fresh install or --reset-defaults turns these on, beside your own)
 CURATED_EXTENSIONS=(mk-shell-engine@mehulk mk-indicator@mehulk wack-sonoma-lockscreen@rinzler69-wastaken.github.com
-    caffeine@patapon.info text-extractor@imshaaz21.github.com
-    touchpad-gesture-customization@coooolapps.com)
+    caffeine@patapon.info text-extractor@imshaaz21.github.com)
 # Extensions that do what the engine already does (dock, blur, minimize/close effects). Running two
 # of them on the same actors is the classic source of stuck docks and blank frames, so every sync
 # takes them off (the engine stands aside for them anyway: modules/conflicts.js).
@@ -936,6 +934,18 @@ fi
 # Every sync (fresh or update): the conflicting extensions stay off, switched off through GNOME's own lists
 gsettings_remove org.gnome.shell enabled-extensions "${CONFLICTING_EXTENSIONS[@]}"
 gsettings_append org.gnome.shell disabled-extensions "${CONFLICTING_EXTENSIONS[@]}"
+# Touchpad gestures are the engine's own now (modules/gestures.js; its default is the layout MK had set up in
+# Touchpad Gesture Customization). That extension goes off once, so the two don't answer the same swipe. Switch
+# it on again and it stays on: the engine leaves every gesture to it while it runs.
+GESTURES_MOVED="$HOME/.config/mk-workstation/.gestures-moved"
+if [[ ! -f "$GESTURES_MOVED" ]] || (( RESET_DEFAULTS )); then
+    TGC=touchpad-gesture-customization@coooolapps.com
+    if [[ "$(gsettings get org.gnome.shell enabled-extensions)" == *"'$TGC'"* ]]; then
+        gsettings_remove org.gnome.shell enabled-extensions "$TGC"
+        echo "    [+] Touchpad gestures: MK's own from now on (MK Settings › Touchpad Gestures); $TGC is off, and yours to switch back on"
+    fi
+    date -Iseconds > "$GESTURES_MOVED"
+fi
 if [[ -d "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io" ]]; then
     gnome-extensions uninstall macos-dock@vinnytherobot.github.io 2>/dev/null \
         || rm -rf "$HOME/.local/share/gnome-shell/extensions/macos-dock@vinnytherobot.github.io"
@@ -1214,21 +1224,17 @@ fi
 # shortcuts.conf wins, then Super+L's lock, then config/shortcuts.conf; your own command shortcuts stay.
 PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation fix-shortcuts || echo "    [!] Couldn't check the shortcuts for clashes"
 
-# --gestures windows: the Windows 11 touchpad layout, written key by key to Touchpad Gesture
-# Customization (the only gesture extension MK runs; Gesturify is kept off because two of them fight
-# over the same touches). 3-finger up opens the Overview and down closes it; Show Desktop is the
-# 4-finger pinch (this extension has no 3-finger-down Show Desktop).
-if [[ "$GESTURES" == windows ]]; then
-    TGC=touchpad-gesture-customization@coooolapps.com TGC_SCHEMA=org.gnome.shell.extensions.touchpad-gesture-customization
-    ext_set "$TGC" "$TGC_SCHEMA" horizontal-swipe-3-fingers-gesture "'WINDOW_SWITCHING'"
-    ext_set "$TGC" "$TGC_SCHEMA" vertical-swipe-3-fingers-gesture "'OVERVIEW_NAVIGATION'"
-    ext_set "$TGC" "$TGC_SCHEMA" horizontal-swipe-4-fingers-gesture "'WORKSPACE_SWITCHING'"
-    ext_set "$TGC" "$TGC_SCHEMA" vertical-swipe-4-fingers-gesture "'WINDOW_MANIPULATION'"
-    ext_set "$TGC" "$TGC_SCHEMA" pinch-4-finger-gesture "'SHOW_DESKTOP'"
-    ext_set "$TGC" "$TGC_SCHEMA" alttab-all-workspaces true
-    echo "    [+] Touchpad gestures: Windows 11 layout"
-elif [[ -n "$GESTURES" ]]; then
-    echo "[-] --gestures: windows" >&2
+# --gestures NAME: a preset for 3 and 4 fingers on the touchpad (the engine's modules/gestures.js). Any other
+# sync leaves them as you set them in MK Settings › Touchpad Gestures.
+if [[ -n "$GESTURES" ]]; then
+    if plan=$(PYTHONPATH="$MK_SHARE/lib" python3 -m mkworkstation.gestures --plan "$GESTURES" 2> /dev/null); then
+        while IFS=$'\t' read -r key action; do
+            ext_set "$MK_ENGINE" org.gnome.shell.extensions.mk-shell-engine "$key" "'$action'"
+        done <<< "$plan"
+        echo "    [+] Touchpad gestures: the $GESTURES preset"
+    else
+        echo "[-] --gestures: mk, windows or mac" >&2
+    fi
 fi
 
 # Super+D shows the desktop (the engine's showDesktop.js handles it per workspace). Set on every sync, and

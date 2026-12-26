@@ -41,7 +41,7 @@ Two rules shape the code:
 | :--- | :--- | :--- |
 | 0 | Snapshot all GNOME settings (`mk restore` undoes the sync); the first one is kept forever as `original-dconf.ini` | `~/.config/mk-workstation/backups/` |
 | 1 | Copy `bin/*` to `~/.local/bin`; copy `lib/` and `config/` to `~/.local/share/mk-workstation/`; install the update-check and reminder timers; retire old login hacks | `bin/`, `lib/`, `config/` |
-| 2 | Refresh MK's three extensions and compile every extension's schemas; on a fresh install (no `~/.config/mk-workstation/.initialized`, or `--reset-defaults`) also install the three third-party ones from extensions.gnome.org and add MK's six to the extensions you have on; steps 3 to 7 (desktop settings) run on a fresh install only, and step 9 adds only new shortcuts on an update | `config/enabled-extensions.txt` |
+| 2 | Refresh MK's three extensions and compile every extension's schemas; on a fresh install (no `~/.config/mk-workstation/.initialized`, or `--reset-defaults`) also install the two third-party ones from extensions.gnome.org and add MK's five to the extensions you have on; steps 3 to 7 (desktop settings) run on a fresh install only, and step 9 adds only new shortcuts on an update | `config/enabled-extensions.txt` |
 | 3–7 | Window, workspace, Files, touchpad and animation settings | inline in `sync.sh` |
 | 7b | Load each extension's saved settings | `config/extension-settings/*.dconf` |
 | 8 | Dialog styling | inline CSS |
@@ -70,12 +70,12 @@ you can run `./bin/show-shortcuts` straight from a clone while hacking.
 
 | App | Toolkit | Data |
 | :--- | :--- | :--- |
-| `show-shortcuts` (Super+/ › Change…) | GTK4 + libadwaita | Reads GNOME live and rebuilds whenever any keybinding schema, custom shortcut, extension list or the overrides file changes |
+| `show-shortcuts` (Super+/ › More…) | GTK4 + libadwaita | Reads GNOME live and rebuilds whenever any keybinding schema, custom shortcut, extension list or the overrides file changes |
 | `mk-companion` (Super+Shift+N) | GTK4 + libadwaita | `~/.local/share/mk-workstation/companion.json`; merges items added by `mk note/task` while open |
 | `mk-screensaver` | GTK4 + cairo (`lib/mkworkstation/scenes.py`) | Mutter IdleMonitor `AddIdleWatch`; skips when an idle inhibitor (video, call) or the focus timer is active; full-screen window, 30 fps |
 | `mk-timer` | GTK4 + libadwaita + cairo | `~/.config/mk-workstation/timer.conf`; a marker file guarantees notifications are restored after focus mode |
 | `mk-reminders` | none | Run each minute by `mk-reminders.timer`; writes only `reminders-state.json` |
-| `camera-controls` | GTK 4, GStreamer, Pillow, Pango/cairo | Photo Booth: live webcam with looks (`photo.py`), badges, stamps (`decals.py`) and captions; ratios and full-image fit; v4l2 controls (`v4l2-ctl`) |
+| `camera-controls` | GTK 4, GStreamer, Pillow, Pango/cairo | Photo Booth: live webcam with looks and frames (`photo.py`), stamps (`decals.py`) and captions; preview and full-size shots on their own threads; v4l2 controls (`v4l2-ctl`) |
 
 Each GTK app above is a single-instance `Adw.Application`: launching it again
 brings the existing window forward.

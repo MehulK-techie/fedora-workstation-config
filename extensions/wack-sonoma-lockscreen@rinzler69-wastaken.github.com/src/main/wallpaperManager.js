@@ -4,7 +4,6 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { PROMPT_BLUR_RADIUS, BACKGROUND_BLURRING_BRIGHTNESS } from './constants.js';
 import { resolveSlideshowXml } from './wallpaperUtils.js';
 
 export class WallpaperManager {
@@ -13,6 +12,32 @@ export class WallpaperManager {
         this.customWallpaperOverlay = null;
         this._updateSeq = 0;
         this._refreshId = 0;
+        this._covered = false;
+    }
+
+    // MK: a still picture of its own? (else the desktop's wallpaper, GNOME's own way)
+    get enabled() {
+        const settings = this._extension._settings;
+        return Boolean(settings) && !settings.get_boolean('wallpaper-sync-mode') &&
+            (settings.get_string('lockscreen-wallpaper-path') !== '' ||
+             settings.get_value('lockscreen-wallpaper-monitors').n_children() > 0);
+    }
+
+    // MK: the video plays (true): the still picture dissolves into it, and is back at once when
+    // the video goes (the screen off, the computer asleep, a video that wouldn't start)
+    setCovered(covered) {
+        this._covered = covered;
+        const overlay = this.customWallpaperOverlay;
+        if (!overlay)
+            return;
+        overlay.remove_all_transitions();
+        overlay.visible = true;
+        if (covered) {
+            overlay.ease({ opacity: 0, duration: 350, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => (overlay.visible = false) });
+        } else {
+            overlay.opacity = 255;
+        }
     }
 
     /**
@@ -61,7 +86,7 @@ export class WallpaperManager {
         const seq = ++this._updateSeq;
         this._stopRefresh();
 
-        const enabled = this._extension._settings?.get_boolean('lockscreen-wallpaper-enable') ?? false;
+        const enabled = this.enabled;
         const monitors = Main.layoutManager.monitors;
         const images = enabled
             ? await Promise.all(monitors.map(m => this._resolveDisplayImage(this.getPathForMonitor(m.index))))
@@ -99,12 +124,8 @@ export class WallpaperManager {
                 dialog.set_child_above_sibling(this.customWallpaperOverlay, dialog._backgroundGroup);
 
             const progress = dialog._adjustment?.value ?? 0;
-            const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-            const isCupertino = this._extension._lockscreenMode === 'cupertino';
-            this.setCustomWallpaperBlur(
-                isCupertino ? 0 : PROMPT_BLUR_RADIUS * scaleFactor * progress,
-                isCupertino ? 1.0 : 1.0 - (1.0 - BACKGROUND_BLURRING_BRIGHTNESS) * progress
-            );
+            const { radius, brightness } = this._extension.backdrop(progress);
+            this.setCustomWallpaperBlur(radius, brightness);
         }
 
         this.customWallpaperOverlay.get_children().forEach((widget, i) => {
@@ -115,8 +136,8 @@ export class WallpaperManager {
                 widget.set_style(`background-image: url("${uri}"); background-size: cover; background-position: center; background-repeat: no-repeat;`);
             }
         });
-        this.customWallpaperOverlay.opacity = 255;
-        this.customWallpaperOverlay.visible = true;
+        this.customWallpaperOverlay.opacity = this._covered ? 0 : 255;
+        this.customWallpaperOverlay.visible = !this._covered;
 
         const changes = images.map(img => img?.nextChangeSec).filter(sec => sec != null);
         if (changes.length > 0)

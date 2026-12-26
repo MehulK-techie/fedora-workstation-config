@@ -52,7 +52,8 @@ them live and lets you change any of them. Your changes go to
 
 | Action | Keys |
 | :--- | :--- |
-| Control card: dial, player, switches | Super+I |
+| Dynamic Island: dial, player, quick actions | Super+I |
+| Next set of quick actions (in the island) | Super+Alt+I |
 | Previous track (one press, one skip) | Previous track key |
 | Next track (one press, one skip) | Next track key |
 
@@ -120,14 +121,18 @@ them live and lets you change any of them. Your changes go to
 
 ## Touchpad gestures
 
+As MK sets them; each can be changed in MK Settings › Touchpad Gestures.
+
 | Gesture | Does |
 | :--- | :--- |
-| 3 fingers ←/→ | Window switcher: swipe through every window (same finger travel per window) |
-| 4 fingers ←/→ | Switch desktop |
 | 3 fingers ↑ | Overview |
-| 4 fingers ↑/↓ | Maximize / restore |
-| 3-finger pinch | Volume |
-| 4-finger pinch | Show the desktop (pinch again to bring windows back) |
+| 3 fingers ↓ | Show the desktop, and again: the windows back |
+| 3 fingers ←/→ | Window switcher: the same finger travel for every window |
+| 4 fingers ←/→ | Switch desktop |
+| 4 fingers ↑ | Maximize or restore |
+| 4 fingers ↓ | Minimize |
+| 3 fingers, pinch or spread | Volume down or up |
+| 4 fingers, pinch or spread | Show the desktop |
 | 2 fingers ←/→ in Firefox or Zen | Back / forward |
 | Pinch in Firefox or Zen | Zoom the page |
 

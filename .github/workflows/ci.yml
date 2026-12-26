@@ -41,7 +41,7 @@ jobs:
             python3-gobject python3-cairo python3-numpy python3-pillow python3-pynacl gtk4 libadwaita \
             gstreamer1-plugins-base gstreamer1-plugins-good \
             gnome-shell gnome-settings-daemon nautilus dconf dbus-daemon glib2-devel mesa-dri-drivers \
-            xorg-x11-server-Xvfb xorg-x11-xauth adwaita-icon-theme liberation-fonts poppler-utils
+            xorg-x11-server-Xvfb xorg-x11-xauth adwaita-icon-theme liberation-fonts poppler-utils mpv
       - uses: actions/checkout@v4
       - name: Windows
         run: ./scripts/verify.sh --only --gui

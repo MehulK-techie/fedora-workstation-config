@@ -13,6 +13,7 @@ import { getClockTintColor, getHintTextStyle } from './colorUtils.js';
 const shellGettext = Gettext.domain('gnome-shell').gettext.bind(Gettext.domain('gnome-shell'));
 
 const CLOCK_WEIGHTS = {
+    thin: 200,
     light: 300,
     regular: 400,
     medium: 500,

@@ -12,6 +12,7 @@
     "appSwitcher": true,
     "snip": true,
     "mediaKeys": true,
+    "touchpadGestures": true,
     "windowAnimations": true,
     "workspaceFlow": true,
     "dynamicIsland": true,

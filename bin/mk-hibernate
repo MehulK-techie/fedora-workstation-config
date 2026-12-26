@@ -11,7 +11,7 @@
 #                             battery what's in memory is lost (a notification says so).
 #   mk-hibernate --check    what logind allows here (no sleeping)
 #
-# Real hibernation is set up once with  sudo scripts/setup-hibernate.sh  (it can't
+# Real hibernation is set up once with  sudo scripts/setup-hibernate.sh --apply  (it can't
 # work while Secure Boot keeps the kernel locked down).
 # Attempts are logged to ~/.cache/mk-hibernate.log.
 set -uo pipefail
@@ -42,7 +42,7 @@ if [[ "${1:-}" == "--check" ]]; then
     printf 'Suspend, then hibernate:   %s\n' "$(can CanSuspendThenHibernate)"
     printf 'Hybrid sleep:              %s\n' "$(can CanHybridSleep)"
     printf 'Sleep (RAM):               %s\n' "$(can CanSuspend)"
-    grep -q 'resume=' /proc/cmdline || echo "No resume= on the kernel command line (sudo scripts/setup-hibernate.sh)."
+    grep -q 'resume=' /proc/cmdline || echo "No resume= on the kernel command line (see scripts/setup-hibernate.sh --check)."
     lockdown && echo "Kernel lockdown is on (Secure Boot): the kernel refuses to hibernate while it is."
     if disk_ready; then
         echo "The Hibernate buttons hibernate to disk."
@@ -54,7 +54,7 @@ fi
 
 sync
 loginctl lock-session 2>/dev/null || true
-sleep 0.4                          # (the lock screen up, the live wallpaper paused, before going down)
+sleep 0.4                          # (the lock screen up, the video closed, before going down)
 
 if disk_ready; then
     log "systemctl hibernate"

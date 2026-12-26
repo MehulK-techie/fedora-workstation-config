@@ -5,6 +5,8 @@ import base64
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -16,8 +18,10 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).parent))
-from session import BINARY, UUIDS, Shell  # noqa: E402
+from session import BINARY, UUIDS, WALLPAPER, Shell  # noqa: E402
 
 HERE = Path(__file__).parent
 ENGINE, INDICATOR = UUIDS
@@ -430,7 +434,8 @@ def check_control_card():
         ok(s.js(level) > 0.98 and s.js(f"{card}._drag === null"), f"dragged past the end it isn't at 100 %: {s.js(level)}")
         # the switches
         dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'})"
-        quiet_button = f"{card}._switches[3].button"
+        s.run(f"{card}._settings.set_string('island-profile', 'Chill'); await sleep(300);")
+        quiet_button = f"{card}._switches.find(x => x.id === 'quiet').button"
         ok(not s.js(f"{quiet_button}.has_style_pseudo_class('checked')"), "Quiet is lit while notifications are on")
         s.point(*middle(s, quiet_button), click=1)
         s.wait(f"!{dnd}.get_boolean('show-banners') && {quiet_button}.has_style_pseudo_class('checked')", 3)
@@ -479,6 +484,134 @@ def check_control_card():
         s.wait(f"!{big} && {tiny}", 3)
         player.kill()
         s.wait(f"!{tiny}", 4)
+        quiet(s)
+
+
+def check_island_keys():
+    """The island by keyboard only: Super+I opens and closes it with the keyboard inside, Tab goes round its zones, arrows
+    move and turn, Enter presses, T and the pill change the set of actions, Esc gives the keyboard back to the window.
+    It opens and closes smoothly, turns round halfway, and never leaves anything over the desktop."""
+    card, deck, level = "Main.panel._mkControlCard", "Main.panel._mkDeck", "Main.brightnessManager.globalScale.value"
+    opened, closed = f"{card}.isOpen && Main.modalCount === 1", f"!{card}.isOpen && Main.modalCount === 0"
+    box = f"{deck}.menu.actor"
+    focus = f"(f => f === {card}._dial ? 'dial' : f === {card}._seek ? 'seek' : f?.accessible_name ?? '')(global.stage.get_key_focus())"
+
+    def tools(home):
+        for name in ("mk-notes", "mine"):
+            path = home / f".local/bin/{name}"
+            path.write_text(f'#!/bin/sh\necho "$@" > "{home}/{name}.ran"\n')
+            path.chmod(0o755)
+
+    with Shell(setup=tools) as s:
+        s.run((HERE / "backlight.js").read_text())
+        s.run(f"St.Settings.get().uninhibit_animations(); {level} = 0.5; await sleep(200);")
+        s.window("Alpha")
+        window = s.js("global.display.focus_window.get_title()")
+        s.player(title="After Dark")
+        s.wait("Main.panel._mkNowPlaying.actor.visible")
+        # open: it comes in from just above, a little smaller, and lands whole (slowed down: a loaded machine may draw no
+        # frame at all within the real 180 ms)
+        s.run(f"""St.Settings.get().slow_down_factor = 4; globalThis.__seen = []; const a = {box}, note = () => __seen.push([a.scale_x, a.translation_y, a.opacity]);
+            globalThis.__seenId = a.connect('notify::opacity', note);""")
+        s.key("super+i")
+        s.wait(opened)
+        s.wait(f"{box}.scale_x === 1 && {box}.opacity === 255 && {box}.translation_y === 0", 3)
+        seen = s.js("__seen")
+        ok(any(0.95 < x < 0.999 and -8.1 < y < 0 and 0 < o < 255 for x, y, o in seen), f"it doesn't glide open: {seen[:8]}")
+        s.run(f"St.Settings.get().slow_down_factor = 1; {box}.disconnect(__seenId); await sleep(150);")
+        ok(s.js(focus) == "dial", f"the keyboard isn't on the dial: {s.js(focus)}")
+        # the dial
+        s.key("2")
+        s.key("right")
+        ok(abs(s.js(level) - 0.55) < 0.011, f"Right: {s.js(level)}")
+        s.key("shift+right")
+        ok(abs(s.js(level) - 0.56) < 0.006, f"Shift+Right: {s.js(level)}")
+        s.key("down")
+        ok(s.js(f"{card}._caption.text") == "Song", "Down isn't the next thing the dial turns")
+        # the player
+        s.key("tab")
+        ok(s.js(focus) == "Pause", f"Tab from the dial: {s.js(focus)}")
+        s.key("up")
+        ok(s.js(focus) == "seek", f"Up from the buttons: {s.js(focus)}")
+        s.wait(f"{card}._position === 30000000", 4)
+        # (with an answer still on its way: where the song was before the seek must not pull the bar back)
+        s.run(f"""const src = Main.panel._mkMediaSource;
+            src.position = cb => {{ globalThis.__late = cb; }}; {card}._askPosition(); delete src.position;""")
+        s.key("right")
+        s.run("__late(30000000);")
+        ok(s.js(f"{card}._position") == 35000000, f"a late answer undid the seek: {s.js(f'{card}._position')}")
+        s.run(f"{card}._askPosition(); await sleep(200);")
+        ok(s.js(f"{card}._position") == 35000000, "the player didn't seek")
+        s.key("down")
+        s.key("left")
+        ok(s.js(focus) == "Previous", f"Down and Left from the seek bar: {s.js(focus)}")
+        s.key("right")
+        s.key("enter")
+        s.wait(f"{card}._play.accessible_name === 'Play'", 3)
+        # the actions: arrows between them, Enter presses
+        s.key("tab")
+        ok(s.js(focus) == "Snip", f"Tab from the player: {s.js(focus)}")
+        s.key("right")
+        s.key("down")
+        ok(s.js(focus) == "Quick Note", f"Right and Down: {s.js(focus)}")
+        # the header: the tabs and the pill
+        s.key("tab")
+        ok(s.js(focus) == "Island", f"Tab from the actions: {s.js(focus)}")
+        for _ in range(3):
+            s.key("right")
+        s.key("enter")
+        s.wait(f"{card}._pill._mkLabel.text === 'Study' && {card}._switches[3].id === 'exam'", 2)
+        s.key("tab")
+        ok(s.js(focus) == "dial", f"Tab from the header: {s.js(focus)}")
+        s.key("t")
+        s.wait(f"{card}._pill._mkLabel.text === 'Chill'", 2)
+        s.run("await sleep(250);")
+        dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'}).get_boolean('show-banners')"
+        s.key("shift+tab")
+        s.key("shift+tab")
+        ok(s.js(focus) == "Shuffle", f"Shift+Tab twice: {s.js(focus)}")
+        s.key("right")
+        s.key("space")
+        s.wait(f"!{dnd} && {card}._switches[1].button.has_style_pseudo_class('checked')", 2)
+        s.key("space")
+        s.wait(dnd, 2)
+        # the other tabs and back
+        s.key("bracketright")
+        s.wait(f"{deck}.tab === 'calendar'", 2)
+        s.key("bracketleft")
+        s.wait(f"{deck}.tab === 'controls' && {focus} === 'dial'", 2)
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/island.png")
+        # an action of your own closes the island and runs
+        mine = "[['Mine', ['command:Mine|~/.local/bin/mine \"one two\"', 'gone', 'note']]]"
+        s.run(f"{card}._settings.set_value('island-profiles', new GLib.Variant('a(sas)', {mine})); await sleep(250);")
+        ok(s.js(f"{card}._switches.map(x => x.name)") == ["Mine", "Quick Note", "", "", "", ""], "your own set isn't shown")
+        s.key("tab")
+        s.key("tab")
+        s.key("enter")
+        s.wait(closed, 3)
+        wait(lambda: (s.home / "mine.ran").exists(), "your own command didn't run")
+        ok((s.home / "mine.ran").read_text().strip() == "one two", "its words were split")
+        # Esc: the window has the keyboard again
+        s.key("super+i")
+        s.wait(opened)
+        s.key("esc")
+        s.wait(closed)
+        s.wait(f"global.display.focus_window?.get_title() === '{window}' && global.stage.get_key_focus() === null", 3)
+        # fast on and off, then nothing is left that takes a click
+        for _ in range(9):
+            s.key("super+i")
+        s.run("await sleep(500);")
+        if s.js(f"{card}.isOpen"):
+            s.key("super+i")
+        s.wait(f"{closed} && !{box}.visible", 3)
+        s.key("super+i")
+        s.wait(opened)
+        s.key("super+i")
+        s.wait(closed)
+        s.wait(f"!{box}.visible", 2)
+        ok(not s.js(f"{box}.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, 960, 200))"), "something is still over the desktop")
         quiet(s)
 
 
@@ -548,56 +681,111 @@ def check_island_tabs():
 
 
 def check_shortcuts_list():
-    """Super+/ lists the keys as they are now, in five groups, finds one by typing, marks a clash, and lets go of everything."""
+    """Super+/ opens on a few essentials, has the rest in tabs, finds any by typing, changes a key in its row, and lets go of everything."""
     hud = f"Main.extensionManager.lookup('{ENGINE}').stateObj._hud"
-    seen = f"{hud}._lines.filter(l => l.actor.visible).map(l => l.row.label + ' = ' + l.row.keys.join(', '))"
+    seen = f"{hud}._lines.map(l => l.label + ' = ' + l.keys[0])"
     wm = "new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'})"
     opened, closed = f"{hud}.isOpen && Main.modalCount === 1", f"!{hud}.isOpen && Main.modalCount === 0"
+    tab = f"{hud}._tab"
 
     def names(home):
         folder = home / ".local/share/mk-workstation/config"
         folder.mkdir(parents=True)
         (folder / "shortcuts.conf").write_text((HERE.parent.parent / "config/shortcuts.conf").read_text())
-        editor = home / ".local/bin/show-shortcuts"
-        editor.write_text(f'#!/bin/sh\necho "$@" > "{home}/asked"\n')
-        editor.chmod(0o755)
+        shutil.copytree(HERE.parent.parent / "lib", home / ".local/share/mk-workstation/lib", ignore=shutil.ignore_patterns("__pycache__"))
+        bin_dir = home / ".local/bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        (bin_dir / "show-shortcuts").write_text(f'#!/bin/sh\necho "$@" > "{home}/asked"\n')
+        (bin_dir / "python3").write_text(f'#!/bin/sh\nunset GI_TYPELIB_PATH\nexec {sys.executable} "$@"\n')      # (a shell from nix leaks its own)
+        for tool in ("show-shortcuts", "python3"):
+            (bin_dir / tool).chmod(0o755)
 
-    with Shell(setup=names) as s:
+    def shot(s, name):
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/{name}.png")
+
+    media = "org/gnome/settings-daemon/plugins/media-keys"
+    custom = {i: f"/{media}/custom-keybindings/mk-{i}/" for i in ("terminal", "gone")}
+    settings = {media: {"custom-keybindings": str(list(custom.values()))},
+                custom["terminal"][1:-1]: {"name": "'Terminal'", "command": "'/bin/sh'", "binding": "'<Control><Alt>t'"},
+                custom["gone"][1:-1]: {"name": "'Gone'", "command": "'~/.local/bin/not-here --now'", "binding": "'<Super>F7'"}}
+    with Shell(setup=names, settings=settings) as s:
         s.window("Alpha")
         s.key("super+slash")
         s.wait(opened, 3)
         lines = s.js(seen)
-        for line in ("Control card: dial, player, switches = Super I", "Shuffle the wallpaper = Super Shift W",
-                     "In the clipboard: pin = P", "In the island: mute = M"):
-            ok(line in lines, f"{line} isn't in the list")
-        ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")
-        ok(s.js(f"new Set({hud}._lines.map(l => l.title.text)).size") == 5, "not five groups")
-        cut = s.js(f"{hud}._lines.filter(l => l.actor.width > l.actor.get_parent().width || l.actor.get_first_child().width < 90)"
-                   ".map(l => l.row.label)")
-        if os.environ.get("MK_SHOTS"):
-            s.run("await sleep(300);")
-            s.shot(f"{os.environ['MK_SHOTS']}/keys.png")
-        ok(not cut, f"cut short: {cut}")
-        # a click on a key: MK Shortcuts, at that action
-        s.point(*middle(s, f"{hud}._lines.find(l => l.row.label.startsWith('Close window')).actor"), click=1)
-        s.wait(closed, 3)
-        wait(lambda: (s.home / "asked").exists(), "a click on a key opened nothing")
-        ok((s.home / "asked").read_text().strip() == "--edit org.gnome.desktop.wm.keybindings close", (s.home / "asked").read_text())
-        s.key("super+slash")
-        s.wait(opened, 3)
+        ok(10 <= len(lines) <= 15, f"{len(lines)} rows at first: {lines}")
+        ok(lines[0] == "Command palette = Super Space" and "Terminal = Ctrl Alt T" in lines, lines)
+        ok(s.js(f"{hud}._scroll.vadjustment.upper <= {hud}._scroll.vadjustment.page_size"), "the essentials need scrolling")
+        ok(s.js(f"{hud}._lines.every(l => l.actor.width > 380 && l.actor.width < 480)"), "the columns aren't even")
+        shot(s, "keys")
+        height = s.js(f"{hud}._panel.height")
+        # Tab, arrows in the empty search, and a click: the tabs
+        s.key("tab")
+        ok(s.js(tab) == "island" and "Dynamic Island = Super I" in s.js(seen) and "Mute = M" in s.js(seen), s.js(seen))
+        s.key("right")
+        ok(s.js(tab) == "windows" and "Go to workspace 1 = Super Home" in s.js(seen) and "Overview = 3 fingers ↑" in s.js(seen), s.js(seen))
+        shot(s, "keys-windows")
+        s.key("shift+tab")
+        s.key("left")
+        ok(s.js(tab) == "essentials", "no way back")
+        s.point(*middle(s, f"{hud}._pills.get('shots')"), click=1)
+        ok(s.js(tab) == "shots" and "Pin = P" in s.js(seen), s.js(seen))
+        s.point(*middle(s, f"{hud}._pills.get('all')"), click=1)
+        every = s.js(seen)
+        ok(len(every) > 50 and s.js(f"{hud}._panel.height") == height, f"{len(every)} rows, {height} px tall, then {s.js(f'{hud}._panel.height')}")
+        wait(lambda: not any("Gone" in line for line in s.js(seen)), "a program that isn't there is listed")
+        ok(not any(line.startswith(("Snap left half", "Center window")) for line in every), "keys of an extension that's off are listed")
+        shot(s, "keys-all")
+        # typing searches everything; Esc empties it, then closes
+        s.point(*middle(s, f"{hud}._pills.get('essentials')"), click=1)
         for key in "shuffle":
             s.key(key)
         ok(s.js(seen) == ["Shuffle the wallpaper = Super Shift W"], f"typing shuffle: {s.js(seen)}")
+        s.key("esc")
+        ok(s.js(opened) and s.js(f"{hud}._lines.length") == len(lines), "Esc didn't empty the search first")
+        # the arrows go round the rows, Enter asks for a key right there
+        s.key("down")
+        s.key("right")
+        s.key("down")
+        ok(s.js(f"{hud}._lines.findIndex(l => l.actor.has_key_focus())") == 3, "the arrows don't follow the columns")
+        s.key("up")
+        s.key("up")
+        ok(s.js(f"{hud}._entry.clutter_text.has_key_focus()"), "no way back up to the search")
+        s.point(*middle(s, f"{hud}._lines.find(l => l.label === 'Close window').actor"), click=1)
+        s.wait(f"!!{hud}._ask && Main.modalCount === 2", 3)
+        shot(s, "keys-ask")
+        s.key("super+i")                              # (taken: it says so, and opens no island)
+        ok(s.js("Main.modalCount") == 2 and "Dynamic Island" in s.js(f"{hud}._foot.text"), s.js(f"{hud}._foot.text"))
+        s.key("k")
+        ok(s.js(f"!!{hud}._ask"), "a letter alone was taken")
+        s.key("super+shift+F9")
+        s.wait(f"!{hud}._ask && {wm}.get_strv('close')[0] === '<Super><Shift>F9'", 10)
+        s.wait(f"{hud}._lines.some(l => l.label === 'Close window' && l.keys[0] === 'Super Shift F9')", 5)
+        ok("close" in (s.home / ".config/mk-workstation/shortcuts.conf").read_text(), "a sync would undo it")
+        s.key("slash")
+        s.key("BackSpace")
         s.key("super+slash")                          # (the key closes it too)
         s.wait(closed, 3)
+        ok(not (s.home / "asked").exists(), "it opened a window for that")
         # a key changed in Settings is the key it shows; two actions on it are marked
         s.run(f"{wm}.set_strv('close', ['<Super><Shift>w']);")
         s.key("super+slash")
         s.wait(opened, 3)
-        ok(s.js(f"{hud}._lines.filter(l => l.row.clash && l.row.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
+        ok(s.js(f"{hud}._all.filter(l => l.clash && l.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
         s.key("esc")
         s.wait(closed, 3)
-        s.run(f"{wm}.reset('close');")
+        # a module that's off has no keys to list; asking and then closing leaves nothing held
+        s.run(f"{hud}._settings.set_strv('disabled-modules', ['radialWheel']); await sleep(1500);")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        ok(not s.js(f"{hud}._all.some(l => l.id?.endsWith('radial-wheel'))"), "a key of a module that's off is listed")
+        s.key("down")
+        s.key("enter")
+        s.wait(f"!!{hud}._ask", 3)
+        s.run(f"{hud}.close();")
+        s.wait(closed, 3)
         s.key("super+slash")
         s.wait(opened, 3)
         s.point(20, 700, click=1)
@@ -756,7 +944,7 @@ def check_clipboard_clicks():
             ok(s.run(COPIED) == text, "a click on a card didn't copy it")
         ok(s.js(f"{CLIP}._items.map(i => i.id).join()") == "a,p,b", "picking an entry moved it, or a broken entry stayed")
         s.key("super+v")
-        s.point(*middle(s, f"{CLIP}._tabButtons[2][1]"), click=1)
+        s.point(*middle(s, f"{CLIP}._tabButtons[1][1]"), click=1)
         ok(s.js(f"{CLIP}._tab") == "images", "a click on a tab did nothing")
         s.key("super+v")
         s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (the key closes it too)
@@ -835,7 +1023,7 @@ def check_clipboard_keys():
         s.key("p")
         s.wait(f"{CLIP}._items.find(i => i.id === 't6').pinned", 2)
         # tabs
-        for tab in ("text", "images", "pinned", "all"):
+        for tab in ("images", "text", "pinned", "all"):
             s.key("tab")
             ok(s.js(f"{CLIP}._tab") == tab, f"Tab: {s.js(f'{CLIP}._tab')}, not {tab}")
         s.key("shift+tab")
@@ -857,13 +1045,21 @@ def check_clipboard_keys():
             s.key("BackSpace")
         s.run("await sleep(500);")
         ok(s.js(f"{CLIP}._items.length") == 31, "a key of the search pinned or deleted something")
-        # a picture larger, and Esc back to the list; then Esc closes
-        s.run(f"{CLIP}._preview({CLIP}._items.find(i => i.image));")
-        s.wait(f"{CLIP}._viewFile", 3)
-        view = s.js(f"{CLIP}._viewFile")
+        # E edits a text, Ctrl+Enter keeps it; Delete belongs to a search, Ctrl+Delete never does
+        s.run(f"{CLIP}._at = {CLIP}._shownItems.findIndex(i => i.id === 'b'); {CLIP}._mark(true);")
+        s.key("e")
+        s.wait(f"!!{CLIP}._editor", 2)
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(200);")
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-edit.png")
         s.key("esc")
-        ok(s.js(f"{CLIP}._shown && !{CLIP}._aside && {CLIP}._shownItems.length > 5"), "Esc on a picture isn't back to the list")
-        ok(not Path(view).exists(), "the preview's file stayed")
+        ok(s.js(f"{CLIP}._shown && !{CLIP}._editor"), "Esc in the editor isn't back to the list")
+        for key in ("n", "u", "m", "home", "delete"):
+            s.key(key)
+        ok(s.js(typed) == "um" and s.js(f"{CLIP}._items.length") == 31, "Delete in a search deleted an entry")
+        s.key("BackSpace")
+        s.key("ctrl+a")
+        s.key("BackSpace")
         s.key("esc")
         s.wait(closed, 3)
         # Enter and the digits copy, close, and go back to the window
@@ -881,6 +1077,109 @@ def check_clipboard_keys():
         s.wait(closed, 3)
         s.run("await sleep(400);")
         ok(s.run(COPIED) == second_text, "Enter isn't the current entry")
+        quiet(s)
+
+
+def check_clipboard_screenshots():
+    """A pile of screenshots into a document: the grid by keyboard, a large look, Shift+Enter pastes and stays, what's
+    pasted is marked, Delete is instant with an Undo, and pasted ones go together or by themselves; pinned ones stay."""
+    current, closed = f"{CLIP}._current()?.id", f"!{CLIP}._shown && Main.modalCount === 0"
+    names = [f"{n:08x}-0000-4000-8000-000000000000" for n in range(9)]
+    short = f"{CLIP}._shownItems.map(i => parseInt(i.id.slice(0, 8), 16)).join()"
+
+    def pile(home):
+        from PIL import Image
+        folder = home / ".cache/mk-workstation/clipboard"
+        folder.mkdir(parents=True)
+        items = []
+        for n, name in enumerate(names):
+            size = (640 + n, 400) if n % 2 else (400, 640 + n)
+            Image.new("RGB", size, (20 * n, 90, 200 - 20 * n)).save(folder / f"{name}.png")
+            items.append({"id": name, "image": str(folder / f"{name}.png"), "sum": hashlib.sha256((folder / f"{name}.png").read_bytes()).hexdigest(), "w": size[0], "h": size[1], "time": 1})
+        items[4]["pinned"] = True
+        items.append({"id": "words", "text": "some words", "time": 1})
+        (folder / "history.json").write_text(json.dumps(items))
+        stray = folder / "ffffffff-0000-4000-8000-000000000000.png"
+        stray.write_bytes(b"x")
+        os.utime(stray, (1, 1))
+
+    with Shell(setup=pile) as s:
+        folder, log = s.home / ".cache/mk-workstation/clipboard", s.home / "keys"
+        log.write_text("")
+        s.window("Alpha", "Document", str(log))
+        got = lambda: log.read_text().split("\n")[:-1]                       # noqa: E731
+        s.run("await sleep(500);")
+        ok(not (folder / "ffffffff-0000-4000-8000-000000000000.png").exists(), "a picture nobody has an entry for stayed")
+        s.wait(f"{CLIP}._thumbQueue.length === 0 && !{CLIP}._thumbBusy", 10)
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("tab")
+        s.wait(f"{CLIP}._tab === 'images'", 2)
+        ok(s.js(short) == "4,0,1,2,3,5,6,7,8", f"the grid: {s.js(short)}")
+        s.run("await sleep(300);")
+        rows = s.js(f"{CLIP}._rows.map(r => r.get_n_children())")
+        ok(rows == [3, 3, 3], f"not three to a row: {rows}")
+        panel = s.js(f"(p => [p.width, ...{CLIP}._rows.map(r => r.width)])({CLIP}._panel)")
+        ok(max(panel[1:]) <= panel[0] - 24, f"the grid is wider than the panel: {panel}")
+        if os.environ.get("MK_SHOTS"):
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-grid.png")
+        for key, there in (("right", 0), ("down", 3), ("left", 2), ("down", 6), ("down", 6), ("up", 2)):
+            s.key(key)
+            ok(s.js(current) == names[there], f"{key} in the grid: {s.js(current)}, not {there}")
+        # a large look: sharp, the next one with the arrows, Space back
+        s.key("space")
+        s.wait(f"{CLIP}._look.isOpen && {CLIP}._look.sharp", 4)
+        big = s.js(f"[{CLIP}._look._picture.width, {CLIP}._look._picture.height]")
+        ok(big == [400, 642], f"the large look is {big}")
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(200);")
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-look.png")
+        s.key("right")
+        s.wait(f"{CLIP}._look.isOpen && {CLIP}._look.item.id === '{names[3]}'", 2)
+        s.key("space")
+        ok(s.js(f"{CLIP}._shown && !{CLIP}._look.isOpen"), "Space isn't back to the list")
+        # Shift+Enter three times: three pastes, in order, and the panel still has the keyboard
+        for _ in range(3):
+            s.key("shift+enter")
+        wait(lambda: len(got()) >= 3, f"three pastes: {got()}", 6)
+        s.wait(f"{CLIP}._shown && Main.modalCount === 1 && !{CLIP}._pasting", 4)
+        ok(got() == ["v picture 643x400", "v picture 645x400", "v picture 400x646"], f"pasted {got()}")
+        ok(s.js(current) == names[7], f"it isn't on the next one: {s.js(current)}")
+        s.wait(f"{CLIP}._pastedPictures().length === 3 && {CLIP}._pastedButton.visible", 2)
+        # Delete: at once, on to the next, and back with Ctrl+Z; the file goes only after that
+        s.key("delete")
+        ok(s.js(short) == "4,0,1,2,3,5,6,8" and s.js(current) == names[8], f"Delete: {s.js(short)}, {s.js(current)}")
+        ok((folder / f"{names[7]}.png").exists() and s.js(f"{CLIP}._undoButton.visible"), "no way back")
+        s.key("ctrl+z")
+        ok(s.js(short) == "4,0,1,2,3,5,6,7,8" and s.js(current) == names[7], f"Ctrl+Z: {s.js(short)}")
+        # a pinned one that was pasted stays; every other pasted one goes
+        s.run(f"{CLIP}._items.find(i => i.id === '{names[4]}').pasted = 1;")
+        s.key("ctrl+shift+d")
+        ok(s.js(short) == "4,0,1,2,7,8", f"Ctrl+Shift+D: {s.js(short)}")
+        s.wait(f"{CLIP}._undo.length === 0 && !{CLIP}._undoButton.visible", 7)
+        wait(lambda: not (folder / f"{names[5]}.png").exists() and not (folder / f"{names[5]}-thumb.png").exists(), "its files stayed", 3)
+        ok((folder / f"{names[4]}.png").exists(), "the pinned one's file went")
+        # Alt+A: from now on a pasted one goes by itself; Enter pastes and closes
+        s.key("alt+a")
+        s.wait(f"{CLIP}._autoButton.has_style_pseudo_class('checked')", 2)
+        s.run(f"{CLIP}._at = 1; {CLIP}._mark(true);")
+        s.key("enter")
+        s.wait(closed, 3)
+        wait(lambda: len(got()) == 4, f"Enter didn't paste: {got()}", 4)
+        s.wait(f"!{CLIP}._items.some(i => i.id === '{names[0]}')", 3)
+        ok(json.loads((folder / "view.json").read_text())["autoRemove"] is True, "Alt+A isn't remembered")
+        ok(got()[-1] == "v picture 400x640", got())
+        # text stays, with a dot
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("tab")
+        s.wait(f"{CLIP}._tab === 'text'", 2)
+        s.key("shift+enter")
+        wait(lambda: got()[-1] == "v text some words", f"text: {got()}", 4)
+        s.wait(f"{CLIP}._items.find(i => i.id === 'words').pasted && Main.modalCount === 1", 3)
+        s.key("esc")
+        s.wait(closed, 3)
+        ok(len(got()) == 5, f"a key of the panel reached the window: {got()}")
         quiet(s)
 
 
@@ -1125,9 +1424,256 @@ def check_lock(extensions=UUIDS):
     return None
 
 
+def check_gestures():
+    """3 and 4 fingers: what's set happens, GNOME's own swipes stay GNOME's, and nothing is left behind."""
+    pad = "Main.extensionManager.lookup('" + ENGINE + "').stateObj._gestures"
+    with Shell() as s:
+        # (no touchpad here, and no made-up touchpad event in Clutter: these say what one would, to both listeners in turn)
+        s.run("""
+            const P = Clutter.TouchpadGesturePhase;
+            const gnome = [Main.overview._swipeTracker, Main.wm._workspaceAnimation._swipeTracker].map(t => t._touchpadGesture);
+            globalThis.__taken = 0;
+            globalThis.__send = (phase, n, dx, dy, scale = 0) => {
+                const event = {type: () => scale ? Clutter.EventType.TOUCHPAD_PINCH : Clutter.EventType.TOUCHPAD_SWIPE,
+                    get_gesture_phase: () => phase, get_touchpad_gesture_finger_count: () => n, get_time: () => Math.floor(GLib.get_monotonic_time() / 1000),
+                    get_coords: () => [900, 500], get_gesture_motion_delta_unaccelerated: () => [dx, dy], get_gesture_pinch_scale: () => scale};
+                if (%s && %s._onEvent(event) === Clutter.EVENT_STOP) {
+                    globalThis.__taken++;
+                    return;
+                }
+                gnome.forEach(g => g._handleEvent(global.stage, event));
+            };
+            globalThis.__swipe = async (n, dx, dy, end = P.END) => {
+                globalThis.__taken = 0;
+                __send(P.BEGIN, n, 0, 0);
+                for (let i = 0; i < 12; i++) {
+                    __send(P.UPDATE, n, dx / 12, dy / 12);
+                    await sleep(12);
+                }
+                if (end !== null)
+                    __send(end, n, 0, 0);
+                await sleep(500);
+            };
+            globalThis.__pinch = async (n, to) => {
+                __send(P.BEGIN, n, 0, 0, 1);
+                for (let i = 1; i <= 12; i++) {
+                    __send(P.UPDATE, n, 0, 0, 1 + (to - 1) * i / 12);
+                    await sleep(12);
+                }
+                __send(P.END, n, 0, 0, to);
+                await sleep(500);
+            };
+            globalThis.__pad = %s._settings;
+        """ % (pad, pad, pad))
+        swipe = lambda *a: s.run(f"await __swipe({', '.join(map(str, a))});")
+        focus = "global.display.focus_window?.title"
+        workspace = "global.workspace_manager.get_active_workspace_index()"
+        for name in ("Alpha", "Beta", "Gamma"):
+            s.window(name, name)
+        s.wait(f"{focus} === 'Gamma'")
+        # GNOME's own, under the fingers
+        swipe(3, 0, -300)
+        ok(s.js("Main.overview.visible") and s.js("__taken") == 0, "3 fingers up isn't GNOME's Overview any more")
+        swipe(3, 0, 300)
+        s.wait("!Main.overview.visible")
+        ok(s.js("__taken") == 0, "in the Overview a swipe isn't GNOME's")
+        s.run("global.workspace_manager.append_new_workspace(false, global.get_current_time()); await sleep(100);")
+        swipe(4, -400, 0)
+        ok(s.js(workspace) == 1 and s.js("__taken") == 0, f"4 fingers left: desktop {s.js(workspace)}")
+        swipe(4, 400, 0)
+        ok(s.js(workspace) == 0, "4 fingers right doesn't come back")
+        # the window switcher, and back off again
+        s.wait(f"{focus} === 'Gamma'")
+        swipe(3, 90, 0)
+        s.wait(f"{focus} === 'Alpha'")
+        ok(s.js("__taken") > 0 and s.js("Main.modalCount") == 0, "the switcher left its grab")
+        swipe(3, 60, 0, "Clutter.TouchpadGesturePhase.CANCEL")
+        ok(s.js(focus) == "Alpha" and s.js("Main.modalCount") == 0, "a cancelled swipe switched")
+        swipe(3, 40, 0, "null")
+        ok(s.js(f"!!{pad}._popup") and s.js("Main.modalCount") == 1, "no switcher under the fingers")
+        # a press of the keys of windows: up, down, and up again
+        swipe(4, 0, -90)
+        ok(s.js("Main.modalCount") == 0, "a gesture that never ended kept the switcher open")
+        ok(s.js("global.display.focus_window.is_maximized()"), "4 fingers up doesn't maximize")
+        swipe(4, 0, -90)
+        ok(not s.js("global.display.focus_window.is_maximized()"), "4 fingers up again doesn't restore")
+        swipe(4, 0, 90)
+        s.wait("global.get_window_actors().filter(a => a.meta_window.minimized).length === 1")
+        swipe(3, 0, 90)
+        s.wait("global.get_window_actors().every(a => a.meta_window.minimized)")
+        swipe(3, 0, 90)
+        s.wait("global.get_window_actors().filter(a => a.meta_window.minimized).length === 1")
+        # too short, or with two fingers, or five: nothing
+        swipe(3, 0, 20)
+        swipe(2, 0, 90)
+        swipe(5, 0, 90)
+        ok(s.js("global.get_window_actors().filter(a => a.meta_window.minimized).length") == 1, "a twitch showed the desktop")
+        # changed in the settings, at once
+        s.run("__pad.set_string('gesture-3-down', 'island'); __pad.set_string('gesture-3-up', 'nothing');")
+        swipe(3, 0, -300)
+        ok(not s.js("Main.overview.visible"), "'Nothing' opens the Overview")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run("__pad.set_boolean('gesture-natural-vertical', false);")
+        swipe(3, 0, -90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run("__pad.reset('gesture-natural-vertical'); __pad.set_string('gesture-3-down', 'clipboard');")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        # a shortcut and a command of your own
+        s.run("__pad.set_string('gesture-3-down', 'keys:<Super>i');")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run(f"__pad.set_string('gesture-3-down', 'command:Mark|touch {s.home}/swiped');")
+        swipe(3, 0, 90)
+        wait(lambda: (s.home / "swiped").exists(), "the command didn't run")
+        # volume or brightness, notch by notch, and back
+        s.run((HERE / "backlight.js").read_text())
+        s.run("Main.brightnessManager.globalScale.value = 0.5; __pad.set_string('gesture-3-out', 'brightnessUp'); __pad.set_string('gesture-3-in', 'brightnessDown');")
+        s.run("await __pinch(3, 1.5);")
+        up = s.js("Main.brightnessManager.globalScale.value")
+        s.run("await __pinch(3, 0.6);")
+        ok(up > 0.6 and s.js("Main.brightnessManager.globalScale.value") < up - 0.1, f"a spread took brightness from 0.5 to {up}")
+        # off, and all of GNOME's gestures are GNOME's
+        s.disable(ENGINE)
+        swipe(4, 0, -300)
+        ok(s.js("Main.overview.visible"), "GNOME's own gestures don't come back")
+        s.run("Main.overview.hide(); await sleep(500);")
+        s.enable(ENGINE)
+        ok(s.js(f"{pad}._settings.get_string('gesture-3-up')") == "nothing", "the settings are forgotten")
+        quiet(s)
+
+
 def check_lock_suite():
     """The same with the lock screen MK ships (the Sonoma suite)."""
     return check_lock((*UUIDS, SUITE))
+
+
+def check_lock_screen():
+    """The Sonoma lock screen: its options show at once, the line for a finger only with a reader, and
+    the video's player is gone with the screen off and in sleep, back after, never left on the desktop."""
+    if not os.path.isdir("/run/systemd/seats"):
+        return "skipped: no logind here"
+    path = "org/gnome/shell/extensions/wack-sonoma-lockscreen"
+    clip = str(Path(__file__).with_name("clip.webm"))
+    settings = {path: {"lock-clock-layout": "'vertical-stacked'", "clock-style": "'digital'", "lockscreen-wallpaper-path": f"'{WALLPAPER}'",
+                       "live-enabled": "false", "background-video-path": f"'{clip}'", "mpv-custom-args": "['--vo=wlshm', '--hwdec=no']",
+                       "unlock-animation": "'crossfade'"}}
+    ext = f"Main.extensionManager.lookup('{SUITE}').stateObj"
+    player = f"{ext}._live?._player"
+    with Shell(extensions=(*UUIDS, SUITE), settings=settings) as s:
+        def alive():
+            return subprocess.run(["pgrep", "-f", f"mpv .*{s.home}"], capture_output=True, text=True).stdout.split()
+
+        def lock():
+            s.run("Main.screenShield.lock(false); await sleep(900);", 30)
+            s.point(700, 500)                            # (GNOME fades to black as it locks: someone's there again)
+            s.wait("!Main.screenShield._shortLightbox.visible && !Main.screenShield._longLightbox.visible")
+            s.wait(f"Boolean({ext}._timeStyle && {ext}._dim)")
+
+        def shot(name):
+            if os.environ.get("MK_SHOTS"):
+                s.shot(f"{os.environ['MK_SHOTS']}/{name}.png")
+
+        def put(line):
+            s.run(f"{ext}._settings.{line}; await sleep(350);")
+
+        # ---- the look: Sonoma, whatever an older setting says
+        lock()
+        ok(s.js(f"{ext}._settings.get_string('clock-style')") == "rounded", "a retired typeface is still used")
+        time_ = f"{ext}._sonoma._clock._time"
+        ok("117px" in s.js(f"{time_}.style") and "font-weight: 700" in s.js(f"{time_}.style"), s.js(f"{time_}.style"))
+        put("set_int('lock-clock-size', 160)")
+        put("set_string('clock-weight', 'thin')")
+        style = s.js(f"{time_}.style")
+        ok("160px" in style and "font-weight: 200" in style, f"size and weight don't show: {style}")
+        shot("lock-top")
+        top = s.js(f"{time_}.get_transformed_position()[1]")
+        put("set_string('lock-clock-placement', 'center')")
+        mid = s.js(f"{time_}.get_transformed_position()[1] + {time_}.height / 2")
+        ok(mid > top + 100 and abs(mid / s.js("global.stage.height") - 0.42) < 0.02, f"not in the middle: {top} -> {mid}")
+        put("set_string('clock-format', '12h')")
+        ok(not s.js(f"{time_}.text").startswith("0"), "12-hour time")
+        put("set_string('lock-date-format', 'iso')")
+        ok(re.fullmatch(r"\d{4}-\d\d-\d\d", s.js(f"{ext}._sonoma._clock._dateOutput.text")), "the date's format")
+        put("set_int('lock-vignette', 60)")
+        put("set_int('dim-opacity', 20)")
+        ok(s.js(f"[{ext}._dim._corners.opacity, {ext}._dim._veil.opacity]") == [153, 51], "the vignette and the scrim")
+        blur = "Main.screenShield._dialog._backgroundGroup.get_first_child().get_effect('blur')"
+        ok(not s.js(f"{blur}.enabled"), "a blur pass runs with nothing to blur")
+        put("set_int('background-video-blur-radius', 24)")
+        ok(s.js(f"{blur}.radius") == 24 and s.js(f"{blur}.enabled"), "the background's blur")
+        still = f"{ext}._sonoma._wallpaperManager.customWallpaperOverlay"
+        ok(s.js(f"{still}.visible && {still}.get_first_child().get_effect('blur').radius") == 24, "the still picture, blurred too")
+        shot("lock-center")
+        ok(not alive(), "a player runs for a still picture")
+        # ---- the password field: no reader, no line; a reader, one line; your picture on and off
+        prompt = "Main.screenShield._dialog._authPrompt"
+        line = f"{ext}._biometrics.actor"
+        s.run("Main.screenShield._dialog._showPrompt(); await sleep(700);")
+        ok(s.js(f"Boolean({prompt}) && !{line}"), "it asks for a finger with no reader here")
+        ok(s.js(f"{prompt}._userWell.visible"), "no picture over the password field")
+        shot("lock-password")
+        put("set_boolean('show-avatar', false)")
+        ok(not s.js(f"{prompt}._userWell.visible"), "your picture stays when it's off")
+        s.run("Main.screenShield.deactivate(false);", 30)
+        s.wait("Main.sessionMode.currentMode === 'user'")
+        s.run("await sleep(1200);")
+        s.system("reader on")
+        lock()
+        s.run("Main.screenShield._dialog._showPrompt(); await sleep(700);")
+        ok("finger" in s.js(f"{line}.get_last_child().text"), "no line for the reader")
+        ok(not s.js(f"{prompt}._userWell.visible"), "a new password field forgets that your picture is off")
+        shot("lock-finger")
+        put("set_boolean('lock-biometric-line', false)")
+        ok(not s.js(f"Boolean({line})"), "the line stays when it's off")
+        # ---- the video: closed with the screen off and in sleep, not just paused
+        if shutil.which("mpv"):
+            def power(mode):
+                s.bus.call_sync("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.freedesktop.DBus.Properties", "Set",
+                                GLib.Variant("(ssv)", ("org.gnome.Mutter.DisplayConfig", "PowerSaveMode", GLib.Variant("i", mode))),
+                                None, Gio.DBusCallFlags.NONE, 5000, None)
+            playing = f"Boolean({ext}._live?._renderer?.clonesCreated() && !{player}.isPaused())"
+            put("set_boolean('live-enabled', true)")
+            s.wait(playing, 15)
+            s.wait(f"!{still}.visible")                  # (the still picture has dissolved into it)
+            shot("lock-video")
+            ok(s.js(f"Boolean({ext}._live._inhibitor)"), "sleep wouldn't wait for the player to close")
+            s.wait(f"{player}.position > 0.5", 10)
+            for off, on in ((lambda: power(3), lambda: power(0)),
+                            (lambda: s.system("sleep"), lambda: s.system("wake"))):
+                off()
+                wait(lambda: not alive(), "the player outlives the screen", 3)
+                ok(s.js(f"{still}.visible && {still}.opacity === 255 && !{ext}._live._renderer"), "no still picture to wake up to")
+                s.wait(f"!{ext}._live._inhibitor")
+                on()
+                ok(not alive(), "it starts again before the screen is back")
+                s.wait(playing, 15)
+                s.wait(f"{player}.position > 0.5", 10)
+            # asleep again while it's still starting: that one ends too
+            s.system("sleep")
+            s.system("wake")
+            s.run("await sleep(1300);")
+            s.system("sleep")
+            time.sleep(1)
+            wait(lambda: not alive(), "a player that was starting carried on into sleep", 3)
+            s.system("wake")
+            s.wait(playing, 15)
+        s.run("Main.screenShield.deactivate(true);", 30)
+        s.wait("Main.sessionMode.currentMode === 'user'")
+        s.wait(f"!{ext}._running", 5)
+        wait(lambda: not alive(), "the player is left on the desktop", 3)
+        ok(s.js("Main.modalCount") == 0, "a grab was left after unlocking")
+        quiet(s)
+    return None if shutil.which("mpv") else "ok, without the video (no mpv here)"
 
 
 def main():

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Set up hibernation on Fedora (run it yourself, once: sudo scripts/setup-hibernate.sh).
+# Set up hibernation on Fedora. You run it yourself, and only --apply changes anything.
 #
+#   scripts/setup-hibernate.sh [--check]            what's set up and what isn't (with sudo it can also check
+#                                                   resume_offset= against the swap file)
+#   scripts/setup-hibernate.sh --dry-run            every command --apply would run, running none
+#   sudo scripts/setup-hibernate.sh --apply [--size GiB]
+#
+# What --apply sets up:
 #   1. a swap file the size of your RAM (Fedora's own swap is zram, in memory,
 #      which can't hold a hibernation image): /var/swap/swapfile, in its own
 #      Btrfs subvolume (no copy-on-write) on Btrfs, a plain file otherwise
@@ -10,32 +16,54 @@
 #   5. the polkit rule /etc/polkit-1/rules.d/10-enable-hibernate.rules: you (an
 #      active, local session) may hibernate without a password
 #
-#   sudo scripts/setup-hibernate.sh [--size GiB] [--dry-run]
-#
-# Safe to run again: each step checks what's there first. Afterwards restart,
-# then try: mk-hibernate --check
-# Secure Boot: Fedora's kernel locks itself down then, and refuses to hibernate;
-# this script says so and still prepares the rest.
+# Step 3 changes the start-up entries (GRUB's), and nothing else here does; the end of the run prints the
+# commands that undo each step. Safe to run again: each step checks what's there first. Afterwards restart,
+# then: scripts/setup-hibernate.sh --check
+# Secure Boot: Fedora's kernel locks itself down then and refuses to hibernate, so --apply stops there
+# (--anyway: set everything up all the same).
 set -euo pipefail
 
 SWAPDIR=/var/swap
 SWAPFILE=$SWAPDIR/swapfile
 POLKIT=/etc/polkit-1/rules.d/10-enable-hibernate.rules
 DRACUT=/etc/dracut.conf.d/90-mk-resume.conf
-DRY=0
+MODE=check
+ANYWAY=0
 SIZE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --size) SIZE="${2:?--size needs a number of GiB}"; shift 2 ;;
-        --dry-run) DRY=1; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        --check) MODE=check; shift ;;
+        --dry-run) MODE=dry; shift ;;
+        --apply) MODE=apply; shift ;;
+        --anyway) ANYWAY=1; shift ;;
+        -h|--help) sed -n '2,/^set -/{/^set -/!p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
 
+[[ -z "$SIZE" || "$SIZE" =~ ^[1-9][0-9]*$ ]] || { echo "--size needs a whole number of GiB" >&2; exit 2; }
+
+if [[ $MODE == check ]]; then
+    # the same report as mk doctor power
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+    echo "Power & Wake Health (nothing is changed)"
+    python3 -I "$here/lib/mkworkstation/power_health.py" | while IFS=$'\t' read -r level text fix; do
+        case "$level" in ok) mark='✔' ;; note) mark='•' ;; *) mark='⚠' ;; esac
+        printf '  %s %s\n' "$mark" "$text"
+        [[ -z "$fix" ]] || printf '      → %s\n' "$fix"
+    done
+    [[ -f "$DRACUT" ]] && echo "  ✔ The initramfs is told to include the resume module ($DRACUT)"
+    [[ -f "$POLKIT" ]] && echo "  ✔ You may hibernate without a password ($POLKIT)"
+    printf '\nWhat setting it up would do:  %s --dry-run\nTo set it up:                sudo %s --apply\n' "$0" "$0"
+    exit 0
+fi
+
+DRY=0
+[[ $MODE == dry ]] && DRY=1
 if [[ $EUID -ne 0 && $DRY -eq 0 ]]; then
-    echo "Run it as root: sudo $0" >&2
+    echo "Run it as root: sudo $0 --apply" >&2
     exit 1
 fi
 
@@ -59,8 +87,11 @@ SIZE=${SIZE:-$ram_gib}
 echo "RAM: about ${ram_gib} GiB; swap file: ${SIZE} GiB at $SWAPFILE"
 
 if [[ -r /sys/kernel/security/lockdown ]] && grep -qE '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown; then
-    echo "Note: kernel lockdown is on (Secure Boot). The kernel will refuse to hibernate until Secure Boot is off;"
-    echo "      everything else is set up anyway."
+    echo "Kernel lockdown is on (Secure Boot): the kernel will refuse to hibernate until Secure Boot is off in the firmware."
+    if (( ! DRY && ! ANYWAY )); then
+        echo "Nothing was changed. Turn Secure Boot off first, or add --anyway to set the rest up now." >&2
+        exit 1
+    fi
 fi
 
 # ----- 1. the swap file
@@ -80,10 +111,11 @@ else
         run chmod 600 "$SWAPFILE"
         run mkswap "$SWAPFILE"
     fi
-    if command -v semanage > /dev/null; then
-        semanage fcontext -l 2>/dev/null | grep -q "^$SWAPDIR(/.\*)?" || run semanage fcontext -a -t swapfile_t "$SWAPDIR(/.*)?"
-        run restorecon -RF "$SWAPDIR"
-    fi
+fi
+# (its SELinux label, on an older swap file too: without swapfile_t, systemd may not use it)
+if command -v semanage > /dev/null && [[ "$(stat -c %C "$SWAPFILE" 2>/dev/null)" != *:swapfile_t:* ]]; then
+    semanage fcontext -l 2>/dev/null | grep -qF "$SWAPDIR(/.*)?" || run semanage fcontext -a -t swapfile_t "$SWAPDIR(/.*)?"
+    run restorecon -RF "$SWAPDIR"
 fi
 
 # ----- 2. /etc/fstab (a low priority: zram stays the swap used day to day)
@@ -106,7 +138,7 @@ uuid=$(findmnt -no UUID -T "$SWAPFILE" 2>/dev/null || true)
 if [[ "$fstype" == "btrfs" ]]; then
     offset=$(btrfs inspect-internal map-swapfile -r "$SWAPFILE" 2>/dev/null || true)
 else
-    offset=$(filefrag -v "$SWAPFILE" 2>/dev/null | awk '$1 == "0:" { sub(/\.\./, "", $4); print $4; exit }')
+    offset=$(filefrag -v "$SWAPFILE" 2>/dev/null | awk '$1 == "0:" { sub(/\.\./, "", $4); print $4; exit }' || true)
 fi
 if [[ -z "$uuid" || -z "$offset" ]]; then
     if [[ $DRY -eq 1 ]]; then
@@ -159,4 +191,15 @@ else
 fi
 
 echo
-echo "Done. Restart, then check with: mk-hibernate --check"
+if (( DRY )); then
+    echo "Nothing was changed. To do it: sudo $0 --apply"
+else
+    cat << EOF
+Done. Restart, then check: sudo $0 --check
+
+To undo it all later:
+  sudo grubby --update-kernel=ALL --remove-args="resume resume_offset"
+  sudo swapoff $SWAPFILE; sudo sed -i '\\#^$SWAPFILE #d' /etc/fstab; sudo rm $SWAPFILE
+  sudo rm -f $DRACUT $POLKIT; sudo dracut -f
+EOF
+fi

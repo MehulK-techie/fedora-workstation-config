@@ -181,6 +181,14 @@ class Pictures:
         self._place_id = 0
         self._width = 0
         editor.view.add_tick_callback(self._watch_width)
+        # A long note is laid out a piece at a time after it opens, and until that's done its lines are at guessed
+        # places: pictures put there then stayed on top of each other. The page's height changes as they settle.
+        editor.view.connect("notify::vadjustment", self._follow_layout)
+        self._follow_layout(editor.view)
+
+    def _follow_layout(self, view, *_):
+        if view.get_vadjustment():
+            view.get_vadjustment().connect("changed", lambda *_: self.place())
 
     def _watch_width(self, view, _clock):
         """The column got wider or narrower: the pictures follow it (a cheap comparison per frame drawn)."""
@@ -282,7 +290,7 @@ class Pictures:
         self.place()
 
     def place(self):
-        """Each picture into the room under its line, once the text is laid out."""
+        """Each picture into the room under its line, now and whenever the text's layout moves."""
         if self.shown and not self._place_id:
             self._place_id = GLib.timeout_add(30, self._place)
 
@@ -780,7 +788,7 @@ class Palette:
                 ("Insert picture…", "insert-image-symbolic", w.editor.insert_picture),
                 ("Focus: only the page", "view-fullscreen-symbolic", w.toggle_focus),
                 ("Export as Markdown…", "document-save-symbolic", lambda: w.export("md")),
-                ("Export as HTML…", "text-html-symbolic", lambda: w.export("html")),
+                ("Export as HTML…", "web-browser-symbolic", lambda: w.export("html")),
                 ("Export as PDF…", "x-office-document-symbolic", lambda: w.export("pdf")),
                 ("Show the vault in Files", "folder-open-symbolic", w.open_folder),
                 ("Open in Notes Studio (ink, stickies, tables)", "applications-graphics-symbolic", w.open_studio)]

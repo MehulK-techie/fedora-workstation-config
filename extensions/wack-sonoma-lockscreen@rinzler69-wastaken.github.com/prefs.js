@@ -1,18 +1,14 @@
 // MehulK Workstation & Sonoma Suite: settings (the gear in Extension Manager).
-// A live preview of the screen sits at the top of the first and third pages.
-// Five pages: Wallpapers & Audio, Finder & Top Bar, Sonoma Lock Screen,
-// Performance & Refresh Rate, Power & Hibernate. Every switch writes the merged
-// schema (org.gnome.shell.extensions.wack-sonoma-lockscreen); the shell follows
-// most changes at once (the lock screen's the next time it shows, or at once
-// while locked). bin/mk-live-wallpaper sets the same keys from a terminal.
+// Four pages: Desktop & Audio, Finder & Top Bar, Performance & Refresh Rate, Power & Hibernate.
+// The lock screen has a page of its own, with a live preview, in MK Settings (mk-control-center
+// lockscreen; lib/mkworkstation/lockscreen_page.py): the Lock Screen row here opens it. Every
+// switch writes the merged schema (org.gnome.shell.extensions.wack-sonoma-lockscreen).
+// bin/mk-live-wallpaper sets the same keys from a terminal.
 import Adw from 'gi://Adw';
-import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import Pango from 'gi://Pango';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import { LivePreview } from './preview.js';
 
 const MEDIA_TYPES = ['video/mp4', 'video/webm', 'video/x-matroska', 'video/quicktime', 'image/gif', 'image/png',
     'image/jpeg', 'image/webp'];
@@ -20,14 +16,6 @@ const IMAGE_TYPES = ['image/png', 'image/svg+xml', 'image/jpeg', 'image/webp'];
 // root-owned, installed by setup.sh: pkexec only ever runs this fixed path, never a file in $HOME
 const GDM_HELPER = '/usr/local/libexec/mk-gdm-monitors';
 const BIN = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin']);
-const LAYOUT_CHOICES = [['sonoma-center', 'Sonoma Classic Center'], ['sequoia-split', 'Sequoia Split (Clock Left, Widgets Right)'],
-    ['vertical-stacked', 'Cyberpunk Vertical Stack'], ['corner-hud', 'Minimalist Corner HUD'],
-    ['glass-framed', 'Glass Card Framed']];
-const STYLE_CHOICES = [['sf-rounded-heavy', 'SF Pro Rounded Heavy'], ['jetbrains-mono', 'JetBrains Mono Tech'],
-    ['editorial-serif', 'Editorial Serif'], ['futura-geometric', 'Futura Geometric'], ['sonoma-bold', 'Sonoma Bold Rounded'],
-    ['cupertino-thin', 'Cupertino Thin'], ['digital', 'Classic Digital'], ['custom', 'Custom System Font']];
-const DATE_CHOICES = [['full', 'Monday, November 9'], ['short', 'Mon, Nov 9'], ['numeric', 'Numeric (your locale)'],
-    ['iso', 'ISO (2026-11-09)']];
 
 export default class WackSonomaLivePrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -37,30 +25,21 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
         window.set_title('MehulK Workstation & Sonoma Suite');
         window.add(this._wallpaperPage(window, s));
         window.add(this._topBarPage(window, s));
-        window.add(this._lockPage(s));
         window.add(this._performancePage(window, s));
         window.add(this._powerPage(s));
     }
 
-    // The live preview: the screen as it'll look, following every change; a button locks for real
-    _previewGroup(s) {
-        const group = new Adw.PreferencesGroup({title: 'Live Preview'});
-        const preview = new LivePreview(s, this.dir.get_child('icons'));
-        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 10, halign: Gtk.Align.CENTER,
-            margin_bottom: 6});
-        box.append(preview.widget);
-        const lock = new Gtk.Button({label: 'Preview Fullscreen Lock Screen', halign: Gtk.Align.CENTER,
-            css_classes: ['pill'], tooltip_text: 'Locks the screen now (your password unlocks it)'});
-        lock.connect('clicked', () => run(['loginctl', 'lock-session'], () => {}));
-        box.append(lock);
-        group.add(box);
-        return group;
-    }
-
-    // ----- 1. Wallpapers & Audio
+    // ----- 1. Desktop & Audio
     _wallpaperPage(window, s) {
-        const page = new Adw.PreferencesPage({title: 'Wallpapers & Audio', icon_name: 'video-display-symbolic'});
-        page.add(this._previewGroup(s));
+        const page = new Adw.PreferencesPage({title: 'Desktop & Audio', icon_name: 'video-display-symbolic'});
+        const lock = new Adw.PreferencesGroup();
+        const open = new Adw.ActionRow({title: 'Lock Screen', activatable: true,
+            subtitle: 'Its background, clock, password field and unlock, with a live preview: in MK Settings'});
+        open.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+        open.connect('activated', () => run([GLib.build_filenamev([BIN, 'mk-control-center']), 'lockscreen'],
+            () => {}));
+        lock.add(open);
+        page.add(lock);
 
         const desktop = new Adw.PreferencesGroup({title: 'Desktop',
             description: 'A video, GIF or picture as the desktop background, below every window.'});
@@ -70,32 +49,12 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
             ['none', 'Processor']]));
         page.add(desktop);
 
-        const lock = new Adw.PreferencesGroup({title: 'Lock screen',
-            description: 'Behind the Sonoma clock, decoded by the graphics card.'});
-        lock.add(switchRow(s, 'live-enabled', 'Enable Live Video / GIF Wallpaper'));
-        lock.add(switchRow(s, 'wallpaper-sync-mode', 'Same as the Desktop',
-            'The lock screen plays the desktop\'s wallpaper'));
-        const lockFile = fileRow(window, s, 'background-video-path', 'Lock Screen Media', MEDIA_TYPES,
-            'None (GNOME\'s own wallpaper)', GLib.UserDirectory.DIRECTORY_VIDEOS);
-        s.bind('wallpaper-sync-mode', lockFile, 'sensitive', Gio.SettingsBindFlags.INVERT_BOOLEAN | Gio.SettingsBindFlags.GET);
-        lock.add(lockFile);
-        // Live Lock Screen's "at the end": 0 loops, 1 holds the last frame
-        const loop = new Adw.SwitchRow({title: 'Loop Video Continuously', subtitle: 'Off: it plays once and holds its last frame'});
-        loop.active = s.get_int('general-action-on-end') === 0;
-        loop.connect('notify::active', () => s.set_int('general-action-on-end', loop.active ? 0 : 1));
-        lock.add(loop);
-        page.add(lock);
-
         const audio = new Adw.PreferencesGroup({title: 'Sound',
             description: 'Off by default: with the sound off no audio stream is opened at all.'});
         audio.add(switchRow(s, 'desktop-audio-enabled', 'Desktop Wallpaper Sound'));
         const dVol = volumeRow(s, 'desktop-audio-volume', 'Desktop Volume');
         s.bind('desktop-audio-enabled', dVol, 'sensitive', Gio.SettingsBindFlags.GET);
         audio.add(dVol);
-        audio.add(switchRow(s, 'lockscreen-audio-enabled', 'Lock Screen Video Sound'));
-        const lVol = volumeRow(s, 'lockscreen-audio-volume', 'Lock Screen Volume');
-        s.bind('lockscreen-audio-enabled', lVol, 'sensitive', Gio.SettingsBindFlags.GET);
-        audio.add(lVol);
         audio.add(switchRow(s, 'audio-auto-mute-on-other-media', 'Mute While Other Media Plays',
             'Music or a video playing anywhere else silences the wallpaper until it stops'));
         page.add(audio);
@@ -136,94 +95,19 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
         return page;
     }
 
-    // ----- 3. Sonoma Lock Screen
-    _lockPage(s) {
-        const page = new Adw.PreferencesPage({title: 'Sonoma Lock Screen', icon_name: 'system-lock-screen-symbolic'});
-        page.add(this._previewGroup(s));
-        const clock = new Adw.PreferencesGroup({title: 'Clock'});
-        clock.add(comboRow(s, 'lock-clock-layout', 'Clock Layout',
-            LAYOUT_CHOICES));
-        clock.add(switchRow(s, 'lock-glass-card', 'Glass Card Behind the Clock',
-            'A frosted card behind the clock, the battery and weather pill and Now Playing'));
-        clock.add(scaleRow(s, 'lock-card-opacity', 'Glass Card Opacity', 10, 90, 2, '%'));
-        clock.add(comboRow(s, 'clock-style', 'Clock Typography', STYLE_CHOICES));
-        clock.add(scaleRow(s, 'lock-clock-glow', 'Clock Glow &amp; Shadow', 0, 100, 5, '%'));
-        clock.add(comboRow(s, 'lock-date-format', 'Date Format', DATE_CHOICES));
-        const tagline = new Adw.EntryRow({title: 'Tagline Under the Clock', text: s.get_string('lock-tagline'),
-            show_apply_button: true});
-        tagline.connect('apply', () => s.set_string('lock-tagline', tagline.text.trim()));
-        clock.add(tagline);
-        const fontRow = new Adw.ActionRow({title: 'Custom Clock Font &amp; Size', subtitle: 'Used when the style is Custom Font'});
-        const fontButton = new Gtk.FontDialogButton({dialog: new Gtk.FontDialog({title: 'Clock font'}), valign: Gtk.Align.CENTER,
-            use_font: true, use_size: true});
-        const saved = s.get_string('clock-font');
-        if (saved)
-            fontButton.font_desc = Pango.FontDescription.from_string(saved);
-        fontButton.connect('notify::font-desc', () => {
-            if (fontButton.font_desc) {
-                s.set_string('clock-font', fontButton.font_desc.to_string());
-                if (s.get_string('clock-style') !== 'custom')
-                    s.set_string('clock-style', 'custom');
-            }
-        });
-        fontRow.add_suffix(fontButton);
-        clock.add(fontRow);
-        clock.add(colourRow(s, 'clock-color', 'Clock Color'));
-        clock.add(colourRow(s, 'date-color', 'Date Color'));
-        clock.add(scaleRow(s, 'clock-offset', 'Clock Vertical Offset', -200, 200, 5, 'px', 'Up (negative) or down'));
-        page.add(clock);
-
-        const look = new Adw.PreferencesGroup({title: 'Background'});
-        look.add(scaleRow(s, 'dim-opacity', 'Scrim', 0, 85, 5, '%', 'A light veil, rgba(12, 14, 20), under the clock'));
-        page.add(look);
-
-        const widgets = new Adw.PreferencesGroup({title: 'On the lock screen'});
-        widgets.add(switchRow(s, 'lock-media-controls', 'Now Playing', 'Cover, title, Previous, Play / Pause, Next'));
-        widgets.add(switchRow(s, 'lock-status-pill', 'Battery &amp; Weather Under the Date'));
-        widgets.add(switchRow(s, 'weather-enabled', 'Live Weather',
-            'Open-Meteo for where your connection is (no account); off: no weather requests at all'));
-        widgets.add(switchRow(s, 'lock-weather', 'Weather in the Pill', 'Beside the battery, under the time'));
-        widgets.add(switchRow(s, 'show-notifications', 'Show Notifications'));
-        widgets.add(switchRow(s, 'compact-notifications', 'Compact Notification Pills',
-            'Three at a time and a count of the rest, with Clear (GNOME\'s own Lock Screen Notifications switch, in Settings › Notifications, must be on)'));
-        widgets.add(switchRow(s, 'show-avatar', 'Show User Avatar'));
-        widgets.add(switchRow(s, 'hide-fingerprint-hint', 'Hide the Fingerprint Hint',
-            'No "touch the fingerprint reader" line; the reader still unlocks'));
-        const hint = new Adw.EntryRow({title: 'Custom Lockscreen Hint / Greeting Text',
-            text: s.get_string('cupertino-lockscreen-message-text'), show_apply_button: true});
-        hint.connect('apply', () => {
-            const text = hint.text.trim();
-            s.set_string('cupertino-lockscreen-message-text', text);
-            s.set_boolean('cupertino-lockscreen-message-enable', text !== '');
-        });
-        widgets.add(hint);
-        const greeting = new Adw.EntryRow({title: 'Greeting or Quote Above the Password Field',
-            text: s.get_string('lock-greeting'), show_apply_button: true});
-        greeting.connect('apply', () => s.set_string('lock-greeting', greeting.text.trim()));
-        widgets.add(greeting);
-        page.add(widgets);
-
-        const anims = new Adw.PreferencesGroup({title: 'Animations'});
-        anims.add(comboRow(s, 'unlock-animation', 'Unlock Animation Preset',
-            [['slow-stop', 'Sonoma Slow-Stop & Dissolve'], ['zoom', 'Cupertino Scale Zoom'], ['crossfade', 'Smooth Crossfade'],
-                ['none', 'None']]));
-        anims.add(scaleRow(s, 'animation-duration', 'Animation Duration', 120, 600, 10, 'ms'));
-        anims.add(switchRow(s, 'lock-entry-animation', 'Lock Animation', 'Fades in from 1.04x as the screen locks'));
-        page.add(anims);
-        return page;
-    }
-
-    // ----- 4. Performance & Refresh Rate
+    // ----- 3. Performance & Refresh Rate
     _performancePage(window, s) {
         const page = new Adw.PreferencesPage({title: 'Performance & Refresh Rate', icon_name: 'power-profile-performance-symbolic'});
         const perf = new Adw.PreferencesGroup({title: 'Lock screen'});
         perf.add(switchRow(s, 'zero-lag-lock', 'Zero-Lag Lock Screen',
-            'No heavy blur (a light scrim instead), the video in step with the screen\'s refresh rate'));
+            'A blur pass only while something is blurred, the video in step with the screen\'s refresh rate'));
         perf.add(switchRow(s, 'prompt-change-blur', 'Blur While the Password Field Shows', 'A single blur pass, only then'));
         perf.add(scaleRow(s, 'prompt-blur-radius', 'Password Field Blur', 0, 40, 1, 'px'));
-        perf.add(switchRow(s, 'pause-on-sleep', 'Pause on Sleep and Screen Off',
-            'The video plays again 250 ms after waking'));
-        perf.add(switchRow(s, 'wake-to-password', 'Password Field on Wake', 'Waking shows the password field, not the clock'));
+        // Live Lock Screen's "at the end": 0 loops, 1 holds the last frame
+        const loop = new Adw.SwitchRow({title: 'Loop the Video', subtitle: 'Off: it plays once and holds its last frame'});
+        loop.active = s.get_int('general-action-on-end') === 0;
+        loop.connect('notify::active', () => s.set_int('general-action-on-end', loop.active ? 0 : 1));
+        perf.add(loop);
         page.add(perf);
 
         const gdm = new Adw.PreferencesGroup({title: 'Login screen',
@@ -249,7 +133,7 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
         return page;
     }
 
-    // ----- 5. Power & Hibernate
+    // ----- 4. Power & Hibernate
     _powerPage(s) {
         const page = new Adw.PreferencesPage({title: 'Power & Hibernate', icon_name: 'system-shutdown-symbolic'});
         const group = new Adw.PreferencesGroup({title: 'Hibernate',
@@ -258,7 +142,6 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
             'In the Finder menu, Quick Settings\' power menu and the lock screen\'s power button'));
         group.add(switchRow(s, 'remap-sleep-to-hibernate', 'Sleep Means Hibernate',
             'This extension\'s Sleep buttons hibernate instead'));
-        group.add(switchRow(s, 'lock-power-button', 'Power Button on the Lock Screen', 'Bottom right'));
         const status = new Adw.ActionRow({title: 'This Computer', subtitle: 'Checking…'});
         const check = () => run([GLib.build_filenamev([BIN, 'mk-hibernate']), '--check'], (ok, out) => {
             status.subtitle = ok ? GLib.markup_escape_text(out.trim(), -1)
@@ -273,7 +156,7 @@ export default class WackSonomaLivePrefs extends ExtensionPreferences {
         page.add(group);
 
         const setup = new Adw.PreferencesGroup({title: 'Setting it up',
-            description: 'Once, in a terminal: sudo scripts/setup-hibernate.sh (a swap file the size of your memory, the kernel\'s resume setting, and permission to hibernate without a password). Secure Boot keeps the kernel from hibernating while it\'s on.'});
+            description: 'Once, in a terminal: scripts/setup-hibernate.sh shows what is set up; with sudo and --apply it does it (a swap file the size of your memory, the kernel\'s resume setting, and permission to hibernate without a password). Secure Boot keeps the kernel from hibernating while it\'s on.'});
         page.add(setup);
 
         const about = new Adw.PreferencesGroup({title: 'About',
@@ -431,21 +314,5 @@ function volumeRow(s, key, title) {
             scale.set_value(v);
     });
     row.add_suffix(scale);
-    return row;
-}
-
-function colourRow(s, key, title) {
-    const row = new Adw.ActionRow({title});
-    const button = new Gtk.ColorDialogButton({dialog: new Gtk.ColorDialog({title, with_alpha: false}),
-        valign: Gtk.Align.CENTER});
-    const rgba = new Gdk.RGBA();
-    if (rgba.parse(s.get_string(key) || 'white'))
-        button.rgba = rgba;
-    button.connect('notify::rgba', () => s.set_string(key, button.rgba.to_string()));
-    const reset = new Gtk.Button({icon_name: 'edit-undo-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'],
-        tooltip_text: 'The theme\'s colour'});
-    reset.connect('clicked', () => s.set_string(key, ''));
-    row.add_suffix(button);
-    row.add_suffix(reset);
     return row;
 }

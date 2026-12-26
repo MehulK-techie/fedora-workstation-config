@@ -13,7 +13,7 @@ Every command, file and format. How the parts fit together is in
 | `mk sync` | Re-apply everything in `sync.sh` (no sudo) |
 | `mk export` | Save current GNOME settings and extensions into `config/` (no commit) |
 | `mk restore [FILE]` | Restore the settings snapshot taken before the last sync |
-| `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock |
+| `mk doctor` | Read-only health check: updates, codecs, GPU decoding, extensions, shortcut clashes, face unlock, Power & Wake Health. `mk doctor power` shows only that last part |
 | `mk face [--models N] [--user NAME] [--tune-only]` | Face unlock wizard (sudo) |
 | `mk shortcuts` | Shortcuts window (Super+/ lists them; a click on one opens it here) |
 | `mk note "TEXT" [WHEN]` | Add a Companion note; the first line is its title |
@@ -38,7 +38,9 @@ Every command, file and format. How the parts fit together is in
 | `mk users add NAME [--admin]` · `mk users remove NAME` · `mk users list` | Another account (sudo); the MK desktop applies itself at their first login |
 | `mk guest on\|off` | A Guest login: no password, no admin rights, home emptied at every login (sudo) |
 | `mk speedtest [--ping] [--gui] [--ookla]` | Ping, jitter, download and upload (speed.cloudflare.com, several streams); `--gui` a gauge window; `--ookla` uses speedtest-cli |
-| `mk center [actions\|lock\|security]` | MK Control Center |
+| `python3 -m mkworkstation set-shortcut ACTION KEYS` | New keys for one action, kept through syncs (Super+/ uses it) |
+| `mk gestures [mk\|windows\|mac]` | What 3 and 4 fingers on the touchpad do; with a name, a preset |
+| `mk center [actions\|lockscreen\|lock\|security]` | MK Control Center |
 | `mk tasks badge on\|off` | The top-bar to-do pill ("📋 N Left"; hidden when nothing's left) |
 | `mk nap` | Apps App Nap has paused |
 | `mk keyring [open]` | Why apps ask for the keyring after fingerprint or face login, and the two fixes |
@@ -62,7 +64,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 
 | Tool | Key | Does |
 | :--- | :--- | :--- |
-| `show-shortcuts` | Super+/ › Change… | Shortcuts window |
+| `show-shortcuts` | Super+/ › More… | Shortcuts window |
 | `mk-companion [tasks \| note ID]` | Super+Shift+N | Notes, tasks, reminders, timer and MK Notes buttons |
 | `mk-notes [NOTE \| --daily \| --quick \| --serve \| --studio]` | Super+N · Super+Alt+N · Super+Ctrl+N | MK Notes; today's note; quick capture into Inbox; phone sync only; Notes Studio |
 | `mk-notes-studio [NOTE]` | | Notes Studio (the earlier MK Notes): pages, ink, stickies, tables, mind map |
@@ -73,7 +75,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 | `mk-voice [say\|render\|install\|remove\|status]` | login | Spoken greeting (cached WAV) |
 | `mk-sound [on\|off\|status]` | login | Speaker tuning profile |
 | `ocr-snip` | Super+Shift+C | Copy text from a screen area |
-| `camera-controls` | Super+C | Photo Booth: live looks, stickers, captions, webcam controls |
+| `camera-controls` | Super+C | Photo Booth: one photo or a 4-photo strip, looks, frames, captions, webcam controls |
 | `mk-lock` | | `mk lock` (apps, folders, `run -- COMMAND`, `close-all`, `reapply`, `watch`: auto-lock on sleep, screen lock and idle, from `config.json` `vault.autoLock`; the `mk-lock-watch` user service) |
 | `mk-users` | | `mk users`, `mk guest` |
 | `mk-speedtest` | | `mk speedtest` |

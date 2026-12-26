@@ -3,8 +3,6 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {
-    PROMPT_BLUR_RADIUS,
-    BACKGROUND_BLURRING_BRIGHTNESS,
     NOTIF_BLUR_RADIUS,
     NOTIF_BLUR_NAME,
     CUPERTINO_UNLOCK_PANEL_FADE,
@@ -28,6 +26,7 @@ export class UnlockDialogController {
     }
 
     _setupAuthPrompt(authPrompt) {
+        this._extension.onAuthPrompt?.(authPrompt);       // (MK: extension.js)
         if (!authPrompt) return;
 
         if (authPrompt.setMessage && !authPrompt._wackOrigSetMessage) {
@@ -90,10 +89,11 @@ export class UnlockDialogController {
             dialog._updateBackgroundEffects = () => {
                 for (const widget of dialog._backgroundGroup ?? []) {
                     const effect = widget.get_effect('blur');
-                    if (effect) effect.set({ brightness: 1.0, radius: 0 });
+                    if (effect) effect.set(this._extension.backdrop(dialog._adjustment?.value ?? 0));
                 }
                 if (this._extension._wallpaperManager?.customWallpaperOverlay) {
-                    this._extension._wallpaperManager.setCustomWallpaperBlur(0, 1.0);
+                    const { radius, brightness } = this._extension.backdrop(dialog._adjustment?.value ?? 0);
+                    this._extension._wallpaperManager.setCustomWallpaperBlur(radius, brightness);
                 }
             };
             dialog._updateBackgroundEffects();
@@ -295,10 +295,8 @@ export class UnlockDialogController {
             }
             this._extension._wasPromptActive = isNowActive;
 
-            const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
             const isCupertino = this._extension._lockscreenMode === 'cupertino';
-            const globalBlur = isCupertino ? 0 : PROMPT_BLUR_RADIUS * scaleFactor * progress;
-            const globalBrightness = isCupertino ? 1.0 : 1.0 - (1.0 - BACKGROUND_BLURRING_BRIGHTNESS) * progress;
+            const { radius: globalBlur, brightness: globalBrightness } = this._extension.backdrop(progress);
 
             for (const widget of dialog._backgroundGroup ?? []) {
                 const effect = widget.get_effect('blur');

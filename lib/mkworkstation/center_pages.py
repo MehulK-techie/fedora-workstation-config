@@ -46,6 +46,7 @@ MODULES = [
     ("deepFocus", "Deep Focus", "Super+Alt+F: DND, quiet dock, paused wallpaper"),
     ("wallpaperShuffle", "Wallpaper shuffle", "Super+W picks one, Super+Shift+W shows the next"),
     ("liveWallpaper", "Live wallpaper", "A video as the desktop (when the lock screen suite isn't playing it)"),
+    ("touchpadGestures", "Touchpad gestures", "3 and 4 fingers; what they do is under Touchpad Gestures"),
     ("snip", "Area screenshots", "Fresh selection, taken on release"),
     ("screenshotActions", "Screenshot actions", "Annotate, OCR, Open Folder on the notification"),
     ("mediaKeys", "Media keys", "One press, one skip"),

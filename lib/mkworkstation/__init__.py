@@ -76,6 +76,17 @@ def set_brand(name, short):
 
 
 # ---------------------------------------------------------------- catalogue
+# What the Shortcuts window shows first, as Super+/ does (modules/shortcutRows.js ESSENTIALS)
+ESSENTIALS = [
+    "org.gnome.shell.extensions.mk-shell-engine command-palette", "org.gnome.shell.keybindings toggle-overview",
+    "org.gnome.shell.extensions.mk-shell-engine control-card", "org.gnome.shell.extensions.mk-indicator clipboard-history",
+    "org.gnome.shell.keybindings show-screenshot-ui", "org.gnome.desktop.wm.keybindings switch-windows",
+    "org.gnome.desktop.wm.keybindings close", "org.gnome.shell.extensions.mk-shell-engine snap-layouts",
+    "org.gnome.desktop.wm.keybindings show-desktop", "org.gnome.desktop.wm.keybindings switch-to-workspace-1",
+    "org.gnome.settings-daemon.plugins.media-keys home", "custom:browser", "custom:terminal", "custom:mknotes",
+    "org.gnome.settings-daemon.plugins.media-keys screensaver"]
+
+
 @dataclass
 class Shortcut:
     group: str
@@ -169,7 +180,7 @@ def default_for(ident):
 def _write_overrides(shortcuts):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     header = ("# Your shortcut changes, applied on top of MK's defaults by `mk sync`\n"
-              "# and the Shortcuts window (Super+/, Change…). Same format as config/shortcuts.conf.\n")
+              "# and the Shortcuts window (Super+/, More…). Same format as config/shortcuts.conf.\n")
     OVERRIDES_FILE.write_text(header + "".join(s.line() + "\n" for s in shortcuts))
 
 
@@ -302,6 +313,30 @@ def apply(shortcut):
         keys.append("XF86PowerOff")
     settings.set_strv(key, keys)
     return True
+
+
+def find(ident):
+    """The shortcut the list calls IDENT ("schema key" or "custom:id"), also one of GNOME's that MK says nothing about."""
+    found = next((s for s in load_shortcuts() if s.ident == ident or (s.kind != "custom" and ident.split()[:-1] == s.ident.split()[:-1]
+                                                                     and ident.split()[-1] in s.keyname.split("|"))), None)
+    if found is None and len(ident.split()) == 2:
+        schema = Gio.SettingsSchemaSource.get_default().lookup(ident.split()[0], True)
+        if schema and schema.has_key(ident.split()[1]):
+            found = Shortcut("Your shortcuts", schema.get_key(ident.split()[1]).get_summary() or ident.split()[1], ident, [])
+    return found
+
+
+def change_keys(ident, keys):
+    """New keys for one action, kept with your own changes. False when it can't be done here."""
+    if ident.startswith("/"):                        # (a command shortcut made elsewhere: it lives in GNOME only)
+        Gio.Settings.new_with_path(CUSTOM_SCHEMA, ident).set_string("binding", keys[0] if keys else "")
+        return True
+    found = find(ident)
+    if found is None:
+        return False
+    new = Shortcut(found.group, found.label, found.target, list(keys))
+    save_override(new)
+    return apply(new)
 
 
 def remove_custom(custom_id):

@@ -72,13 +72,16 @@ def memory(w, vault):
     spin(400)
     gc.collect()
     check("another note: the last one's pictures are gone from memory", one() is None)
-    before = held()
-    for _ in range(4):
+    after = [held()]
+    for _ in range(8):
         w.open_note(pics)
         spin(500)
         w.open_note(plain)
         spin(200)
-    check("switching notes back and forth doesn't grow", held() - before < 40, f"{held() - before:.0f} MB")
+        after.append(held())
+    # (the buffer a picture is read into, about 50 MB, may be there or not at any one look: what counts is that the
+    # lowest of the later rounds is no higher than the first ones were)
+    check("switching notes back and forth doesn't grow", min(after[5:]) - max(after[:5]) < 10, [round(m) for m in after])
     ink = w.ink_canvas.strokes
     for i in range(120):
         ink.append({"tool": "pen", "color": "#ffffff", "width": 4.0, "points": [[i + n / 7, n / 3, 0.5] for n in range(200)]})

@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness import check, load, run, spin
+from harness import check, held_up, load, run, spin
 
 from gi.repository import Gdk
 from PIL import Image
@@ -120,8 +120,7 @@ def smooth(w):
     """Browsing looks never holds the window up, with every tile live."""
     worst, frames, start = 0, w.frames_shown, time.monotonic()
     for key in w.look_buttons:
-        w.look_buttons[key].set_active(True)
-        worst = max(worst, spin(250))
+        worst = max(worst, held_up(lambda k=key: w.look_buttons[k].set_active(True), 250))
     rate = (w.frames_shown - frames) / (time.monotonic() - start)
     check("changing looks never holds the window up (under 60 ms)", worst < 60, f"{worst:.0f} ms")
     check("the viewfinder keeps running (12 fps or more)", rate >= 12, f"{rate:.0f} fps")
@@ -175,8 +174,7 @@ def test(app):
     check("a press on it picks it up", w.drag_mode == "move")
     held = 0
     for i in range(30):
-        w._drag_update(None, i * 3, 0)
-        held = max(held, spin(5))
+        held = max(held, held_up(lambda dx=i * 3: w._drag_update(None, dx, 0), 5))
     w._drag_end(None, 87, 0)
     k = w._to_view()[0]
     check("dragging it is smooth (under 60 ms a step)", held < 60, f"{held:.0f} ms")

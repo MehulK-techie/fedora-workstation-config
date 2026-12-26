@@ -58,6 +58,8 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | :--- | :--- | :--- |
 | `Super+V` was slow the first time, or its grab froze the desktop | `clipboard` | Press it right after login, and with a text field focused |
 | Clicks on a card, or on the calendar's tiles, did nothing | `clipboard_clicks` | Click each, then paste |
+| Editing an entry's text did nothing and hid the list; a preview was small | `clipboard_keys`, `clipboard_screenshots` | E on a text, change it, Ctrl+Enter; Space on a screenshot |
+| Pasting ten screenshots took ten openings | `clipboard_screenshots` | In your PDF tool: Super+V, Tab, Shift+Enter several times, then Ctrl+Shift+D |
 | A key it showed did nothing; the wheel didn't scroll it | `clipboard_keys` | Scroll it with two fingers; try every key in its bottom line |
 | A huge copy was stored twice | | Copy a very long text twice: it's there once |
 | Passwords from a password manager kept | | Copy one from yours: it isn't in the list |

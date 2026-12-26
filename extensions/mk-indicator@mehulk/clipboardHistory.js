@@ -1,20 +1,19 @@
-// Clipboard history (Super+V): a deck in the middle of the screen over a
-// dimmed, blurred backdrop (Esc or a click outside closes it). A click copies
-// an entry back to the clipboard (nothing is typed for you: paste with
-// Ctrl+V). Tabs: All, Text, Images: the history, newest first, with starred
-// entries floating on top (unstarred, an entry drops back to its place in
-// time; "Hide" keeps starred ones out of these tabs); and Pinned, the one
-// home for starred entries, filtered All pinned / Code & text / Screenshots.
-// Pictures show as previews with their size, the eye opens one full
-// size; "Compact" turns pictures outside the Images tab into slim
-// rows. Both switches are remembered. Text can be edited before you paste it;
-// the tag button tags an entry (#code, #receipt) and the search box finds tags with #.
-// Clear keeps the pinned ones.
+// Clipboard history (Super+V): a panel under the top bar, over the window you came from (Esc or a click
+// outside closes it). A click copies an entry back to the clipboard (nothing is typed for you: paste with
+// Ctrl+V). Tabs: All, Screenshots (a grid of pictures) and Text: the history, newest first, with starred
+// entries floating on top (unstarred, an entry drops back to its place in time; "Hide" keeps starred ones
+// out of these tabs); and Pinned, the one home for starred entries, filtered All pinned / Code & text /
+// Screenshots. "Compact" turns pictures outside the Screenshots tab into slim rows. Both switches are
+// remembered. Text can be edited before you paste it; the tag button tags an entry (#code, #receipt) and
+// the search box finds tags with #. Clear keeps the pinned ones.
 //
-// The keyboard always writes in the search box, and one card is the current one (outlined): Enter pastes
-// it, the arrows and Page Up/Down move, 1-9 paste one of the first nine, P pins, Delete or Backspace
-// deletes, Tab goes to the next tab. While you search, letters, digits and Backspace belong to the
-// search. The line at the bottom (HINTS) names only keys that _key handles.
+// The keyboard always writes in the search box, and one card is the current one (outlined): HINTS lists
+// what the keys do to it. While you search, letters, digits, Delete and Backspace belong to the search.
+//
+// Made for a pile of screenshots that go into a document: Shift+Enter pastes the current entry into your
+// window and keeps the panel, on the next one; what you pasted has a dot; Delete is instant, with 5 seconds
+// to undo; Ctrl+Shift+D deletes every pasted screenshot that isn't pinned; Alt+A does that by itself, from
+// then on, after each paste.
 //
 // Kept in ~/.cache/mk-workstation/clipboard (a folder only you can open): the
 // last 60 entries plus pinned ones. Copies from password managers (and any
@@ -29,7 +28,8 @@ import Shell from 'gi://Shell';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { removeLater, writeBytes } from './files.js';
+import { listFiles, removeLater, writeBytes } from './files.js';
+import { Look } from './clipboardLook.js';
 import { addKey, removeKey } from './keys.js';
 import { rect } from './geometry.js';
 // a label shown whole, never cut to "Hid..." (the window is wide enough for every tab)
@@ -60,13 +60,20 @@ function colourOf(text) {
     return null;
 }
 
-const TABS = [['all', 'All', 'view-paged-symbolic'], ['text', 'Text', 'text-x-generic-symbolic'],
-    ['images', 'Images', 'image-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
+const TABS = [['all', 'All', 'view-paged-symbolic'], ['images', 'Screenshots', 'image-x-generic-symbolic'],
+    ['text', 'Text', 'text-x-generic-symbolic'], ['pinned', 'Pinned', 'starred-symbolic']];
 const PIN_KINDS = [['all', 'All pinned'], ['text', 'Code & text'], ['images', 'Screenshots']];
 
-const HINTS = [['↵', 'Paste'], ['↑↓', 'Move'], ['1–9', 'Pick'], ['P', 'Pin'], ['⌫', 'Delete'], ['Tab', 'Tabs'], ['Esc', 'Close']];
-const PIN_WAIT_MS = 320;       // P pins, unless another letter follows this soon: then it's a word to search
-const VIEW_W = 1000, VIEW_H = 720;  // the preview: twice its size on screen, never the whole 4K picture
+// [key, what it does (the shortcuts list, Super+/), its word in the panel's bottom line]
+const HINTS = [['↵', 'Paste', 'Paste'], ['Shift ↵', 'Paste and stay, on the next', 'Paste, stay'], ['↑ ↓', 'Move'], ['1–9', 'Paste that one'],
+    ['Space', 'Look at a picture, large', 'Look'], ['P', 'Pin', 'Pin'], ['E', 'Edit text', 'Edit'], ['Delete', 'Delete', 'Delete'],
+    ['Ctrl Z', 'Undo a delete'], ['Ctrl Shift D', 'Delete pasted screenshots'], ['Alt A', 'Remove screenshots once pasted'],
+    ['Tab', 'Next tab', 'Tabs'], ['Esc', 'Close']];
+const COLUMNS = 3;             // in the Screenshots tab
+const LETTER_WAIT_MS = 320;    // P pins and E edits, unless another letter follows this soon: then it's a word to search
+const UNDO_MS = 5000;
+const PILE_MS = 180;
+const NEXT_PASTE_MS = 320;     // between two pastes: the app has to fetch the first before the clipboard changes
 
 const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'mk-workstation', 'clipboard']);
 const STORE = GLib.build_filenamev([DIR, 'history.json']);
@@ -81,16 +88,8 @@ const MAX_TEXT = 100000;  // characters; longer copies are kept cut short
 const SECRET_HINT = 'x-kde-passwordManagerHint';
 const PASSWORD_APPS = /keepassxc|bitwarden|1password|proton.?pass|org\.gnome\.seahorse|secrets/i;
 const IMAGE_TYPES = ['image/png'];
-const THUMB_W = 360;  // cards show this; the full picture only in the 👁 preview
+const THUMB_W = 520;  // cards show this (sharp on a high-density screen too); the full picture only when you look
 const TERMINALS = /terminal|ptyxis|kgx|console|kitty|alacritty|wezterm|ghostty|foot|tilix|konsole/i;
-
-function removeFile(path) {
-    try {
-        Gio.File.new_for_path(path).delete(null);
-    } catch (e) {
-        // already gone
-    }
-}
 
 function pngSize(bytes) {
     // width and height sit in the IHDR chunk, big-endian, at bytes 16..23
@@ -110,6 +109,9 @@ export class ClipboardHistory {
         this._orphans = new Set();   // cards to throw away at the next fill
         this._clipboard = St.Clipboard.get_default();
         this._view = this._loadView();
+        this._undo = [];             // what was deleted a moment ago: [[item, its place], ...] for each delete
+        this._pastes = [];           // Shift+Enter: what's still to go into the window
+        this._sweep();
         this._thumbQueue = this._items.filter(i => i.image && !GLib.file_test(this._thumbPath(i), GLib.FileTest.EXISTS));
         this._nextThumb();
         // Build the deck (and the first cards) a few seconds after login, so
@@ -174,11 +176,13 @@ export class ClipboardHistory {
         this._prebuildId = 0;
         this._thumbCancel?.cancel();
         this._thumbQueue = [];
+        this._commit();
         this._abort();
         this._panel?.remove_all_transitions();
-        this._dropPreview();
+        this._scroll?.vadjustment.remove_transition('value');
+        this._look?.hide();
         this._root?.destroy();
-        this._root = this._panel = null;
+        this._root = this._panel = this._look = null;
         this._cards.clear();
         this._keyboard?.run_dispose();
         this._keyboard = null;
@@ -199,13 +203,14 @@ export class ClipboardHistory {
     }
 
     _loadView() {
-        const view = {pinned: 'all', foldImages: false, hide_pinned_in_stream: false, pinned_on_top: true};
+        const view = {pinned: 'all', foldImages: false, hide_pinned_in_stream: false, pinned_on_top: true, autoRemove: false};
         try {
             const [ok, bytes] = GLib.file_get_contents(VIEW);
             const saved = ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
             if (PIN_KINDS.some(([k]) => k === saved.pinned))
                 view.pinned = saved.pinned;
             view.foldImages = saved.foldImages === true;
+            view.autoRemove = saved.autoRemove === true;
             view.selected = saved.selected ?? null;
             view.selected_at = saved.selected_at ?? 0;
             // Starred entries now sit on top of the history; a view.json from before
@@ -304,6 +309,7 @@ export class ClipboardHistory {
         this._items = this._items.filter(i => i !== old);
         const item = old ?? make();
         item.time = Date.now();
+        delete item.pasted;                  // (copied afresh)
         this._items.unshift(item);
         this._save();
         this._warm();
@@ -336,16 +342,35 @@ export class ClipboardHistory {
         });
     }
 
-    // (a folded picture is its own card: both kinds stay cached, so the switch is instant)
+    // (a folded picture, and one in the grid, are cards of their own: all kinds stay cached, so a switch is instant)
     _cardId(item) {
-        return this._folded(item) ? `${item.id}:folded` : item.id;
+        return this._tiled(item) ? `${item.id}:tile` : this._folded(item) ? `${item.id}:folded` : item.id;
+    }
+
+    _tiled(item) {
+        return this._tab === 'images' && !!item.image;
+    }
+
+    // Pictures nobody has an entry for (the shell stopped between a delete and its files): away with them
+    _sweep() {
+        listFiles(DIR).then(files => {
+            if (this._gone)
+                return;
+            const kept = new Set(this._items.concat(this._undo.flat().map(([item]) => item)).filter(i => i.image)
+                .map(i => GLib.path_get_basename(i.image).replace(/\.png$/, '')));
+            for (const {name, time} of files) {
+                const m = name.match(/^([0-9a-f-]{36})(-thumb|-view)?\.png$/);
+                if (m && !kept.has(m[1]) && time < Date.now() / 1000 - 60)
+                    removeLater(GLib.build_filenamev([DIR, name]));
+            }
+        });
     }
 
     _makeCard(item) {
         const id = this._cardId(item);
         let card = this._cards.get(id);
         if (!card) {
-            card = this._card(item, this._folded(item));
+            card = this._tiled(item) ? this._tile(item) : this._card(item, this._folded(item));
             card._mkId = item.id;
             this._cards.set(id, card);
         }
@@ -518,7 +543,8 @@ export class ClipboardHistory {
         console.log('mk-indicator: clipboard: opening');
         this._target = global.display.focus_window;  // where Enter pastes
         this._closeMenus();
-        this._dropPin();
+        this._dropLetter();
+        this._pastes = [];
         this._entry.set_text('');
         this._at = 0;
         // Nothing changed since last time: the list is already right.
@@ -526,27 +552,15 @@ export class ClipboardHistory {
         if (!f || f[0] !== this._version || f[1] !== this._viewKey() || f[2] !== '')
             this._fill();
         this._mark();
+        this._syncTidy();
         this._scroll.vadjustment.value = 0;
         this._root.reactive = false;                // (takes no input until the grab is really ours)
         this._root.visible = true;
         this._place();
-        // the keyboard and pointer: checked the way GNOME checks its own, let go at once if not granted
-        let grab = null;
-        try {
-            grab = Main.pushModal(this._root, {actionMode: Shell.ActionMode.POPUP});
-        } catch (e) {
-            console.warn(`mk-indicator: clipboard grab: ${e.message}`);
-        }
-        // the seat-state enum is not exposed on GNOME 51.2: keyboard is bit 2 of the number.
-        if (!grab || ((grab.get_seat_state?.() ?? 3) & 2) === 0) {
-            if (grab)
-                Main.popModal(grab);
+        if (!this._take()) {
             this._root.visible = false;
-            console.warn('mk-indicator: clipboard: the keyboard was not granted: not opened');
             return;
         }
-        this._grab = grab;
-        this._root.reactive = true;
         this._shown = true;
         this._armWatchdog();
         // a fade and an 8 px slide down into place (120 ms, ease-out cubic), picked up from wherever a
@@ -559,13 +573,35 @@ export class ClipboardHistory {
         }
         this._closing = false;
         card.ease({opacity: 255, translation_y: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
-        global.stage.set_key_focus(this._entry.clutter_text);
         console.log('mk-indicator: clipboard: open');
+    }
+
+    // Take the keyboard and pointer, with the keyboard in the search box; false when they weren't granted
+    _take() {
+        // the keyboard and pointer: checked the way GNOME checks its own, let go at once if not granted
+        let grab = null;
+        try {
+            grab = Main.pushModal(this._root, {actionMode: Shell.ActionMode.POPUP});
+        } catch (e) {
+            console.warn(`mk-indicator: clipboard grab: ${e.message}`);
+        }
+        // the seat-state enum is not exposed on GNOME 51.2: keyboard is bit 2 of the number.
+        if (!grab || ((grab.get_seat_state?.() ?? 3) & 2) === 0) {
+            if (grab)
+                Main.popModal(grab);
+            console.warn('mk-indicator: clipboard: the keyboard was not granted: not opened');
+            return false;
+        }
+        this._grab = grab;
+        this._root.reactive = true;
+        global.stage.set_key_focus(this._entry.clutter_text);
+        return true;
     }
 
     // Anything went wrong: the grab goes, the overlay hides, nothing stays on the stage taking clicks.
     _abort() {
-        this._dropPin();
+        this._dropLetter();
+        this._pastes = [];
         this._shown = false;
         this._closing = false;
         if (this._watchdog) {
@@ -620,12 +656,14 @@ export class ClipboardHistory {
     _hide() {
         if (!this._root || !this._shown)
             return;
-        this._dropPin();
+        this._dropLetter();
+        this._pastes = [];
+        this._pasting = false;
         if (this._editor || this._aside)
             this._filled = null;
         this._closeEditor();                         // (opened again, it's the list)
         this._aside = null;
-        this._dropPreview();
+        this._look.hide();
         this._shown = false;
         this._closing = true;
         if (this._watchdog) {
@@ -666,6 +704,9 @@ export class ClipboardHistory {
             if (!this._shown)
                 return Clutter.EVENT_PROPAGATE;
             this._armWatchdog();
+            // (Shift+Enter waits for Shift to come up: held, the paste would be a Ctrl+Shift+V)
+            if (event.type() === Clutter.EventType.KEY_RELEASE && this._pastes.length)
+                this._pumpSoon();
             return event.type() === Clutter.EventType.KEY_PRESS ? this._key(event) : Clutter.EVENT_PROPAGATE;
         });
         // the wheel works over the whole deck, not only over the list
@@ -676,6 +717,7 @@ export class ClipboardHistory {
             this._scroll.emit('scroll-event', event);
             return Clutter.EVENT_STOP;
         });
+        this._look = new Look(this._root, () => this._look.hide());
         this._tab = 'all';
         const box = this._panel;
         const head = new St.BoxLayout({style_class: 'mk-clip-head'});
@@ -717,9 +759,9 @@ export class ClipboardHistory {
         // pinned entries live in Pinned; switched off, this mixes them back into the history in their place in time
         // (short labels, so they're never cut to "Hide ..." or "Comp...")
         this._streamButton = toggle('view-conceal-symbolic', 'Hide', 'hide_pinned_in_stream',
-            'Hide pinned entries from All, Text and Images (they are always in Pinned)');
+            'Hide pinned entries from All, Screenshots and Text (they are always in Pinned)');
         this._foldButton = toggle('view-list-symbolic', 'Compact', 'foldImages',
-            'Pictures as slim rows (the Images tab still shows them full)');
+            'Pictures as slim rows (the Screenshots tab still shows them full)');
         box.add_child(tabs);
         // Pinned: everything starred, or only its text, or only its pictures
         this._pinBar = new St.BoxLayout({style_class: 'mk-clip-segment', visible: false,
@@ -742,8 +784,9 @@ export class ClipboardHistory {
         this._scroll = new St.ScrollView({style_class: 'mk-clip-scroll', child: this._list,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
         box.add_child(this._scroll);
+        this._buildTidy(box);
         const foot = new St.BoxLayout({style_class: 'mk-clip-foot', x_align: Clutter.ActorAlign.CENTER});
-        for (const [key, what] of HINTS) {
+        for (const [key, , what] of HINTS.filter(h => h[2])) {
             foot.add_child(new St.Label({text: key, style_class: 'mk-clip-hint-key', y_align: Clutter.ActorAlign.CENTER}));
             const label = fullLabel(what);
             label.add_style_class_name('mk-clip-hint');
@@ -758,6 +801,54 @@ export class ClipboardHistory {
             this._fill();
             this._scroll.vadjustment.value = 0;
         });
+    }
+
+    // Under the list: "Auto-remove after paste", "Clear pasted (3)", and for 5 s after a delete, Undo
+    _buildTidy(box) {
+        this._tidy = new St.BoxLayout({style_class: 'mk-clip-tidy'});
+        const button = (icon, label, tip, act, style = '') => {
+            const inner = new St.BoxLayout({style: 'spacing: 6px;'});
+            if (icon)
+                inner.add_child(new St.Icon({icon_name: icon, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+            const words = fullLabel(label);
+            inner.add_child(words);
+            const b = new St.Button({child: inner, style_class: `mk-clip-tab ${style}`, can_focus: true, accessible_name: tip});
+            b._mkWords = words;
+            b.connect('clicked', act);
+            this._tidy.add_child(b);
+            return b;
+        };
+        this._autoButton = button('edit-clear-symbolic', 'Remove once pasted', 'Remove a screenshot from here once it is pasted (Alt+A)',
+            () => this._toggleAuto(), 'mk-clip-fold');
+        this._tidy.add_child(new St.Widget({x_expand: true}));
+        this._undoButton = button('edit-undo-symbolic', 'Undo', 'Undo the delete (Ctrl+Z)', () => this._undelete(), 'mk-clip-undo');
+        this._pastedButton = button('edit-delete-symbolic', 'Clear pasted', 'Delete every pasted screenshot that is not pinned (Ctrl+Shift+D)',
+            () => this._clearPasted());
+        box.add_child(this._tidy);
+    }
+
+    _pastedPictures() {
+        return this._items.filter(i => i.image && i.pasted && !i.pinned);
+    }
+
+    _syncTidy() {
+        if (!this._tidy)
+            return;
+        const pasted = this._pastedPictures().length, gone = this._undo.length;
+        this._tidy.visible = this._tab === 'images' || this._tab === 'all' || gone > 0;
+        this._autoButton.visible = this._tab !== 'text';
+        (this._view.autoRemove ? this._autoButton.add_style_pseudo_class : this._autoButton.remove_style_pseudo_class).call(this._autoButton, 'checked');
+        this._pastedButton.visible = pasted > 0;
+        this._pastedButton._mkWords.text = `Clear pasted (${pasted})`;
+        this._undoButton.visible = gone > 0;
+        this._undoButton._mkWords.text = `Undo${gone > 1 || this._undo[0]?.length > 1 ? ` (${this._undo.flat().length} deleted)` : ''}`;
+    }
+
+    _toggleAuto() {
+        this._view.autoRemove = !this._view.autoRemove;
+        this._saveView();
+        this._syncTidy();
+        global.stage.set_key_focus(this._entry.clutter_text);
     }
 
     _setTab(key) {
@@ -776,39 +867,76 @@ export class ClipboardHistory {
     _key(event) {
         const sym = event.get_key_symbol();
         if (sym === Clutter.KEY_Escape) {            // (out of the editor, tags or a picture first)
-            if (this._editor || this._aside) {
+            if (this._look.isOpen) {
+                this._look.hide();
+            } else if (this._editor || this._aside) {
                 this._closeEditor();
                 this._fill();
+                global.stage.set_key_focus(this._entry.clutter_text);
             } else {
                 this._hide();
             }
             return Clutter.EVENT_STOP;
         }
-        if (this._editor || this._aside)             // (typing there, or on the picture's buttons)
+        if (this._editor && (sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) && event.get_state() & Clutter.ModifierType.CONTROL_MASK) {
+            this._editor.save();
+            return Clutter.EVENT_STOP;
+        }
+        if (this._editor || this._aside)             // (typing there)
             return Clutter.EVENT_PROPAGATE;
         const text = this._entry.clutter_text;
         if (global.stage.get_key_focus() !== text)
             global.stage.set_key_focus(text);
         const mods = event.get_state();
-        const plain = !(mods & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK));
+        const ctrl = (mods & Clutter.ModifierType.CONTROL_MASK) !== 0, shift = (mods & Clutter.ModifierType.SHIFT_MASK) !== 0;
+        const alt = (mods & Clutter.ModifierType.MOD1_MASK) !== 0;
+        const plain = !ctrl && !alt && !(mods & Clutter.ModifierType.SUPER_MASK);
         const unicode = event.get_key_unicode();
-        if (this._pinId) {
-            const letter = plain && unicode && unicode.trim() && !/[\u0000-\u001f\u007f]/.test(unicode);
-            this._dropPin();
-            if (letter)
-                text.insert_text('p', -1);           // (a word that starts with p)
+        const letter = sym >= Clutter.KEY_A && sym <= Clutter.KEY_Z ? sym + 32 : sym;     // (Shift or Caps Lock)
+        if (this._letter) {
+            const {id, char, act} = this._letter;
+            const word = plain && unicode && unicode.trim() && !/[\u0000-\u001f\u007f]/.test(unicode);
+            GLib.source_remove(id);
+            this._letter = null;
+            if (word)
+                text.insert_text(char, -1);          // (a word that starts with it)
             else
-                this._pin(this._current());
+                act();
+            if (this._editor)
+                return Clutter.EVENT_STOP;
         }
-        if (!plain)
-            return Clutter.EVENT_PROPAGATE;
         const empty = !this._entry.get_text();
-        const atEnd = text.get_cursor_position() === -1 && text.get_selection_bound() === -1;
         const item = this._current();
+        const stop = act => {
+            act();
+            return Clutter.EVENT_STOP;
+        };
+        if (!plain) {
+            if (ctrl && shift && !alt && letter === Clutter.KEY_d)
+                return stop(() => this._clearPasted());
+            if (ctrl && !shift && !alt) {
+                if ((sym === Clutter.KEY_Delete || sym === Clutter.KEY_KP_Delete) && item)
+                    return stop(() => this._deleteItem(item));
+                if (letter === Clutter.KEY_z && this._undo.length)
+                    return stop(() => this._undelete());
+                if (letter === Clutter.KEY_e)
+                    return stop(() => this._editCurrent());
+            }
+            if (alt && !ctrl && letter === Clutter.KEY_a)
+                return stop(() => this._toggleAuto());
+            return Clutter.EVENT_PROPAGATE;
+        }
+        const grid = this._tab === 'images', across = grid ? COLUMNS : 1;
         switch (sym) {
         case Clutter.KEY_Down:
         case Clutter.KEY_Up:
-            this._move(sym === Clutter.KEY_Down ? 1 : -1);
+            this._move(sym === Clutter.KEY_Down ? across : -across);
+            break;
+        case Clutter.KEY_Left:
+        case Clutter.KEY_Right:
+            if (!empty || !(grid || this._look.isOpen))
+                return Clutter.EVENT_PROPAGATE;
+            this._move(sym === Clutter.KEY_Right ? 1 : -1);
             break;
         case Clutter.KEY_Page_Down:
         case Clutter.KEY_Page_Up:
@@ -816,37 +944,45 @@ export class ClipboardHistory {
             break;
         case Clutter.KEY_Tab:
         case Clutter.KEY_ISO_Left_Tab: {
-            const back = sym === Clutter.KEY_ISO_Left_Tab || mods & Clutter.ModifierType.SHIFT_MASK;
+            const back = sym === Clutter.KEY_ISO_Left_Tab || shift;
             const i = TABS.findIndex(([key]) => key === this._tab);
+            this._look.hide();
             this._setTab(TABS[(i + (back ? TABS.length - 1 : 1)) % TABS.length][0]);
             break;
         }
         case Clutter.KEY_Return:
         case Clutter.KEY_KP_Enter:
-            if (item)
+            if (item && shift)
+                this._pasteStay(item);
+            else if (item)
                 this._copy(item, true);
             break;
         case Clutter.KEY_Delete:
         case Clutter.KEY_KP_Delete:
-            if (!empty && !atEnd)
-                return Clutter.EVENT_PROPAGATE;
-            if (item)
-                this._deleteItem(item);
-            break;
         case Clutter.KEY_BackSpace:
             if (!empty)
                 return Clutter.EVENT_PROPAGATE;
             if (item)
                 this._deleteItem(item);
             break;
+        case Clutter.KEY_space:
+            if (!empty)
+                return Clutter.EVENT_PROPAGATE;
+            if (this._look.isOpen)
+                this._look.hide();
+            else if (item?.image)
+                this._preview(item);
+            break;
         default:
-            if (empty && sym === Clutter.KEY_p) {
-                this._pinId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PIN_WAIT_MS, () => {
-                    this._pinId = 0;
+            if (empty && !shift && (letter === Clutter.KEY_p || letter === Clutter.KEY_e)) {
+                const act = letter === Clutter.KEY_p ? () => this._pin(this._current()) : () => this._editCurrent();
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LETTER_WAIT_MS, () => {
+                    this._letter = null;
                     if (this._shown)
-                        this._pin(this._current());
+                        act();
                     return GLib.SOURCE_REMOVE;
                 });
+                this._letter = {id, char: unicode, act};
                 break;
             }
             if (empty && /^[1-9]$/.test(unicode ?? '')) {
@@ -860,10 +996,18 @@ export class ClipboardHistory {
         return Clutter.EVENT_STOP;
     }
 
-    _dropPin() {
-        if (this._pinId)
-            GLib.source_remove(this._pinId);
-        this._pinId = 0;
+    _dropLetter() {
+        if (this._letter)
+            GLib.source_remove(this._letter.id);
+        this._letter = null;
+    }
+
+    _editCurrent() {
+        const item = this._current();
+        if (item?.text) {
+            this._look.hide();
+            this._edit(this._cards.get(this._cardId(item)), item);
+        }
     }
 
     _pin(item) {
@@ -886,8 +1030,19 @@ export class ClipboardHistory {
     _move(by) {
         if (!this._shownItems.length)
             return;
-        this._at = Math.max(0, Math.min(this._shownItems.length - 1, this._at + by));
+        // (up or down in the grid keeps its column: over the end, it stays)
+        const to = this._at + by, last = this._shownItems.length - 1;
+        if (this._tab === 'images' && Math.abs(by) === COLUMNS && (to < 0 || (to > last && Math.floor(this._at / COLUMNS) === Math.floor(last / COLUMNS))))
+            return;
+        this._at = Math.max(0, Math.min(last, to));
         this._mark(true);
+        if (this._look.isOpen) {                     // (looking at a picture: the next picture, large)
+            const item = this._current();
+            if (item.image)
+                this._preview(item);
+            else
+                this._look.hide();
+        }
     }
 
     // Outline the current card (and bring it into view), and number the first nine.
@@ -911,22 +1066,25 @@ export class ClipboardHistory {
         }
     }
 
-    // Keep the focused card in view.
+    // Bring a card into view: a short glide, on from where a glide before it was going.
     _reveal(actor) {
         const adj = this._scroll.vadjustment;
         const a = rect(actor), s = rect(this._scroll);
         if (!a || !s)
             return;                  // (not laid out on the stage yet)
-        const rel = a.y - s.y;
-        if (rel < 0)
-            adj.value += rel - 8;
-        else if (rel + actor.height > this._scroll.height)
-            adj.value += rel + actor.height - this._scroll.height + 8;
+        const y = a.y - s.y + adj.value;             // its place in the list
+        const from = this._heading ?? adj.value;
+        const to = y < from ? y - 8 : y + actor.height > from + this._scroll.height ? y + actor.height - this._scroll.height + 8 : from;
+        adj.remove_transition('value');
+        if (Math.abs(to - adj.value) < 1)
+            return;
+        this._heading = to;
+        adj.ease(to, {duration: 110, mode: Clutter.AnimationMode.EASE_OUT_CUBIC, onStopped: () => (this._heading = null)});
     }
 
     // A card changed (pin, edit, tags, delete): build it again next time.
     _forget(item) {
-        for (const key of [item.id, `${item.id}:folded`]) {
+        for (const key of [item.id, `${item.id}:folded`, `${item.id}:tile`]) {
             const card = this._cards.get(key);
             if (card) {
                 this._cards.delete(key);
@@ -938,8 +1096,12 @@ export class ClipboardHistory {
 
     _fill() {
         this._aside = null;
-        this._dropPreview();
+        for (const row of this._rows ?? [])
+            row.remove_all_children();
         this._list.remove_all_children();  // the cards stay alive, cached
+        this._rows?.forEach(row => row.destroy());
+        this._rows = [];
+        this._syncTidy();
         for (const card of this._orphans)
             card.destroy();
         this._orphans.clear();
@@ -977,8 +1139,8 @@ export class ClipboardHistory {
             GLib.source_remove(this._fillId);
         this._fillId = 0;
         if (!shown.length) {
-            const none = this._tab === 'pinned' ? 'Nothing pinned here yet: the star on an entry pins it.' :
-                'Copy something and it shows up here.';
+            const none = this._tab === 'pinned' ? 'Nothing pinned here yet: P, or the star on an entry, pins it.' :
+                this._tab === 'images' ? 'Take a screenshot (Super+Shift+S) and it shows up here.' : 'Copy something and it shows up here.';
             this._empty = new St.Label({text: q ? 'Nothing matches.' : none,
                 style_class: 'mk-clip-empty'});
             this._list.add_child(this._empty);
@@ -990,13 +1152,13 @@ export class ClipboardHistory {
         const FIRST = 12, BATCH = 16;
         const ready = shown.findIndex((item, i) => i >= FIRST && !this._cards.has(key(item)));
         const now = ready === -1 ? shown.length : ready;
-        shown.slice(0, now).forEach(item => this._list.add_child(card(item)));
+        shown.slice(0, now).forEach(item => this._add(card(item)));
         let next = now;
         this._fillRest = () => {
             if (this._fillId)
                 GLib.source_remove(this._fillId);
             this._fillId = 0;
-            shown.slice(next).forEach(item => this._list.add_child(card(item)));
+            shown.slice(next).forEach(item => this._add(card(item)));
             next = shown.length;
             this._mark();
         };
@@ -1008,7 +1170,7 @@ export class ClipboardHistory {
                     this._filled = null;
                     return GLib.SOURCE_REMOVE;
                 }
-                shown.slice(next, next + BATCH).forEach(item => this._list.add_child(card(item)));
+                shown.slice(next, next + BATCH).forEach(item => this._add(card(item)));
                 next += BATCH;
                 this._mark();
                 if (next < shown.length)
@@ -1019,6 +1181,46 @@ export class ClipboardHistory {
         }
     }
 
+    // a card at the end of the list; in the Screenshots tab, COLUMNS to a row
+    _add(card) {
+        if (this._tab !== 'images') {
+            this._list.add_child(card);
+            return;
+        }
+        let row = this._rows.at(-1);
+        if (!row || row.get_n_children() >= COLUMNS) {
+            row = new St.BoxLayout({style_class: 'mk-clip-row'});
+            this._rows.push(row);
+            this._list.add_child(row);
+        }
+        row.add_child(card);
+    }
+
+    // A picture in the grid: the picture, and one line: its number, size, age, pasted or pinned
+    _tile(item) {
+        const selected = item.id === (this._selected ?? this._view.selected);
+        const thumb = this._thumbPath(item);
+        const card = new St.Button({style_class: `mk-clip-card mk-clip-tile${item.pinned ? ' pinned' : ''}${selected ? ' mk-clip-selected' : ''}`,
+            can_focus: true, accessible_name: `Screenshot ${item.w} × ${item.h}, ${ago(item.time ?? Date.now())}${item.pasted ? ', pasted' : ''}`});
+        const column = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style: 'spacing: 4px;', x_expand: true});
+        column.add_child(new St.Widget({style_class: 'mk-clip-shot',
+            style: GLib.file_test(thumb, GLib.FileTest.EXISTS) ? `background-image: url("file://${thumb}");` : ''}));
+        const line = new St.BoxLayout({style: 'spacing: 5px;'});
+        card._mkNumber = new St.Label({style_class: 'mk-clip-number mk-clip-tile-number'});
+        line.add_child(card._mkNumber);
+        line.add_child(new St.Label({text: item.w ? `${item.w} × ${item.h}` : '', style_class: 'mk-clip-meta', x_expand: true}));
+        if (item.pasted)
+            line.add_child(new St.Label({text: 'Pasted', style_class: 'mk-clip-pasted'}));
+        if (item.pinned)
+            line.add_child(new St.Icon({icon_name: 'starred-symbolic', icon_size: 12, style_class: 'mk-clip-star'}));
+        column.add_child(line);
+        card.set_child(column);
+        card._mkMain = card;
+        card._mkReveal = () => {};
+        card.connect('clicked', () => this._copy(item));
+        return card;
+    }
+
     _card(item, folded = false) {
         const selected = item.id === (this._selected ?? this._view.selected);
         const card = new St.BoxLayout({style_class: `mk-clip-card${item.pinned ? ' pinned' : ''}${folded ? ' folded' : ''}` +
@@ -1026,6 +1228,8 @@ export class ClipboardHistory {
         // its key (1-9), while it's one of the first nine
         card._mkNumber = new St.Label({style_class: 'mk-clip-number', y_align: Clutter.ActorAlign.CENTER});
         card.add_child(card._mkNumber);
+        if (item.pasted && !(item.image && !folded))
+            card.add_child(new St.Widget({style_class: 'mk-clip-dot', y_align: Clutter.ActorAlign.CENTER, accessible_name: 'Pasted'}));
         const main = new St.Button({style_class: 'mk-clip-main', can_focus: true, x_expand: true,
             x_align: Clutter.ActorAlign.FILL});
         if (item.image && folded) {                    // one line: a small swatch, what it is and its size
@@ -1039,12 +1243,15 @@ export class ClipboardHistory {
         } else if (item.image) {
             const thumb = this._thumbPath(item);
             const ready = GLib.file_test(thumb, GLib.FileTest.EXISTS);
-            const pic = new St.Widget({style_class: 'mk-clip-image',
-                style: ready ? `background-image: url("file://${thumb}");` : ''});
+            // (as wide as the picture is at this height: no bars beside a tall one, none above a wide one)
+            const wide = item.w && item.h ? Math.max(72, Math.min(340, Math.round(150 * item.w / item.h))) : 240;
+            const high = item.w && item.h ? Math.max(40, Math.min(150, Math.round(wide * item.h / item.w))) : 150;
+            const pic = new St.Widget({style_class: 'mk-clip-image', x_align: Clutter.ActorAlign.START,
+                style: `width: ${wide}px; height: ${high}px;${ready ? ` background-image: url("file://${thumb}");` : ''}`});
             const holder = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 4px;'});
             holder.add_child(pic);
-            holder.add_child(new St.Label({text: `${item.w ? `${item.w} × ${item.h}  ·  ` : ''}${ago(item.time ?? Date.now())}`,
-                style_class: 'mk-clip-meta'}));
+            holder.add_child(new St.Label({text: `${item.w ? `${item.w} × ${item.h}  ·  ` : ''}${ago(item.time ?? Date.now())}${item.pasted ? '  ·  Pasted' : ''}`,
+                style_class: `mk-clip-meta${item.pasted ? ' mk-clip-pasted' : ''}`}));
             main.set_child(holder);
         } else {
             const label = new St.Label({text: item.text.split('\n').slice(0, 2).join('\n').slice(0, 140),
@@ -1122,65 +1329,15 @@ export class ClipboardHistory {
         return card;
     }
 
-    // The picture larger, inside the deck; Back (or Esc) returns. Scaled off the compositor's thread to what
-    // the screen shows: a 4K screenshot loaded whole costs 32 MB, and the shell keeps what it loaded.
+    // The picture, large, over the panel. Arrows go to the next one, Space or Esc back to the list.
     _preview(item) {
-        this._filled = null;
-        this._list.remove_all_children();
-        this._dropPreview();
-        this._aside = 'picture';
-        const scale = Math.min(1, 440 / Math.max(1, item.w || 440), 360 / Math.max(1, item.h || 360));  // fits the deck
-        const thumb = this._thumbPath(item);
-        const big = new St.Widget({style_class: 'mk-clip-preview', x_align: Clutter.ActorAlign.CENTER,
-            width: Math.round((item.w || 440) * scale), height: Math.round((item.h || 360) * scale),
-            style: GLib.file_test(thumb, GLib.FileTest.EXISTS) ? `background-image: url("file://${thumb}");` : ''});
-        const row = new St.BoxLayout({style: 'spacing: 8px;', x_align: Clutter.ActorAlign.END});
-        const back = new St.Button({label: 'Back', style_class: 'button', can_focus: true});
-        back.connect('clicked', () => {
-            this._fill();
-            global.stage.set_key_focus(this._entry.clutter_text);
-        });
-        const copy = new St.Button({label: 'Copy', style_class: 'button default', can_focus: true});
-        copy.connect('clicked', () => this._copy(item));
-        row.add_child(back);
-        row.add_child(copy);
-        this._preview_box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style: 'spacing: 8px;'});
-        this._preview_box.add_child(big);
-        this._preview_box.add_child(row);
-        this._list.add_child(this._preview_box);
-        global.stage.set_key_focus(copy);
-        const cancel = this._viewCancel = new Gio.Cancellable();
-        const path = item.image.replace(/\.png$/, '-view.png');
-        Gio.File.new_for_path(item.image).read_async(GLib.PRIORITY_DEFAULT, cancel, (file, opened) => {
-            let stream;
-            try {
-                stream = file.read_finish(opened);
-            } catch {
-                return;                              // (gone, or closed already: the small one stays)
-            }
-            GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, Math.min(VIEW_W, item.w || VIEW_W),
-                Math.min(VIEW_H, item.h || VIEW_H), true, cancel, (_s, res) => {
-                    try {
-                        const pix = GdkPixbuf.Pixbuf.new_from_stream_finish(res);
-                        if (!cancel.is_cancelled()) {
-                            pix.savev(path, 'png', ['compression'], ['1']);
-                            this._viewFile = path;
-                            big.style = `background-image: url("file://${path}");`;
-                        }
-                    } catch {}
-                    stream.close_async(GLib.PRIORITY_LOW, null, null);
-                });
-        });
-    }
-
-    _dropPreview() {
-        this._viewCancel?.cancel();
-        this._viewCancel = null;
-        if (this._viewFile)
-            removeFile(this._viewFile);
-        this._viewFile = null;
-        this._preview_box?.destroy();
-        this._preview_box = null;
+        const at = this._shownItems.indexOf(item);
+        if (at >= 0 && at !== this._at) {
+            this._at = at;
+            this._mark(true);
+        }
+        this._look.show(item, this._thumbPath(item),
+            `${item.w} × ${item.h}  ·  ${ago(item.time ?? Date.now())}${item.pasted ? '  ·  Pasted' : ''}  ·  Space or Esc to go back`);
     }
 
     // Tags: words to find an entry by (#code, #receipt), space-separated.
@@ -1213,7 +1370,7 @@ export class ClipboardHistory {
         this._forget(item);
         this._closeEditor();
         const box = this._scroll.get_parent();
-        const aside = [this._scroll, this._pinBar, this._entry, this._foot].filter(a => a.visible);
+        const aside = [this._scroll, this._pinBar, this._entry, this._tidy, this._foot].filter(a => a.visible);
         aside.forEach(a => a.hide());
         const editor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-clip-editor',
             x_expand: true});
@@ -1222,14 +1379,16 @@ export class ClipboardHistory {
         entry.clutter_text.line_wrap = true;
         entry.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         entry.clutter_text.activatable = false;
-        const view = new St.ScrollView({style_class: 'mk-clip-edit-scroll', child: entry, clip_to_allocation: true,
+        const page = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL});      // (an entry can't scroll by itself)
+        page.add_child(entry);
+        const view = new St.ScrollView({style_class: 'mk-clip-edit-scroll', child: page, clip_to_allocation: true,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
         editor.add_child(view);
         const bar = new St.BoxLayout({style_class: 'mk-clip-edit-bar', x_expand: true});
         const count = new St.Label({style_class: 'mk-clip-edit-count', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const recount = () => {
             const text = entry.get_text();
-            count.text = `${text.length} characters · ${text.split('\n').length} lines`;
+            count.text = `${text.length} characters · ${text.split('\n').length} lines · Ctrl+Enter saves`;
         };
         entry.clutter_text.connect('text-changed', recount);
         recount();
@@ -1239,19 +1398,20 @@ export class ClipboardHistory {
             this._fill();
         });
         const save = new St.Button({label: 'Save and copy', style_class: 'button default', can_focus: true});
-        save.connect('clicked', () => {
+        const keep = () => {
             const text = entry.get_text();
             if (text.trim())
                 item.text = text;
             this._closeEditor();
             this._copy(item);
-        });
+        };
+        save.connect('clicked', keep);
         bar.add_child(count);
         bar.add_child(cancel);
         bar.add_child(save);
         editor.add_child(bar);
         box.add_child(editor);
-        this._editor = {editor, aside};
+        this._editor = {editor, aside, save: keep};
         global.stage.set_key_focus(entry.clutter_text);
     }
 
@@ -1264,67 +1424,208 @@ export class ClipboardHistory {
         aside.forEach(a => a.show());
     }
 
-    _copy(item, paste = false) {
+    // ITEM to the clipboard; DONE() once it's there
+    _put(item, done = () => {}) {
         // the pick first, so the copy it causes keeps the entry where it is
         this._markSelected(item);            // (no reordering: the badge moves instead)
         this._view.selected_at = Date.now();
         this._saveView();
-        if (item.image) {
-            // (read off the compositor's thread: a picture can be megabytes)
-            Gio.File.new_for_path(item.image).load_bytes_async(null, (file, res) => {
-                try {
-                    const [bytes] = file.load_bytes_finish(res);
-                    this._clipboard?.set_content(St.ClipboardType.CLIPBOARD, 'image/png', bytes);
-                } catch {}                           // (the file's gone: nothing to copy)
-            });
-        } else {
+        if (!item.image) {
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
+            done();
+            return;
         }
-        this._hide();
-        if (paste)
-            this._pasteInto(this._target);
-        Main.osdWindowManager.showAll(Gio.ThemedIcon.new('edit-copy-symbolic'), 'Copied: paste with Ctrl+V', null, null);
-    }
-
-    // Enter: back to the window you came from, then Ctrl+V there
-    // (Ctrl+Shift+V in a terminal).
-    _pasteInto(target) {
-        this._later(160, () => {
-            if (target && !target.has_focus())
-                Main.activateWindow(target);
-            this._later(60, () => {
-                const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();   // (GNOME 51: no get_default_backend)
-                this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-                const keys = TERMINALS.test(target?.get_wm_class() ?? '')
-                    ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v] : [Clutter.KEY_Control_L, Clutter.KEY_v];
-                const t = GLib.get_monotonic_time();
-                keys.forEach(k => this._keyboard.notify_keyval(t, k, Clutter.KeyState.PRESSED));
-                [...keys].reverse().forEach(k => this._keyboard.notify_keyval(t, k, Clutter.KeyState.RELEASED));
-                return GLib.SOURCE_REMOVE;
-            });
-            return GLib.SOURCE_REMOVE;
+        // (read off the compositor's thread: a picture can be megabytes)
+        Gio.File.new_for_path(item.image).load_bytes_async(null, (file, res) => {
+            let bytes;
+            try {
+                [bytes] = file.load_bytes_finish(res);
+            } catch {
+                return;                              // (the file's gone: nothing to copy)
+            }
+            if (this._gone)
+                return;
+            this._clipboard.set_content(St.ClipboardType.CLIPBOARD, 'image/png', bytes);
+            done();
         });
     }
 
-    _deleteItem(item) {
-        this._forget(item);
-        this._items = this._items.filter(i => i !== item);
-        if (item.image) {
-            removeFile(item.image);
-            removeFile(this._thumbPath(item));
+    _copy(item, paste = false) {
+        const target = this._target;
+        this._put(item, () => paste && this._later(160, () => this._pasteInto(target, () => this._wasPasted(item))));
+        this._hide();
+        Main.osdWindowManager.showAll(Gio.ThemedIcon.new('edit-copy-symbolic'), 'Copied: paste with Ctrl+V', null, null);
+    }
+
+    // Shift+Enter: into the window, and the panel stays, on the next entry. Several in a row wait for each
+    // other, and for Shift to come up.
+    _pasteStay(item) {
+        if (!this._target) {
+            this._put(item);                         // (no window to paste into: on the clipboard)
+            return;
         }
+        this._pastes.push(item);
+        this._pumpSoon();
+        this._look.hide();
+        if (this._at < this._shownItems.length - 1)
+            this._move(1);
+    }
+
+    // (not at once: another Shift+Enter right after belongs to the same pile, and never to the window)
+    _pumpSoon() {
+        if (this._pumpId && this._timers.delete(this._pumpId))
+            GLib.source_remove(this._pumpId);
+        this._pumpId = this._later(PILE_MS, () => {
+            this._pumpId = 0;
+            this._pump();
+        });
+    }
+
+    _pump() {
+        const shift = global.get_pointer()[2] & Clutter.ModifierType.SHIFT_MASK;
+        if (this._pasting || !this._shown || !this._pastes.length || shift)
+            return;
+        const item = this._pastes.shift(), target = this._target;
+        this._pasting = true;
+        // The keyboard goes back to the window for a moment, and the panel takes it again. Whatever happens
+        // between (the screen locks, the panel is closed), _pasting ends and no grab is left behind.
+        const back = () => {
+            this._pasting = false;
+            if (!this._shown || this._gone)
+                return;
+            if (this._pastes.length && !(global.get_pointer()[2] & Clutter.ModifierType.SHIFT_MASK)) {
+                this._pump();
+                return;
+            }
+            if (!this._grab && !this._take())
+                this._hide();
+        };
+        this._put(item, () => {
+            if (!this._shown) {
+                this._pasting = false;
+                return;
+            }
+            this._root.reactive = false;
+            this._releaseGrab();
+            this._later(40, () => this._pasteInto(target, () => {
+                this._wasPasted(item);
+                this._later(this._pastes.length ? NEXT_PASTE_MS : 90, back);
+            }));
+        });
+        this._later(3000, () => this._pasting && this._shown && !this._grab && back());     // (nothing came of it)
+    }
+
+    // ITEM went into a window: a dot on its card, or with "Remove once pasted" a screenshot goes
+    _wasPasted(item) {
+        if (!this._items.includes(item))
+            return;
+        item.pasted = Date.now();
+        if (this._view.autoRemove && item.image && !item.pinned) {
+            this._remove([item]);
+            return;
+        }
+        this._forget(item);
+        this._save();
+        if (this._shown)
+            this._refill();
+        else
+            this._warm();
+    }
+
+    // Back to the window you came from, then Ctrl+V there (Ctrl+Shift+V in a terminal); DONE() after
+    _pasteInto(target, done = () => {}) {
+        if (target && !target.has_focus())
+            Main.activateWindow(target);
+        this._later(60, () => {
+            const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();   // (GNOME 51: no get_default_backend)
+            this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+            const keys = TERMINALS.test(target?.get_wm_class() ?? '')
+                ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v] : [Clutter.KEY_Control_L, Clutter.KEY_v];
+            const t = GLib.get_monotonic_time();
+            keys.forEach(k => this._keyboard.notify_keyval(t, k, Clutter.KeyState.PRESSED));
+            [...keys].reverse().forEach(k => this._keyboard.notify_keyval(t, k, Clutter.KeyState.RELEASED));
+            done();
+        });
+    }
+
+    // the list again, on the entry it was on (or the one that took its place)
+    _refill() {
+        const at = this._at, item = this._current();
+        this._fill();
+        const now = this._shownItems.indexOf(item);
+        this._at = now >= 0 ? now : at;
+        this._mark(true);
+    }
+
+    _deleteItem(item) {
+        const looking = this._look.isOpen;
+        this._remove([item]);
+        const next = this._current();                // (looking at pictures: the next one, large)
+        if (looking && next?.image)
+            this._preview(next);
+        else
+            this._look.hide();
+    }
+
+    // ITEMS go at once; for 5 s after the last delete they can come back (Ctrl+Z), then their files go too
+    _remove(items) {
+        if (!items.length)
+            return;
+        this._undo.push(items.map(item => [item, this._items.indexOf(item)]));
+        items.forEach(item => this._forget(item));
+        const gone = new Set(items);
+        this._items = this._items.filter(i => !gone.has(i));
+        this._save();
+        if (this._undoId)
+            GLib.source_remove(this._undoId);
+        this._undoId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, UNDO_MS, () => {
+            this._undoId = 0;
+            this._commit();
+            return GLib.SOURCE_REMOVE;
+        });
+        if (this._shown)
+            this._refill();
+    }
+
+    _undelete() {
+        const items = this._undo.pop();
+        if (!items)
+            return;
+        for (const [item, at] of items)
+            this._items.splice(at, 0, item);
         this._save();
         this._fill();
+        this._at = Math.max(0, this._shownItems.indexOf(items[0][0]));
+        this._mark(true);
+        global.stage.set_key_focus(this._entry.clutter_text);
+    }
+
+    _commit() {
+        if (this._undoId)
+            GLib.source_remove(this._undoId);
+        this._undoId = 0;
+        const kept = new Set(this._items.map(i => i.image));
+        for (const [item] of this._undo.flat()) {
+            if (item.image && !kept.has(item.image)) {
+                removeLater(item.image);
+                removeLater(this._thumbPath(item));
+            }
+        }
+        this._undo = [];
+        if (this._root && !this._gone)
+            this._syncTidy();
+    }
+
+    // Ctrl+Shift+D: every screenshot you've pasted, except pinned ones
+    _clearPasted() {
+        this._look.hide();
+        this._remove(this._pastedPictures());
+        global.stage.set_key_focus(this._entry.clutter_text);
     }
 
     _clear() {
-        for (const item of this._items.filter(i => !i.pinned && i.image)) {
-            removeFile(item.image);
-            removeFile(this._thumbPath(item));
-        }
-        this._items = this._items.filter(i => i.pinned);
-        this._save();
-        this._fill();
+        this._remove(this._items.filter(i => !i.pinned));
+        global.stage.set_key_focus(this._entry.clutter_text);
     }
 }
 

@@ -878,7 +878,7 @@ def check_clipboard_clicks():
             ok(s.run(COPIED) == text, "a click on a card didn't copy it")
         ok(s.js(f"{CLIP}._items.map(i => i.id).join()") == "a,p,b", "picking an entry moved it, or a broken entry stayed")
         s.key("super+v")
-        s.point(*middle(s, f"{CLIP}._tabButtons[2][1]"), click=1)
+        s.point(*middle(s, f"{CLIP}._tabButtons[1][1]"), click=1)
         ok(s.js(f"{CLIP}._tab") == "images", "a click on a tab did nothing")
         s.key("super+v")
         s.wait(f"!{CLIP}._shown && Main.modalCount === 0", 3)       # (the key closes it too)
@@ -957,7 +957,7 @@ def check_clipboard_keys():
         s.key("p")
         s.wait(f"{CLIP}._items.find(i => i.id === 't6').pinned", 2)
         # tabs
-        for tab in ("text", "images", "pinned", "all"):
+        for tab in ("images", "text", "pinned", "all"):
             s.key("tab")
             ok(s.js(f"{CLIP}._tab") == tab, f"Tab: {s.js(f'{CLIP}._tab')}, not {tab}")
         s.key("shift+tab")
@@ -979,13 +979,21 @@ def check_clipboard_keys():
             s.key("BackSpace")
         s.run("await sleep(500);")
         ok(s.js(f"{CLIP}._items.length") == 31, "a key of the search pinned or deleted something")
-        # a picture larger, and Esc back to the list; then Esc closes
-        s.run(f"{CLIP}._preview({CLIP}._items.find(i => i.image));")
-        s.wait(f"{CLIP}._viewFile", 3)
-        view = s.js(f"{CLIP}._viewFile")
+        # E edits a text, Ctrl+Enter keeps it; Delete belongs to a search, Ctrl+Delete never does
+        s.run(f"{CLIP}._at = {CLIP}._shownItems.findIndex(i => i.id === 'b'); {CLIP}._mark(true);")
+        s.key("e")
+        s.wait(f"!!{CLIP}._editor", 2)
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(200);")
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-edit.png")
         s.key("esc")
-        ok(s.js(f"{CLIP}._shown && !{CLIP}._aside && {CLIP}._shownItems.length > 5"), "Esc on a picture isn't back to the list")
-        ok(not Path(view).exists(), "the preview's file stayed")
+        ok(s.js(f"{CLIP}._shown && !{CLIP}._editor"), "Esc in the editor isn't back to the list")
+        for key in ("n", "u", "m", "home", "delete"):
+            s.key(key)
+        ok(s.js(typed) == "um" and s.js(f"{CLIP}._items.length") == 31, "Delete in a search deleted an entry")
+        s.key("BackSpace")
+        s.key("ctrl+a")
+        s.key("BackSpace")
         s.key("esc")
         s.wait(closed, 3)
         # Enter and the digits copy, close, and go back to the window
@@ -1003,6 +1011,109 @@ def check_clipboard_keys():
         s.wait(closed, 3)
         s.run("await sleep(400);")
         ok(s.run(COPIED) == second_text, "Enter isn't the current entry")
+        quiet(s)
+
+
+def check_clipboard_screenshots():
+    """A pile of screenshots into a document: the grid by keyboard, a large look, Shift+Enter pastes and stays, what's
+    pasted is marked, Delete is instant with an Undo, and pasted ones go together or by themselves; pinned ones stay."""
+    current, closed = f"{CLIP}._current()?.id", f"!{CLIP}._shown && Main.modalCount === 0"
+    names = [f"{n:08x}-0000-4000-8000-000000000000" for n in range(9)]
+    short = f"{CLIP}._shownItems.map(i => parseInt(i.id.slice(0, 8), 16)).join()"
+
+    def pile(home):
+        from PIL import Image
+        folder = home / ".cache/mk-workstation/clipboard"
+        folder.mkdir(parents=True)
+        items = []
+        for n, name in enumerate(names):
+            size = (640 + n, 400) if n % 2 else (400, 640 + n)
+            Image.new("RGB", size, (20 * n, 90, 200 - 20 * n)).save(folder / f"{name}.png")
+            items.append({"id": name, "image": str(folder / f"{name}.png"), "sum": hashlib.sha256((folder / f"{name}.png").read_bytes()).hexdigest(), "w": size[0], "h": size[1], "time": 1})
+        items[4]["pinned"] = True
+        items.append({"id": "words", "text": "some words", "time": 1})
+        (folder / "history.json").write_text(json.dumps(items))
+        stray = folder / "ffffffff-0000-4000-8000-000000000000.png"
+        stray.write_bytes(b"x")
+        os.utime(stray, (1, 1))
+
+    with Shell(setup=pile) as s:
+        folder, log = s.home / ".cache/mk-workstation/clipboard", s.home / "keys"
+        log.write_text("")
+        s.window("Alpha", "Document", str(log))
+        got = lambda: log.read_text().split("\n")[:-1]                       # noqa: E731
+        s.run("await sleep(500);")
+        ok(not (folder / "ffffffff-0000-4000-8000-000000000000.png").exists(), "a picture nobody has an entry for stayed")
+        s.wait(f"{CLIP}._thumbQueue.length === 0 && !{CLIP}._thumbBusy", 10)
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("tab")
+        s.wait(f"{CLIP}._tab === 'images'", 2)
+        ok(s.js(short) == "4,0,1,2,3,5,6,7,8", f"the grid: {s.js(short)}")
+        s.run("await sleep(300);")
+        rows = s.js(f"{CLIP}._rows.map(r => r.get_n_children())")
+        ok(rows == [3, 3, 3], f"not three to a row: {rows}")
+        panel = s.js(f"(p => [p.width, ...{CLIP}._rows.map(r => r.width)])({CLIP}._panel)")
+        ok(max(panel[1:]) <= panel[0] - 24, f"the grid is wider than the panel: {panel}")
+        if os.environ.get("MK_SHOTS"):
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-grid.png")
+        for key, there in (("right", 0), ("down", 3), ("left", 2), ("down", 6), ("down", 6), ("up", 2)):
+            s.key(key)
+            ok(s.js(current) == names[there], f"{key} in the grid: {s.js(current)}, not {there}")
+        # a large look: sharp, the next one with the arrows, Space back
+        s.key("space")
+        s.wait(f"{CLIP}._look.isOpen && {CLIP}._look.sharp", 4)
+        big = s.js(f"[{CLIP}._look._picture.width, {CLIP}._look._picture.height]")
+        ok(big == [400, 642], f"the large look is {big}")
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(200);")
+            s.shot(f"{os.environ['MK_SHOTS']}/clip-look.png")
+        s.key("right")
+        s.wait(f"{CLIP}._look.isOpen && {CLIP}._look.item.id === '{names[3]}'", 2)
+        s.key("space")
+        ok(s.js(f"{CLIP}._shown && !{CLIP}._look.isOpen"), "Space isn't back to the list")
+        # Shift+Enter three times: three pastes, in order, and the panel still has the keyboard
+        for _ in range(3):
+            s.key("shift+enter")
+        wait(lambda: len(got()) >= 3, f"three pastes: {got()}", 6)
+        s.wait(f"{CLIP}._shown && Main.modalCount === 1 && !{CLIP}._pasting", 4)
+        ok(got() == ["v picture 643x400", "v picture 645x400", "v picture 400x646"], f"pasted {got()}")
+        ok(s.js(current) == names[7], f"it isn't on the next one: {s.js(current)}")
+        s.wait(f"{CLIP}._pastedPictures().length === 3 && {CLIP}._pastedButton.visible", 2)
+        # Delete: at once, on to the next, and back with Ctrl+Z; the file goes only after that
+        s.key("delete")
+        ok(s.js(short) == "4,0,1,2,3,5,6,8" and s.js(current) == names[8], f"Delete: {s.js(short)}, {s.js(current)}")
+        ok((folder / f"{names[7]}.png").exists() and s.js(f"{CLIP}._undoButton.visible"), "no way back")
+        s.key("ctrl+z")
+        ok(s.js(short) == "4,0,1,2,3,5,6,7,8" and s.js(current) == names[7], f"Ctrl+Z: {s.js(short)}")
+        # a pinned one that was pasted stays; every other pasted one goes
+        s.run(f"{CLIP}._items.find(i => i.id === '{names[4]}').pasted = 1;")
+        s.key("ctrl+shift+d")
+        ok(s.js(short) == "4,0,1,2,7,8", f"Ctrl+Shift+D: {s.js(short)}")
+        s.wait(f"{CLIP}._undo.length === 0 && !{CLIP}._undoButton.visible", 7)
+        wait(lambda: not (folder / f"{names[5]}.png").exists() and not (folder / f"{names[5]}-thumb.png").exists(), "its files stayed", 3)
+        ok((folder / f"{names[4]}.png").exists(), "the pinned one's file went")
+        # Alt+A: from now on a pasted one goes by itself; Enter pastes and closes
+        s.key("alt+a")
+        s.wait(f"{CLIP}._autoButton.has_style_pseudo_class('checked')", 2)
+        s.run(f"{CLIP}._at = 1; {CLIP}._mark(true);")
+        s.key("enter")
+        s.wait(closed, 3)
+        wait(lambda: len(got()) == 4, f"Enter didn't paste: {got()}", 4)
+        s.wait(f"!{CLIP}._items.some(i => i.id === '{names[0]}')", 3)
+        ok(json.loads((folder / "view.json").read_text())["autoRemove"] is True, "Alt+A isn't remembered")
+        ok(got()[-1] == "v picture 400x640", got())
+        # text stays, with a dot
+        s.key("super+v")
+        s.wait(f"{CLIP}._shown", 3)
+        s.key("tab")
+        s.wait(f"{CLIP}._tab === 'text'", 2)
+        s.key("shift+enter")
+        wait(lambda: got()[-1] == "v text some words", f"text: {got()}", 4)
+        s.wait(f"{CLIP}._items.find(i => i.id === 'words').pasted && Main.modalCount === 1", 3)
+        s.key("esc")
+        s.wait(closed, 3)
+        ok(len(got()) == 5, f"a key of the panel reached the window: {got()}")
         quiet(s)
 
 

@@ -226,7 +226,7 @@ class Shell:
         """Press COMBO ("super+shift+s"); HOLD ms before the last key is released."""
         names = {"super": "Super_L", "ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L", "esc": "Escape", "tab": "Tab",
                  "enter": "Return", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "period": "period",
-                 "slash": "slash", "space": "space", "delete": "Delete"}
+                 "slash": "slash", "space": "space", "delete": "Delete", "home": "Home"}
         keys = [names.get(k, k) for k in combo.split("+")]
         self.run(f"""
             const seat = global.stage.get_context().get_backend().get_default_seat();

@@ -509,15 +509,16 @@ def check_island_keys():
         window = s.js("global.display.focus_window.get_title()")
         s.player(title="After Dark")
         s.wait("Main.panel._mkNowPlaying.actor.visible")
-        # open: it comes in from just above, a little smaller, and lands whole
-        s.run(f"""globalThis.__seen = []; const a = {box}, note = () => __seen.push([a.scale_x, a.translation_y, a.opacity]);
+        # open: it comes in from just above, a little smaller, and lands whole (slowed down: a loaded machine may draw no
+        # frame at all within the real 180 ms)
+        s.run(f"""St.Settings.get().slow_down_factor = 4; globalThis.__seen = []; const a = {box}, note = () => __seen.push([a.scale_x, a.translation_y, a.opacity]);
             globalThis.__seenId = a.connect('notify::opacity', note);""")
         s.key("super+i")
         s.wait(opened)
         s.wait(f"{box}.scale_x === 1 && {box}.opacity === 255 && {box}.translation_y === 0", 3)
         seen = s.js("__seen")
         ok(any(0.95 < x < 0.999 and -8.1 < y < 0 and 0 < o < 255 for x, y, o in seen), f"it doesn't glide open: {seen[:8]}")
-        s.run(f"{box}.disconnect(__seenId); await sleep(150);")
+        s.run(f"St.Settings.get().slow_down_factor = 1; {box}.disconnect(__seenId); await sleep(150);")
         ok(s.js(focus) == "dial", f"the keyboard isn't on the dial: {s.js(focus)}")
         # the dial
         s.key("2")

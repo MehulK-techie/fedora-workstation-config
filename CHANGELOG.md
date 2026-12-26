@@ -2,6 +2,11 @@
 
 ## Unreleased (branch `feat/shell-engine` to `main`)
 
+### The island, by keyboard, with your own actions
+- **Super+I opens the island with the keyboard in it, and closes it.** Tab goes from the dial to the player, the actions and the header; arrows move, or turn the dial (with Shift, 1 % at a time); Enter presses; 1 to 4 choose what the dial turns; [ and ] change the tab; Esc gives the keyboard back to your window.
+- **Six quick actions of your choice, in sets.** Work, Study, Chill and Custom to start with; the pill in the header, T, or Super+Alt+I goes to the next. MK Settings › Island adds, swaps, orders and removes them: fifteen to pick from, or a command of your own.
+- **It opens and closes in one smooth movement** (180 and 130 ms, only the graphics card's work) and turns round halfway if you press the key again.
+
 ### Photo Booth and MK Notes
 - **Photo Booth is simpler and faster.** One photo or a 4-photo strip, Auto (2 or 3 s apart) or Pose (each shot when you press), with a countdown ring, Retake Last and Retake All. Five frames, twelve looks, caption and date only if you ask. The face effects, the badges and the footer on saved pictures are gone. The preview works from a small copy on its own threads; only the shot itself is full size.
 - **Pictures in a note never land on each other.** Trailing empty lines were cut off when a note was saved, and every picture anchored to them fell onto the last line. Each picture now keeps its own place and page, is drawn smaller rather than cut off in a narrow window, and exports to the same PDF page. Notes saved before are repaired as they open. A selected picture moves with the arrow keys and goes with Delete.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MK Control Center: the MK tools in one window (GTK 4 + libadwaita).
 
-  mk-center [dashboard | actions | shell | modules | studio | topbar | quick | audio
+  mk-center [dashboard | actions | shell | island | modules | studio | topbar | quick | audio
              | hardware | health | lock | security]      (old names: home, hub)
         (also: mk-control-center, mk center, the app grid; mk hub opens Actions)
 
@@ -12,6 +12,7 @@ Dashboard: live CPU / dGPU / iGPU / memory tiles, the power mode with its LED co
 (Quiet blue, Balanced white, Performance red, kept in step with Fn+Q) and the boot
 profile, the battery with "Plugged In · Conservation" and its switch.
 Shell & Presets: MacGlass / HyprMinimal / FedoraClean as live cards, plus fine-tuning.
+Island: the opened Dynamic Island's quick actions, in sets (lib/mkworkstation/island_page.py).
 Modules: every shell-engine module and every MK app in the grid, each with a switch
 (written to ~/.config/mk-workstation/config.json, then applied).
 Audio & DSP: the speaker tuning preset and ambient auto-pause.
@@ -65,6 +66,7 @@ if (_common / "mkcommon").is_dir():
     sys.path.insert(0, str(_common))
 from mkworkstation import auth, radios, studio  # noqa: E402
 from mkworkstation import center_pages as pages  # noqa: E402
+from mkworkstation.island_page import IslandPage  # noqa: E402
 from mkcommon import theme, verify  # noqa: E402
 from mkcommon import widgets as W  # noqa: E402
 
@@ -251,6 +253,7 @@ SIDEBAR = [("section", "Overview"),
            ("actions", "Actions", "view-grid-symbolic"),
            ("section", "Look & Feel"),
            ("shell", "Shell & Presets", "applications-graphics-symbolic"),
+           ("island", "Island", "view-grid-symbolic"),
            ("modules", "Modules", "application-x-addon-symbolic"),
            ("studio", "Wallpaper & Lock Screen", "preferences-desktop-wallpaper-symbolic"),
            ("topbar", "Top Bar & Dock", "view-app-grid-symbolic"),
@@ -307,6 +310,7 @@ class Center(Adw.ApplicationWindow):
         builders = {"dashboard": lambda: self.dashboard.widget,
                     "actions": self._actions,
                     "shell": lambda: pages.ShellPage(self).widget,
+                    "island": lambda: IslandPage(self, pages.engine_settings()).widget,
                     "modules": lambda: pages.ModulesPage(self).widget,
                     "studio": lambda: studio.wallpaper_studio(self),
                     "topbar": lambda: studio.topbar_studio(self),
@@ -353,6 +357,9 @@ class Center(Adw.ApplicationWindow):
 
     def tool(self, name):
         return tool(name)
+
+    def run_tool(self, name, *args):
+        run_bg([tool(name), *args])
 
     def in_terminal(self, command):
         run_bg(terminal(command))

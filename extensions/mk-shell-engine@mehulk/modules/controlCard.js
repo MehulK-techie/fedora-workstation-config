@@ -1,11 +1,15 @@
 // MK Shell Engine: the first tab of the opened Dynamic Island (islandDeck.js). Super+I, or a click on
 // the capsule: its song and its time open this tab, its date the calendar; there is no part of it that
 // does nothing. Three parts in a row:
-//   a dial      drag round it, turn the wheel over it, or Left / Right. The four buttons under it (or
-//               Up / Down, or 1 to 4) choose what it turns: volume, brightness, the song, the power mode
+//   a dial      drag round it, turn the wheel over it, or Left / Right (with Shift, a hair at a time). The
+//               four buttons under it (or Up / Down, or 1 to 4) choose what it turns: volume, brightness,
+//               the song, the power mode
 //   the record  the song that plays (modules/disc.js), a seek bar, the buttons, and where it plays
-//   actions     Snip, Shuffle, Deep Focus, Quiet, Caffeine, Shortcuts. (Wi-Fi, Bluetooth, Night Light and
-//               the rest of the hardware are in Quick Settings, and only there.)
+//   actions     six of your own choice (quickActions.js), a set for each kind of work: the pill in the
+//               header, or T, goes to the next set. MK Settings > Island changes them. (Wi-Fi, Bluetooth
+//               and the rest of the hardware are in Quick Settings, and only there.)
+// The keyboard reaches all of it: Tab goes from the dial to the player, the actions and the header, the
+// arrows move inside each, Enter or Space presses.
 // Everything shown is read back from the system. Closed, it does nothing: no timer, no frame.
 //
 // The scroll wheel works on the closed capsule too: volume, with Shift brightness.
@@ -22,12 +26,14 @@ import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js
 import { Slider } from 'resource:///org/gnome/shell/ui/slider.js';
 import { Module } from './base.js';
 import { Disc } from './disc.js';
+import { SLOTS, COLUMNS, current, describe, moved, profiles } from './islandActions.js';
 import { SWEEP, START, clock, dragged, fractionAt, nearestStop, pointAt, stepped } from './dialMath.js';
 import { extents } from './geometry.js';
 import { IslandDeck } from './islandDeck.js';
 import { addKey, removeKey } from './keys.js';
 import { NOTCH, Notches, brightness, nudge, volume } from './levels.js';
-import { slideIn } from './motion.js';
+import { moving, slideIn } from './motion.js';
+import { QuickActions } from './quickActions.js';
 
 const DIAL = 176, RING = 80, WIDTH = 10, DISC = 124;
 const HUE = [124 / 255, 131 / 255, 196 / 255];       // the shell's slate-indigo (stylesheet.css)
@@ -41,25 +47,32 @@ const POWER_NAMES = {'power-saver': 'Saver', balanced: 'Balanced', performance: 
 const PPD = ['net.hadess.PowerProfiles', '/net/hadess/PowerProfiles'];
 
 // what _key answers to, for the shortcuts list (Super+/)
-export const KEYS = [['← →', 'turn the dial'], ['↑ ↓', 'what the dial turns'], ['1–4', 'volume, brightness, song, power'],
-    ['Space', 'play or pause'], ['N', 'next song'], ['P', 'previous song'], ['M', 'mute'], ['Ctrl Tab', 'next tab']];
+export const KEYS = [['← →', 'turn the dial'], ['Shift ← →', 'turn it a little'], ['↑ ↓', 'what the dial turns'],
+    ['1–4', 'volume, brightness, song, power'], ['Tab', 'dial, player, actions, header'], ['Enter', 'press what is lit'],
+    ['T', 'next set of actions'], ['Space', 'play or pause'], ['N', 'next song'], ['P', 'previous song'], ['M', 'mute'],
+    ['[ ]', 'the tab before, the tab after']];
+const FINE = 0.01, GLIDE_MS = 120;
 
 export class ControlCard extends Module {
     // ACTIONS: {shuffle, shortcuts, deepFocus}: what other modules do for its buttons
     constructor(settings, actions) {
         super('control card');
-        this._actions = actions;
+        this._settings = settings;
         this._mode = 0;
         this._media = null;
         this._power = {profiles: [], active: ''};
+        this._quick = new QuickActions(this, actions, () => this._syncSwitches());
         this._build();
         this._watch();
         this._hookCapsule();
         addKey('control-card', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP, () => this.toggle());
+        addKey('island-profile-next', settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP, () => this.nextProfile());
         Main.panel._mkControlCard = this;
         this.onDestroy(() => {
             removeKey('control-card');
+            removeKey('island-profile-next');
             if (Main.panel._mkControlCard === this)
                 delete Main.panel._mkControlCard;
             this._cancel.cancel();
@@ -141,6 +154,11 @@ export class ControlCard extends Module {
                 this._closed();
         });
         this._menu = this._deck.menu;
+        this._pill = this._button('view-list-symbolic', 'Next set of actions', () => this.nextProfile(), 'mk-card-profile', '');
+        this._deck.header(this._pill, 'controls');
+        for (const key of ['island-profiles', 'island-profile'])
+            this.connect(this._settings, `changed::${key}`, () => this._syncProfile());
+        this._syncProfile(false);
         this.connect(this._menu.actor, 'captured-event', (_a, event) =>
             this.isOpen && event.type() === Clutter.EventType.KEY_PRESS ? this._key(event) : Clutter.EVENT_PROPAGATE);
     }
@@ -170,11 +188,14 @@ export class ControlCard extends Module {
     _buildDial() {
         const column = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-card-dial', y_align: Clutter.ActorAlign.CENTER});
         this._dial = new St.Widget({width: DIAL, height: DIAL, reactive: true, layout_manager: new Clutter.BinLayout(),
-            x_align: Clutter.ActorAlign.CENTER, accessible_name: 'Dial'});
+            x_align: Clutter.ActorAlign.CENTER, accessible_name: 'Dial', can_focus: true, style_class: 'mk-card-ring'});
         const all = {x_expand: true, y_expand: true};
         this._arc = new St.DrawingArea({width: DIAL, height: DIAL, ...all});
         this.connect(this._arc, 'repaint', area => this._paintDial(area));
         this._dial.add_child(this._arc);
+        // what the arc shows glides to what the system says (the figure says it at once)
+        this._glide = new St.Adjustment({actor: this._arc, lower: 0, upper: 1, value: 0});
+        this._glide.connect('notify::value', () => this._arc.queue_repaint());
         const middle = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, ...all, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER});
         this._figure = new St.Label({style_class: 'mk-card-figure', x_align: Clutter.ActorAlign.CENTER});
@@ -215,7 +236,7 @@ export class ControlCard extends Module {
 
     _paintDial(area) {
         const cr = area.get_context(), c = DIAL / 2, rad = d => d * Math.PI / 180;
-        const value = this._drag?.at ?? this._value();
+        const value = this._value() === null ? null : this._glide.value;
         cr.translate(c, c);
         cr.setLineCap(Cairo.LineCap.ROUND);
         cr.setLineWidth(WIDTH);
@@ -275,6 +296,12 @@ export class ControlCard extends Module {
         this._figure.text = words;
         (words.length > 5 ? this._figure.add_style_class_name : this._figure.remove_style_class_name).call(this._figure, 'mk-card-figure-word');
         this._caption.text = MODES[this._mode][1];
+        this._dial.accessible_name = `${MODES[this._mode][1]}: ${words}`;
+        this._glide.remove_transition('value');
+        if (value !== null && !this._drag && moving() && this._arc.mapped)
+            this._glide.ease(value, {duration: GLIDE_MS, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        else
+            this._glide.value = value ?? 0;
         this._arc.queue_repaint();
         this._modeButtons.forEach((b, i) => (i === this._mode ? b.add_style_pseudo_class('checked') : b.remove_style_pseudo_class('checked')));
     }
@@ -309,13 +336,13 @@ export class ControlCard extends Module {
         this._syncDial();
     }
 
-    _step(steps) {
+    _step(steps, fine = false) {
         const now = this._value();
         if (!steps || now === null)
             return;
         const kind = MODES[this._mode][0];
         const size = kind === 'power' ? 1 / Math.max(1, this._power.profiles.length - 1) :
-            kind === 'media' ? Math.min(0.2, 5e6 / this._media.lengthUs) : NOTCH;
+            kind === 'media' ? Math.min(0.2, (fine ? 1e6 : 5e6) / this._media.lengthUs) : fine ? FINE : NOTCH;
         this._set(stepped(now, steps, size));
     }
 
@@ -387,9 +414,7 @@ export class ControlCard extends Module {
         this.connect(this._seek, 'drag-end', () => {
             if (!this._media?.lengthUs)
                 return;
-            this._position = Math.round(this._seek.value * this._media.lengthUs);
-            Main.panel._mkMediaSource?.seekTo?.(this._seek.value);
-            this._syncSong();
+            this._seekTo(this._seek.value);
         });
         side.add_child(this._seek);
         const times = new St.BoxLayout();
@@ -400,10 +425,12 @@ export class ControlCard extends Module {
         side.add_child(times);
         const buttons = new St.BoxLayout({style_class: 'mk-card-transport', x_align: Clutter.ActorAlign.CENTER});
         const control = method => () => Main.panel._mkMediaSource?.control(method);
-        buttons.add_child(this._button('media-skip-backward-symbolic', 'Previous', control('Previous'), 'mk-card-small'));
+        this._back = this._button('media-skip-backward-symbolic', 'Previous', control('Previous'), 'mk-card-small');
+        buttons.add_child(this._back);
         this._play = this._button('media-playback-start-symbolic', 'Play', control('PlayPause'), 'mk-card-play');
         buttons.add_child(this._play);
-        buttons.add_child(this._button('media-skip-forward-symbolic', 'Next', control('Next'), 'mk-card-small'));
+        this._forward = this._button('media-skip-forward-symbolic', 'Next', control('Next'), 'mk-card-small');
+        buttons.add_child(this._forward);
         side.add_child(buttons);
         // where it plays: a click takes the next output there is
         this._output = this._button('audio-speakers-symbolic', 'Play on', () => this._nextOutput(), 'mk-card-output', '');
@@ -439,12 +466,19 @@ export class ControlCard extends Module {
         this._length.text = m?.lengthUs ? clock(m.lengthUs) : '0:00';
         this._elapsed.text = clock(this._position ?? 0);
         this._seek.value = m?.lengthUs > 0 ? Math.min(1, (this._position ?? 0) / m.lengthUs) : 0;
-        this._seek.reactive = Boolean(m?.lengthUs);
+        this._seek.reactive = this._seek.can_focus = Boolean(m?.lengthUs);
         this._play._mkIcon.icon_name = m?.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         this._play.accessible_name = m?.playing ? 'Pause' : 'Play';
         this._disc.setArt(m?.art ?? '');
         this._disc.turn(m?.playing && this.isOpen);
         this._progress.queue_repaint();
+    }
+
+    _seekTo(share) {
+        this._position = Math.round(share * this._media.lengthUs);
+        Main.panel._mkMediaSource?.seekTo?.(share);
+        this._syncSong();
+        this._syncDial();
     }
 
     _askPosition() {
@@ -475,70 +509,98 @@ export class ControlCard extends Module {
     _syncOutput() {
         const now = volume.stream();
         this._output._mkLabel.text = now ? now.get_description() || now.get_name() || 'Speakers' : 'No sound output';
-        this._output.reactive = this._outputs().length > 1;
+        this._output.reactive = this._output.can_focus = this._outputs().length > 1;
     }
 
-    // --- the quick actions
+    // --- the quick actions: SLOTS buttons that stay; a profile only changes what they are
     _buildActions() {
-        const grid = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-card-switches', y_align: Clutter.ActorAlign.CENTER});
-        const banners = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
-        this.connect(banners, 'changed::show-banners', () => this._syncSwitches());
-        const after = act => ({once: () => {
-            this._menu.close({animate: false});
-            this.idle(act);
-        }});
-        this._switches = [
-            ['applets-screenshooter-symbolic', 'Snip', after(() => Main.screenshotUI?.open())],
-            ['media-playlist-shuffle-symbolic', 'Shuffle', {once: () => this._actions.shuffle?.()}],
-            ['weather-clear-night-symbolic', 'Focus', {on: () => this._actions.deepFocus?.()?.active ?? null,
-                toggle: () => this._actions.deepFocus?.()?.toggle()}],
-            ['notifications-disabled-symbolic', 'Quiet', {on: () => !banners.get_boolean('show-banners'),
-                toggle: () => banners.set_boolean('show-banners', !banners.get_boolean('show-banners'))}],
-            // (the Caffeine extension's own switch: this shows its state and presses it, so there's one truth)
-            ['my-caffeine-on-symbolic', 'Caffeine', {tile: 'CaffeineToggle', on: () => this._tile('CaffeineToggle')?.checked ?? null,
-                toggle: () => this._tile('CaffeineToggle')?.emit('clicked', 1)}],
-            ['input-keyboard-symbolic', 'Shortcuts', after(() => this._actions.shortcuts?.())],
-        ].map(([icon, name, what], i) => {
-            if (i % 2 === 0)
+        const grid = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'mk-card-switches', y_align: Clutter.ActorAlign.START});
+        this._switches = Array.from({length: SLOTS}, (_x, i) => {
+            if (i % COLUMNS === 0)
                 grid.add_child(new St.BoxLayout({style_class: 'mk-card-switch-row'}));
-            const button = this._button(icon, name, () => {
-                if (what.once) {
-                    what.once();
-                } else {
-                    what.toggle();
-                    this._syncSwitches();
-                }
-            }, 'mk-card-switch', name);
-            grid.get_last_child().add_child(button);
-            return {button, name, icon, ...what};
+            const slot = {button: this._button('', '', () => this._press(slot), 'mk-card-switch', ''), id: null, name: '', what: null};
+            slot.button._mkLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            grid.get_last_child().add_child(slot.button);
+            return slot;
         });
+        this._grid = grid;
         return grid;
     }
 
-    _tile(name) {
-        const grid = Main.panel.statusArea.quickSettings?.menu?._grid;
-        return grid?.get_children().find(c => c.constructor.name === name) ?? null;
+    _press({what}) {
+        if (what?.toggle) {
+            what.toggle();
+            this._syncSwitches();
+        } else if (what?.stay) {
+            what.once();
+        } else if (what) {
+            this._menu.close({animate: false});
+            this.idle(() => what.once());
+        }
+    }
+
+    _profiles() {
+        const all = profiles(this._settings.get_value('island-profiles').deepUnpack());
+        return [all, current(all, this._settings.get_string('island-profile'))];
+    }
+
+    // the next set of actions (or the one before): the pill, T, or island-profile-next anywhere
+    nextProfile(by = 1) {
+        const [all, at] = this._profiles(), next = all[(at + by + all.length) % all.length];
+        this._turn = by;
+        this._settings.set_string('island-profile', next.name);
+        if (!this.isOpen)
+            Main.panel._mkIsland?.show({icon: 'view-list-symbolic', text: `Island: ${next.name}`});
+    }
+
+    _syncProfile(glide = true) {
+        const [all, at] = this._profiles(), {name, ids} = all[at];
+        this._pill._mkLabel.text = name;
+        this._pill.accessible_name = `Actions for ${name}. Press for the next set`;
+        this._pill.reactive = this._pill.can_focus = all.length > 1;
+        const fill = () => {
+            const focus = this._switches.find(s => s.button.has_key_focus());
+            this._switches.forEach((slot, i) => {
+                const one = describe(ids[i] ?? '');
+                slot.id = one?.id ?? null;
+                slot.name = one?.name ?? '';
+                slot.what = one ? this._quick.get(one.id) : null;
+                slot.button._mkIcon.icon_name = one?.icon ?? '';
+                slot.button._mkLabel.text = slot.name;
+                slot.button.accessible_name = slot.name;
+                slot.button.opacity = one ? 255 : 0;
+                slot.button.reactive = slot.button.can_focus = one !== null;
+                slot.button.remove_style_pseudo_class('checked');
+            });
+            this._syncSwitches();
+            if (focus && !focus.id)
+                this._focus(this._switches[0].id ? this._switches[0].button : this._dial);
+        };
+        if (glide && this.isOpen)
+            slideIn([this._grid], this._turn ?? 1, 140, fill, 12);
+        else
+            fill();
     }
 
     _syncSwitches() {
         if (!this.isOpen)
             return;
-        for (const s of this._switches) {
-            if (s.once)
+        for (const {button, name, what} of this._switches) {
+            if (!what?.on)
                 continue;
-            const on = s.on();
-            if (s.tile) {
-                const there = this._tile(s.tile);
+            const on = what.on();
+            if (what.tile) {
+                const there = this._quick.tile(what.tile);
                 const icon = there?.gicon ?? null;
                 if (icon)
-                    s.button._mkIcon.gicon = icon;
+                    button._mkIcon.gicon = icon;
                 else
-                    s.button._mkIcon.icon_name = there?.icon_name || 'preferences-desktop-display-symbolic';
+                    button._mkIcon.icon_name = there?.icon_name || 'preferences-desktop-display-symbolic';
             }
-            s.button.reactive = s.button.can_focus = on !== null;
-            s.button.opacity = on === null ? 100 : 255;
-            (on ? s.button.add_style_pseudo_class : s.button.remove_style_pseudo_class).call(s.button, 'checked');
-            s.button.accessible_name = `${s.name}: ${on === null ? 'not available' : on ? 'on' : 'off'}`;
+            button.reactive = button.can_focus = on !== null;
+            button.opacity = on === null ? 100 : 255;
+            (on ? button.add_style_pseudo_class : button.remove_style_pseudo_class).call(button, 'checked');
+            button.accessible_name = `${name}: ${on === null ? 'not available' : on ? 'on' : 'off'}`;
         }
     }
 
@@ -605,18 +667,21 @@ export class ControlCard extends Module {
         this._syncSwitches();
         this._syncDial();
         // the tiles pressed here (or anywhere else) say so at once
-        this._tiles = this._switches.filter(s => s.tile).map(s => this._tile(s.tile)).filter(Boolean)
+        this._quick.refresh();
+        this._tiles = ['CaffeineToggle'].map(name => this._quick.tile(name)).filter(Boolean)
             .map(t => [t, this.connect(t, 'notify::checked', () => this._syncSwitches())]);
         this._askPosition();
         this._tickId = this.timeout(1000, () => {
             if (this._media?.playing)
                 this._askPosition();
+            this._quick.refresh();
+            this._syncSwitches();
             return true;
         });
-        global.stage.set_key_focus(this._menu.actor);
-        // (opened by a key, GNOME then lights the first button up: the keys here belong to the dial)
-        this.idle(() => this.isOpen && this._menu.actor.contains(global.stage.get_key_focus()) &&
-            global.stage.set_key_focus(this._menu.actor));
+        // the keyboard starts on the dial (opened by a key, GNOME lights the first tab up a moment later)
+        global.stage.set_key_focus(this._menu.actor);      // (the dial isn't on the screen yet)
+        this.idle(() => this.isOpen && this._menu.actor.contains(global.stage.get_key_focus()) && this._focus(this._dial),
+            GLib.PRIORITY_DEFAULT);
     }
 
     _closed() {
@@ -629,24 +694,101 @@ export class ControlCard extends Module {
         Main.panel._mkMediaSource?.attend?.(false);
     }
 
-    _key(event) {
-        const sym = event.get_key_symbol();
-        if (event.get_state() & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK))
-            return Clutter.EVENT_PROPAGATE;
+    // ----- the keyboard: zones, and rows of controls in each
+    _focus(actor) {
+        if (actor?.mapped)
+            global.stage.set_key_focus(actor);
+    }
+
+    _zones() {
+        const usable = row => row.filter(a => a.visible && a.reactive && a.can_focus);
+        const rows = Array.from({length: SLOTS / COLUMNS}, (_x, i) => this._switches.slice(i * COLUMNS, (i + 1) * COLUMNS).map(s => s.button));
+        return [
+            {name: 'dial', rows: [[this._dial]], start: this._dial},
+            {name: 'player', rows: [[this._seek], [this._back, this._play, this._forward], [this._output]].map(usable), start: this._play},
+            {name: 'actions', rows: rows.map(usable)},
+            {name: 'header', rows: [usable([...this._deck.tabs(), this._pill])], start: this._deck.tabs(true)},
+        ];
+    }
+
+    // [the zone the keyboard is in, its place there]: the dial when it's nowhere in particular
+    _where(zones) {
         const focus = global.stage.get_key_focus();
-        // (a button reached with Tab: Space presses it; on the dial's own icons, and the tab you're on, it's play and pause)
-        const button = focus instanceof St.Button && !focus.has_style_class_name('mk-card-mode') &&
-            !(focus.has_style_class_name('mk-deck-tab') && focus.has_style_pseudo_class('checked'));
+        for (const zone of zones) {
+            const row = zone.rows.findIndex(r => r.includes(focus));
+            if (row >= 0)
+                return [zone, [row, zone.rows[row].indexOf(focus)]];
+        }
+        return [zones[0], [0, 0]];
+    }
+
+    _enter(zone) {
+        this._focus(zone.start ?? zone.rows.flat()[0]);
+    }
+
+    _tab(by) {
+        const zones = this._zones().filter(z => z.rows.some(r => r.length)), [zone] = this._where(zones);
+        this._enter(zones[(zones.indexOf(zone) + by + zones.length) % zones.length]);
+    }
+
+    _arrow(dx, dy, fine) {
+        const zones = this._zones(), [zone, at] = this._where(zones), here = zone.rows[at[0]][at[1]];
+        if (here === this._dial) {
+            if (dx)
+                this._step(dx, fine);
+            else
+                this._setMode(this._mode + dy);
+            return;
+        }
+        if (here === this._seek && dx) {
+            const {lengthUs} = this._media;
+            this._seekTo(Math.min(1, Math.max(0, (this._position + dx * (fine ? 1e6 : 5e6)) / lengthUs)));
+            return;
+        }
+        const to = moved(zone.rows.map(r => r.length), at, [dx, dy]);
+        if (to)
+            this._focus(zone.rows[to[0]][to[1]]);
+        else if (dx && zone.name !== 'header')       // over the side: the player's and the actions' neighbour
+            this._over(zones[zone.name === 'player' ? 2 : 1], zone.name === 'player' ? dx > 0 : dx < 0, dx);
+        else if (dy > 0 && zone.name === 'header')
+            this._focus(this._dial);
+        else if (dy < 0)
+            this._enter(zones[3]);
+    }
+
+    _over(zone, there, dx) {
+        const row = zone.rows.find(r => r.length > 1) ?? zone.rows.find(r => r.length);
+        if (there && row)
+            this._focus(dx > 0 ? row[0] : row.at(-1));
+    }
+
+    _key(event) {
+        const sym = event.get_key_symbol(), state = event.get_state();
+        if (state & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK))
+            return Clutter.EVENT_PROPAGATE;
+        const shift = (state & Clutter.ModifierType.SHIFT_MASK) !== 0, media = Main.panel._mkMediaSource;
+        // (a button the keyboard is on is pressed by Enter and Space itself; on the dial they play and pause)
+        const focus = global.stage.get_key_focus();
+        const press = focus instanceof St.Button ? null : () => media?.control('PlayPause');
         const act = {
-            [Clutter.KEY_Left]: () => this._step(-1),
-            [Clutter.KEY_Right]: () => this._step(1),
-            [Clutter.KEY_Up]: () => this._setMode(this._mode - 1),
-            [Clutter.KEY_Down]: () => this._setMode(this._mode + 1),
-            [Clutter.KEY_n]: () => Main.panel._mkMediaSource?.control('Next'),
-            [Clutter.KEY_p]: () => Main.panel._mkMediaSource?.control('Previous'),
+            [Clutter.KEY_Left]: () => this._arrow(-1, 0, shift),
+            [Clutter.KEY_Right]: () => this._arrow(1, 0, shift),
+            [Clutter.KEY_Up]: () => this._arrow(0, -1),
+            [Clutter.KEY_Down]: () => this._arrow(0, 1),
+            [Clutter.KEY_Tab]: () => this._tab(shift ? -1 : 1),
+            [Clutter.KEY_ISO_Left_Tab]: () => this._tab(-1),
+            [Clutter.KEY_n]: () => media?.control('Next'),
+            [Clutter.KEY_p]: () => media?.control('Previous'),
             [Clutter.KEY_m]: () => volume.toggleMute(),
-            [Clutter.KEY_space]: button ? null : () => Main.panel._mkMediaSource?.control('PlayPause'),
-        }[sym] ?? (sym >= Clutter.KEY_1 && sym <= Clutter.KEY_4 ? () => this._setMode(sym - Clutter.KEY_1) : null);
+            [Clutter.KEY_t]: () => this.nextProfile(),
+            [Clutter.KEY_T]: () => this.nextProfile(-1),
+            [Clutter.KEY_space]: press,
+            [Clutter.KEY_Return]: press,
+            [Clutter.KEY_KP_Enter]: press,
+        }[sym] ?? (sym >= Clutter.KEY_1 && sym <= Clutter.KEY_4 ? () => {
+            this._setMode(sym - Clutter.KEY_1);
+            this._focus(this._dial);
+        } : null);
         if (!act)
             return Clutter.EVENT_PROPAGATE;
         act();

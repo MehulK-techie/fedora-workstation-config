@@ -44,6 +44,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | One key bound to two actions; `Super+L` tiled instead of locking | `test_shortcuts.py`, `shell/sync.sh` | `Super+L` locks |
 | Wallpaper keys leaked, or a shuffle showed the same picture | `wallpaper_keys`, `wallpaper_shuffle` | Super+W: arrows, Enter; Super+Shift+W three times |
 | Calendar and notifications ran into each other | `island_tabs` | Click the date, then each tab |
+| The island needed a mouse; pressing its key twice fast left it half open | `island_keys` | Super+I, then only Tab, arrows and Enter; tap Super+I quickly ten times, then click the desktop |
 | Super+Shift+Right kept the window here | `move_to_workspace` | On the last workspace, twice |
 | The Overview's search bar and folders were flat grey | `overview_glass` | Super, type "set", open a folder |
 | The shortcuts list showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, then change a key and look again |

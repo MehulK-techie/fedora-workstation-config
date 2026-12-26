@@ -584,9 +584,10 @@
 
 /* ===== the opened island (modules/islandDeck.js): three tabs, one size, each part in a place of its own =====
    (832 px across: it fits a 1366 px screen, and 1920 at 125 %) */
-.popup-menu-content.mk-deck { background-color: rgba(14, 16, 22, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 20px;
-  padding: 14px 18px 18px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42); }
-.mk-deck-tabs { spacing: 2px; padding: 3px; margin-bottom: 14px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.06); }
+.popup-menu-content.mk-deck { background-color: rgba(14, 16, 22, 0.92); border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 22px;
+  padding: 16px 20px 20px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.46); }
+.mk-deck-head { margin-bottom: 14px; }
+.mk-deck-tabs { spacing: 2px; padding: 3px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.06); }
 .mk-deck-tab { min-width: 104px; padding: 5px 14px; border-radius: 999px; font-size: 10pt; font-weight: 600; color: rgba(242, 246, 255, 0.68);
   border: 1px solid transparent; transition-duration: 120ms; }
 .mk-deck-tab:hover { color: #ffffff; background-color: rgba(255, 255, 255, 0.07); }
@@ -624,6 +625,8 @@
 .mk-card-row { width: 832px; padding: 10px 0 4px; spacing: 18px; }
 .mk-card-line { width: 1px; margin: 10px 0; background-color: rgba(255, 255, 255, 0.07); }
 .mk-card-dial { spacing: 8px; }
+.mk-card-ring { border-radius: 999px; border: 1px solid transparent; transition-duration: 120ms; }
+.mk-card-ring:focus { border-color: rgba(242, 246, 255, 0.30); background-color: rgba(255, 255, 255, 0.035); }
 .mk-card-figure { font-size: 23pt; font-weight: 600; color: #f2f6ff; font-feature-settings: "tnum"; }
 .mk-card-figure-word { font-size: 14pt; }
 .mk-card-caption, .mk-card-artist, .mk-card-time { font-size: 9.5pt; color: rgba(242, 246, 255, 0.62); }
@@ -631,8 +634,11 @@
 .mk-card-inner { spacing: 6px; }
 .mk-card-button { border-radius: 8px; border: 1px solid transparent; color: #f2f6ff; background-color: transparent; transition-duration: 110ms; }
 .mk-card-button:hover { background-color: rgba(255, 255, 255, 0.08); }
-.mk-card-button:focus { border-color: rgba(242, 246, 255, 0.55); }
+.mk-card-button:focus { border-color: rgba(242, 246, 255, 0.60); background-color: rgba(255, 255, 255, 0.08); }
 .mk-card-button:checked { background-color: rgb(124, 131, 196); border-color: rgb(124, 131, 196); color: #ffffff; }
+.mk-card-button:checked:focus { border-color: #ffffff; }
+.mk-card-profile { padding: 5px 13px; border-radius: 999px; font-size: 10pt; font-weight: 600; background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.10); }
 .mk-card-modes { spacing: 6px; }
 .mk-card-mode { width: 36px; height: 34px; }
 .mk-card-player { spacing: 16px; }
@@ -645,7 +651,9 @@
 .mk-card-play { background-color: rgba(124, 131, 196, 0.30); border-color: rgba(124, 131, 196, 0.45); }
 .mk-card-output { padding: 4px 10px; font-size: 9.5pt; max-width: 210px; color: rgba(242, 246, 255, 0.8); }
 .mk-card-switches, .mk-card-switch-row { spacing: 8px; }
-.mk-card-switch { width: 84px; height: 66px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.78); }
+.mk-card-seek:focus { color: rgb(164, 171, 232); -slider-handle-radius: 8px; }
+.mk-card-switch { width: 88px; height: 66px; border-radius: 12px; font-size: 9pt; background-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08); color: rgba(242, 246, 255, 0.82); }
 
 /* the shortcuts list (Super+/) */
 .mk-keys-back { background-color: rgba(0, 0, 0, 0.35); }

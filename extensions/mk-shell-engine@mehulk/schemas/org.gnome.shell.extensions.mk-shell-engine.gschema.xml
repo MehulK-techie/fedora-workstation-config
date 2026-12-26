@@ -50,6 +50,21 @@
       <summary>Control card</summary>
       <description>The card under the top bar's centre capsule: a dial (volume, brightness, song, power mode), the record that plays, and eight switches.</description>
     </key>
+    <key name="island-profiles" type="a(sas)">
+      <default><![CDATA[[('Work', ['snip', 'ocr', 'clipboard', 'note', 'deepFocus', 'caffeine']), ('Study', ['snip', 'ocr', 'note', 'exam', 'nightLight', 'caffeine']), ('Chill', ['shuffle', 'quiet', 'nightLight', 'caffeine', 'mic', 'lock']), ('Custom', ['windowShot', 'clipboard', 'monitor', 'mic', 'quiet', 'shortcuts'])]]]></default>
+      <summary>The island's quick actions</summary>
+      <description>Sets of up to six actions, each for one kind of work: (name, [actions]). An action of your own is 'command:Name|command line'. MK Settings, Island, edits them.</description>
+    </key>
+    <key name="island-profile" type="s">
+      <default>'Work'</default>
+      <summary>The set of quick actions in use</summary>
+      <description>The name of one of island-profiles.</description>
+    </key>
+    <key name="island-profile-next" type="as">
+      <default><![CDATA[['<Super><Alt>i']]]></default>
+      <summary>Next set of quick actions</summary>
+      <description>Changes the actions in the Dynamic Island to the next set. In the open island, T does the same.</description>
+    </key>
     <key name="shortcuts-hud" type="as">
       <default><![CDATA[['<Super>slash']]]></default>
       <summary>Shortcuts and gestures</summary>

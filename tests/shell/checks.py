@@ -430,7 +430,8 @@ def check_control_card():
         ok(s.js(level) > 0.98 and s.js(f"{card}._drag === null"), f"dragged past the end it isn't at 100 %: {s.js(level)}")
         # the switches
         dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'})"
-        quiet_button = f"{card}._switches[3].button"
+        s.run(f"{card}._settings.set_string('island-profile', 'Chill'); await sleep(300);")
+        quiet_button = f"{card}._switches.find(x => x.id === 'quiet').button"
         ok(not s.js(f"{quiet_button}.has_style_pseudo_class('checked')"), "Quiet is lit while notifications are on")
         s.point(*middle(s, quiet_button), click=1)
         s.wait(f"!{dnd}.get_boolean('show-banners') && {quiet_button}.has_style_pseudo_class('checked')", 3)
@@ -479,6 +480,127 @@ def check_control_card():
         s.wait(f"!{big} && {tiny}", 3)
         player.kill()
         s.wait(f"!{tiny}", 4)
+        quiet(s)
+
+
+def check_island_keys():
+    """The island by keyboard only: Super+I opens and closes it with the keyboard inside, Tab goes round its zones, arrows
+    move and turn, Enter presses, T and the pill change the set of actions, Esc gives the keyboard back to the window.
+    It opens and closes smoothly, turns round halfway, and never leaves anything over the desktop."""
+    card, deck, level = "Main.panel._mkControlCard", "Main.panel._mkDeck", "Main.brightnessManager.globalScale.value"
+    opened, closed = f"{card}.isOpen && Main.modalCount === 1", f"!{card}.isOpen && Main.modalCount === 0"
+    box = f"{deck}.menu.actor"
+    focus = f"(f => f === {card}._dial ? 'dial' : f === {card}._seek ? 'seek' : f?.accessible_name ?? '')(global.stage.get_key_focus())"
+
+    def tools(home):
+        for name in ("mk-notes", "mine"):
+            path = home / f".local/bin/{name}"
+            path.write_text(f'#!/bin/sh\necho "$@" > "{home}/{name}.ran"\n')
+            path.chmod(0o755)
+
+    with Shell(setup=tools) as s:
+        s.run((HERE / "backlight.js").read_text())
+        s.run(f"St.Settings.get().uninhibit_animations(); {level} = 0.5; await sleep(200);")
+        s.window("Alpha")
+        window = s.js("global.display.focus_window.get_title()")
+        s.player(title="After Dark")
+        s.wait("Main.panel._mkNowPlaying.actor.visible")
+        # open: it comes in from just above, a little smaller, and lands whole
+        s.run(f"""globalThis.__seen = []; const a = {box}, note = () => __seen.push([a.scale_x, a.translation_y, a.opacity]);
+            globalThis.__seenId = a.connect('notify::opacity', note);""")
+        s.key("super+i")
+        s.wait(opened)
+        s.wait(f"{box}.scale_x === 1 && {box}.opacity === 255 && {box}.translation_y === 0", 3)
+        seen = s.js("__seen")
+        ok(any(0.95 < x < 0.999 and -8.1 < y < 0 and 0 < o < 255 for x, y, o in seen), f"it doesn't glide open: {seen[:8]}")
+        s.run(f"{box}.disconnect(__seenId); await sleep(150);")
+        ok(s.js(focus) == "dial", f"the keyboard isn't on the dial: {s.js(focus)}")
+        # the dial
+        s.key("2")
+        s.key("right")
+        ok(abs(s.js(level) - 0.55) < 0.011, f"Right: {s.js(level)}")
+        s.key("shift+right")
+        ok(abs(s.js(level) - 0.56) < 0.006, f"Shift+Right: {s.js(level)}")
+        s.key("down")
+        ok(s.js(f"{card}._caption.text") == "Song", "Down isn't the next thing the dial turns")
+        # the player
+        s.key("tab")
+        ok(s.js(focus) == "Pause", f"Tab from the dial: {s.js(focus)}")
+        s.key("up")
+        ok(s.js(focus) == "seek", f"Up from the buttons: {s.js(focus)}")
+        s.wait(f"{card}._position === 30000000", 4)
+        s.key("right")
+        s.wait(f"{card}._position === 35000000", 2)
+        s.key("down")
+        s.key("left")
+        ok(s.js(focus) == "Previous", f"Down and Left from the seek bar: {s.js(focus)}")
+        s.key("right")
+        s.key("enter")
+        s.wait(f"{card}._play.accessible_name === 'Play'", 3)
+        # the actions: arrows between them, Enter presses
+        s.key("tab")
+        ok(s.js(focus) == "Snip", f"Tab from the player: {s.js(focus)}")
+        s.key("right")
+        s.key("down")
+        ok(s.js(focus) == "Quick Note", f"Right and Down: {s.js(focus)}")
+        # the header: the tabs and the pill
+        s.key("tab")
+        ok(s.js(focus) == "Island", f"Tab from the actions: {s.js(focus)}")
+        for _ in range(3):
+            s.key("right")
+        s.key("enter")
+        s.wait(f"{card}._pill._mkLabel.text === 'Study' && {card}._switches[3].id === 'exam'", 2)
+        s.key("tab")
+        ok(s.js(focus) == "dial", f"Tab from the header: {s.js(focus)}")
+        s.key("t")
+        s.wait(f"{card}._pill._mkLabel.text === 'Chill'", 2)
+        s.run("await sleep(250);")
+        dnd = "new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'}).get_boolean('show-banners')"
+        s.key("shift+tab")
+        s.key("shift+tab")
+        ok(s.js(focus) == "Shuffle", f"Shift+Tab twice: {s.js(focus)}")
+        s.key("right")
+        s.key("space")
+        s.wait(f"!{dnd} && {card}._switches[1].button.has_style_pseudo_class('checked')", 2)
+        s.key("space")
+        s.wait(dnd, 2)
+        # the other tabs and back
+        s.key("bracketright")
+        s.wait(f"{deck}.tab === 'calendar'", 2)
+        s.key("bracketleft")
+        s.wait(f"{deck}.tab === 'controls' && {focus} === 'dial'", 2)
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/island.png")
+        # an action of your own closes the island and runs
+        mine = "[['Mine', ['command:Mine|~/.local/bin/mine \"one two\"', 'gone', 'note']]]"
+        s.run(f"{card}._settings.set_value('island-profiles', new GLib.Variant('a(sas)', {mine})); await sleep(250);")
+        ok(s.js(f"{card}._switches.map(x => x.name)") == ["Mine", "Quick Note", "", "", "", ""], "your own set isn't shown")
+        s.key("tab")
+        s.key("tab")
+        s.key("enter")
+        s.wait(closed, 3)
+        wait(lambda: (s.home / "mine.ran").exists(), "your own command didn't run")
+        ok((s.home / "mine.ran").read_text().strip() == "one two", "its words were split")
+        # Esc: the window has the keyboard again
+        s.key("super+i")
+        s.wait(opened)
+        s.key("esc")
+        s.wait(closed)
+        s.wait(f"global.display.focus_window?.get_title() === '{window}' && global.stage.get_key_focus() === null", 3)
+        # fast on and off, then nothing is left that takes a click
+        for _ in range(9):
+            s.key("super+i")
+        s.run("await sleep(500);")
+        if s.js(f"{card}.isOpen"):
+            s.key("super+i")
+        s.wait(f"{closed} && !{box}.visible", 3)
+        s.key("super+i")
+        s.wait(opened)
+        s.key("super+i")
+        s.wait(closed)
+        s.wait(f"!{box}.visible", 2)
+        ok(not s.js(f"{box}.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, 960, 200))"), "something is still over the desktop")
         quiet(s)
 
 
@@ -567,7 +689,7 @@ def check_shortcuts_list():
         s.key("super+slash")
         s.wait(opened, 3)
         lines = s.js(seen)
-        for line in ("Control card: dial, player, switches = Super I", "Shuffle the wallpaper = Super Shift W",
+        for line in ("Dynamic Island: dial, player, quick actions = Super I", "Shuffle the wallpaper = Super Shift W",
                      "In the clipboard: pin = P", "In the island: mute = M"):
             ok(line in lines, f"{line} isn't in the list")
         ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")

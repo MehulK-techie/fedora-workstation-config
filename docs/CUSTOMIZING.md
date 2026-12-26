@@ -30,7 +30,7 @@ There are two ways to customize:
 | Zen Browser look | your own lines in the profile's `chrome/userChrome.css`, outside the MK block | `config/browser/zen-userChrome.css` |
 | Browser touchpad prefs | your profile's `user.js`, outside the MK block | `config/browser/user.js` |
 | Keyboard shortcuts | Super+/ › click a shortcut | `config/shortcuts.conf` |
-| Your own command shortcuts | Super+/ › Change… › **+** | `config/shortcuts.conf` (`custom:` lines) |
+| Your own command shortcuts | Super+/ › More… › **+** | `config/shortcuts.conf` (`custom:` lines) |
 | Apps installed | Install them, then `mk save` | `apps/dnf-packages.txt`, `apps/flatpaks.txt` |
 | Extensions and their settings | Extension Manager, then `mk save` | `config/enabled-extensions.txt`, `config/extension-settings/` |
 | Power profiles (laptops) | `~/.config/mk-workstation/power.conf`, or `mk power off` | `config/power.conf` |
@@ -65,7 +65,7 @@ SHORT=RW
 
 ## Shortcuts
 
-Press **Super+/** and click a shortcut, or **Change…** for all of them. Every shortcut is listed with its status:
+Press **Super+/** and click a shortcut to change it, or **More…** for all of them. Every shortcut is listed with its status:
 
 | Mark | Meaning |
 | :--- | :--- |

@@ -1,7 +1,7 @@
 // Unit test for modules/shortcutRows.js (pure): gjs -m tests/js/shortcuts.test.js
 import GLib from 'gi://GLib';
 import System from 'system';
-import { GROUPS, shown, same, catalogue, groupOf, clashes, fold } from '../../extensions/mk-shell-engine@mehulk/modules/shortcutRows.js';
+import { ESSENTIALS, SECTIONS, TABS, brief, caps, shown, same, catalogue, placeOf, clashes, fold } from '../../extensions/mk-shell-engine@mehulk/modules/shortcutRows.js';
 
 let failures = 0;
 function check(what, got, want) {
@@ -22,11 +22,21 @@ check('a label from shortcuts.conf', names.get('org.gnome.shell.keybindings togg
 check('your own label wins, the group stays', names.get('org.gnome.settings-daemon.plugins.media-keys screensaver'),
     {group: 'System', label: 'My lock', order: names.get('org.gnome.settings-daemon.plugins.media-keys screensaver').order});
 check('either of two keys', names.has('org.gnome.settings-daemon.plugins.media-keys power-off'), true);
-check('every line lands in one of the five groups', [...names].every(([id, {group}]) => GROUPS.includes(groupOf(id, group))), true);
-check('groups', ['org.gnome.shell.extensions.mk-shell-engine wallpaper-random', 'org.gnome.shell.extensions.mk-indicator clipboard-history',
-    'org.gnome.shell.extensions.mk-shell-engine control-card', 'org.gnome.desktop.wm.keybindings close',
-    'org.gnome.settings-daemon.plugins.media-keys screensaver'].map(id => groupOf(id, names.get(id)?.group)),
-['Wallpaper', 'Clipboard & Snip', 'Dial & Media', 'Windows', 'Essentials']);
+check('every line lands in a section of a tab', [...names].every(([id, {group}]) => {
+    const [tab, section] = placeOf(id, group);
+    return SECTIONS[tab]?.includes(section);
+}), true);
+check('every tab but two has sections', TABS.map(t => t[0]).filter(t => !SECTIONS[t]), ['essentials', 'all']);
+check('twelve to fifteen essentials, all in shortcuts.conf', [ESSENTIALS.length >= 12 && ESSENTIALS.length <= 15,
+    ESSENTIALS.filter(([id]) => !names.has(id))], [true, []]);
+check('places', ['org.gnome.shell.extensions.mk-shell-engine wallpaper-random', 'org.gnome.shell.extensions.mk-indicator clipboard-history',
+    'org.gnome.shell.extensions.mk-shell-engine control-card', 'org.gnome.desktop.wm.keybindings close', 'org.gnome.desktop.wm.keybindings switch-to-workspace-1',
+    'org.gnome.settings-daemon.plugins.media-keys screensaver', 'custom:browser'].map(id => placeOf(id, names.get(id)?.group).join(': ')),
+['apps: Wallpaper', 'shots: Screenshots and clipboard', 'island: Island and media', 'windows: Windows', 'windows: Workspaces', 'apps: System', 'apps: Apps']);
+check('keycaps', [caps('Super Shift W'), caps('Print'), caps('3 fingers ← →'), caps('Click the date')],
+    [['Super', 'Shift', 'W'], ['Print'], ['3 fingers ← →'], ['Click the date']]);
+check('short names', ['Dynamic Island: dial, player, quick actions', 'Pick an area (taken as you let go)', 'MK Notes: quick note'].map(brief),
+    ['Dynamic Island', 'Pick an area', 'MK Notes: quick note']);
 
 check('a clash is found', [...clashes([{id: 'a x', label: 'A', keys: ['<Super>i']}, {id: 'b y', label: 'B', keys: ['<super>I', 'F1']}])],
     [['Super+i', ['A', 'B']]]);

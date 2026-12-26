@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -670,56 +671,111 @@ def check_island_tabs():
 
 
 def check_shortcuts_list():
-    """Super+/ lists the keys as they are now, in five groups, finds one by typing, marks a clash, and lets go of everything."""
+    """Super+/ opens on a few essentials, has the rest in tabs, finds any by typing, changes a key in its row, and lets go of everything."""
     hud = f"Main.extensionManager.lookup('{ENGINE}').stateObj._hud"
-    seen = f"{hud}._lines.filter(l => l.actor.visible).map(l => l.row.label + ' = ' + l.row.keys.join(', '))"
+    seen = f"{hud}._lines.map(l => l.label + ' = ' + l.keys[0])"
     wm = "new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'})"
     opened, closed = f"{hud}.isOpen && Main.modalCount === 1", f"!{hud}.isOpen && Main.modalCount === 0"
+    tab = f"{hud}._tab"
 
     def names(home):
         folder = home / ".local/share/mk-workstation/config"
         folder.mkdir(parents=True)
         (folder / "shortcuts.conf").write_text((HERE.parent.parent / "config/shortcuts.conf").read_text())
-        editor = home / ".local/bin/show-shortcuts"
-        editor.write_text(f'#!/bin/sh\necho "$@" > "{home}/asked"\n')
-        editor.chmod(0o755)
+        shutil.copytree(HERE.parent.parent / "lib", home / ".local/share/mk-workstation/lib", ignore=shutil.ignore_patterns("__pycache__"))
+        bin_dir = home / ".local/bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        (bin_dir / "show-shortcuts").write_text(f'#!/bin/sh\necho "$@" > "{home}/asked"\n')
+        (bin_dir / "python3").write_text(f'#!/bin/sh\nunset GI_TYPELIB_PATH\nexec {sys.executable} "$@"\n')      # (a shell from nix leaks its own)
+        for tool in ("show-shortcuts", "python3"):
+            (bin_dir / tool).chmod(0o755)
 
-    with Shell(setup=names) as s:
+    def shot(s, name):
+        if os.environ.get("MK_SHOTS"):
+            s.run("await sleep(300);")
+            s.shot(f"{os.environ['MK_SHOTS']}/{name}.png")
+
+    media = "org/gnome/settings-daemon/plugins/media-keys"
+    custom = {i: f"/{media}/custom-keybindings/mk-{i}/" for i in ("terminal", "gone")}
+    settings = {media: {"custom-keybindings": str(list(custom.values()))},
+                custom["terminal"][1:-1]: {"name": "'Terminal'", "command": "'/bin/sh'", "binding": "'<Control><Alt>t'"},
+                custom["gone"][1:-1]: {"name": "'Gone'", "command": "'~/.local/bin/not-here --now'", "binding": "'<Super>F7'"}}
+    with Shell(setup=names, settings=settings) as s:
         s.window("Alpha")
         s.key("super+slash")
         s.wait(opened, 3)
         lines = s.js(seen)
-        for line in ("Dynamic Island: dial, player, quick actions = Super I", "Shuffle the wallpaper = Super Shift W",
-                     "In the clipboard: pin = P", "In the island: mute = M"):
-            ok(line in lines, f"{line} isn't in the list")
-        ok(any(line.startswith("Clipboard history") and "Super V" in line for line in lines), "no clipboard")
-        ok(s.js(f"new Set({hud}._lines.map(l => l.title.text)).size") == 5, "not five groups")
-        cut = s.js(f"{hud}._lines.filter(l => l.actor.width > l.actor.get_parent().width || l.actor.get_first_child().width < 90)"
-                   ".map(l => l.row.label)")
-        if os.environ.get("MK_SHOTS"):
-            s.run("await sleep(300);")
-            s.shot(f"{os.environ['MK_SHOTS']}/keys.png")
-        ok(not cut, f"cut short: {cut}")
-        # a click on a key: MK Shortcuts, at that action
-        s.point(*middle(s, f"{hud}._lines.find(l => l.row.label.startsWith('Close window')).actor"), click=1)
-        s.wait(closed, 3)
-        wait(lambda: (s.home / "asked").exists(), "a click on a key opened nothing")
-        ok((s.home / "asked").read_text().strip() == "--edit org.gnome.desktop.wm.keybindings close", (s.home / "asked").read_text())
-        s.key("super+slash")
-        s.wait(opened, 3)
+        ok(10 <= len(lines) <= 15, f"{len(lines)} rows at first: {lines}")
+        ok(lines[0] == "Command palette = Super Space" and "Terminal = Ctrl Alt T" in lines, lines)
+        ok(s.js(f"{hud}._scroll.vadjustment.upper <= {hud}._scroll.vadjustment.page_size"), "the essentials need scrolling")
+        ok(s.js(f"{hud}._lines.every(l => l.actor.width > 380 && l.actor.width < 480)"), "the columns aren't even")
+        shot(s, "keys")
+        height = s.js(f"{hud}._panel.height")
+        # Tab, arrows in the empty search, and a click: the tabs
+        s.key("tab")
+        ok(s.js(tab) == "island" and "Dynamic Island = Super I" in s.js(seen) and "Mute = M" in s.js(seen), s.js(seen))
+        s.key("right")
+        ok(s.js(tab) == "windows" and "Go to workspace 1 = Super Home" in s.js(seen) and "Overview = 3 fingers ↑" in s.js(seen), s.js(seen))
+        shot(s, "keys-windows")
+        s.key("shift+tab")
+        s.key("left")
+        ok(s.js(tab) == "essentials", "no way back")
+        s.point(*middle(s, f"{hud}._pills.get('shots')"), click=1)
+        ok(s.js(tab) == "shots" and "Pin = P" in s.js(seen), s.js(seen))
+        s.point(*middle(s, f"{hud}._pills.get('all')"), click=1)
+        every = s.js(seen)
+        ok(len(every) > 50 and s.js(f"{hud}._panel.height") == height, f"{len(every)} rows, {height} px tall, then {s.js(f'{hud}._panel.height')}")
+        wait(lambda: not any("Gone" in line for line in s.js(seen)), "a program that isn't there is listed")
+        ok(not any(line.startswith(("Snap left half", "Center window")) for line in every), "keys of an extension that's off are listed")
+        shot(s, "keys-all")
+        # typing searches everything; Esc empties it, then closes
+        s.point(*middle(s, f"{hud}._pills.get('essentials')"), click=1)
         for key in "shuffle":
             s.key(key)
         ok(s.js(seen) == ["Shuffle the wallpaper = Super Shift W"], f"typing shuffle: {s.js(seen)}")
+        s.key("esc")
+        ok(s.js(opened) and s.js(f"{hud}._lines.length") == len(lines), "Esc didn't empty the search first")
+        # the arrows go round the rows, Enter asks for a key right there
+        s.key("down")
+        s.key("right")
+        s.key("down")
+        ok(s.js(f"{hud}._lines.findIndex(l => l.actor.has_key_focus())") == 3, "the arrows don't follow the columns")
+        s.key("up")
+        s.key("up")
+        ok(s.js(f"{hud}._entry.clutter_text.has_key_focus()"), "no way back up to the search")
+        s.point(*middle(s, f"{hud}._lines.find(l => l.label === 'Close window').actor"), click=1)
+        s.wait(f"!!{hud}._ask && Main.modalCount === 2", 3)
+        shot(s, "keys-ask")
+        s.key("super+i")                              # (taken: it says so, and opens no island)
+        ok(s.js("Main.modalCount") == 2 and "Dynamic Island" in s.js(f"{hud}._foot.text"), s.js(f"{hud}._foot.text"))
+        s.key("k")
+        ok(s.js(f"!!{hud}._ask"), "a letter alone was taken")
+        s.key("super+shift+F9")
+        s.wait(f"!{hud}._ask && {wm}.get_strv('close')[0] === '<Super><Shift>F9'", 10)
+        s.wait(f"{hud}._lines.some(l => l.label === 'Close window' && l.keys[0] === 'Super Shift F9')", 5)
+        ok("close" in (s.home / ".config/mk-workstation/shortcuts.conf").read_text(), "a sync would undo it")
+        s.key("slash")
+        s.key("BackSpace")
         s.key("super+slash")                          # (the key closes it too)
         s.wait(closed, 3)
+        ok(not (s.home / "asked").exists(), "it opened a window for that")
         # a key changed in Settings is the key it shows; two actions on it are marked
         s.run(f"{wm}.set_strv('close', ['<Super><Shift>w']);")
         s.key("super+slash")
         s.wait(opened, 3)
-        ok(s.js(f"{hud}._lines.filter(l => l.row.clash && l.row.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
+        ok(s.js(f"{hud}._all.filter(l => l.clash && l.keys.includes('Super Shift W')).length") == 2, "a clash isn't marked")
         s.key("esc")
         s.wait(closed, 3)
-        s.run(f"{wm}.reset('close');")
+        # a module that's off has no keys to list; asking and then closing leaves nothing held
+        s.run(f"{hud}._settings.set_strv('disabled-modules', ['radialWheel']); await sleep(1500);")
+        s.key("super+slash")
+        s.wait(opened, 3)
+        ok(not s.js(f"{hud}._all.some(l => l.id?.endsWith('radial-wheel'))"), "a key of a module that's off is listed")
+        s.key("down")
+        s.key("enter")
+        s.wait(f"!!{hud}._ask", 3)
+        s.run(f"{hud}.close();")
+        s.wait(closed, 3)
         s.key("super+slash")
         s.wait(opened, 3)
         s.point(20, 700, click=1)

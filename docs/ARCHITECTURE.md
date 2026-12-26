@@ -70,7 +70,7 @@ you can run `./bin/show-shortcuts` straight from a clone while hacking.
 
 | App | Toolkit | Data |
 | :--- | :--- | :--- |
-| `show-shortcuts` (Super+/ › Change…) | GTK4 + libadwaita | Reads GNOME live and rebuilds whenever any keybinding schema, custom shortcut, extension list or the overrides file changes |
+| `show-shortcuts` (Super+/ › More…) | GTK4 + libadwaita | Reads GNOME live and rebuilds whenever any keybinding schema, custom shortcut, extension list or the overrides file changes |
 | `mk-companion` (Super+Shift+N) | GTK4 + libadwaita | `~/.local/share/mk-workstation/companion.json`; merges items added by `mk note/task` while open |
 | `mk-screensaver` | GTK4 + cairo (`lib/mkworkstation/scenes.py`) | Mutter IdleMonitor `AddIdleWatch`; skips when an idle inhibitor (video, call) or the focus timer is active; full-screen window, 30 fps |
 | `mk-timer` | GTK4 + libadwaita + cairo | `~/.config/mk-workstation/timer.conf`; a marker file guarantees notifications are restored after focus mode |

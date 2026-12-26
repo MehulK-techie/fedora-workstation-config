@@ -38,6 +38,7 @@ Every command, file and format. How the parts fit together is in
 | `mk users add NAME [--admin]` · `mk users remove NAME` · `mk users list` | Another account (sudo); the MK desktop applies itself at their first login |
 | `mk guest on\|off` | A Guest login: no password, no admin rights, home emptied at every login (sudo) |
 | `mk speedtest [--ping] [--gui] [--ookla]` | Ping, jitter, download and upload (speed.cloudflare.com, several streams); `--gui` a gauge window; `--ookla` uses speedtest-cli |
+| `python3 -m mkworkstation set-shortcut ACTION KEYS` | New keys for one action, kept through syncs (Super+/ uses it) |
 | `mk gestures [mk\|windows\|mac]` | What 3 and 4 fingers on the touchpad do; with a name, a preset |
 | `mk center [actions\|lock\|security]` | MK Control Center |
 | `mk tasks badge on\|off` | The top-bar to-do pill ("📋 N Left"; hidden when nothing's left) |
@@ -63,7 +64,7 @@ Every `mk` command has a `just` twin for the common ones (`just --list`).
 
 | Tool | Key | Does |
 | :--- | :--- | :--- |
-| `show-shortcuts` | Super+/ › Change… | Shortcuts window |
+| `show-shortcuts` | Super+/ › More… | Shortcuts window |
 | `mk-companion [tasks \| note ID]` | Super+Shift+N | Notes, tasks, reminders, timer and MK Notes buttons |
 | `mk-notes [NOTE \| --daily \| --quick \| --serve \| --studio]` | Super+N · Super+Alt+N · Super+Ctrl+N | MK Notes; today's note; quick capture into Inbox; phone sync only; Notes Studio |
 | `mk-notes-studio [NOTE]` | | Notes Studio (the earlier MK Notes): pages, ink, stickies, tables, mind map |

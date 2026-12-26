@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MK Shortcuts: see, change, add and reset every key (Super+/, then a click on one).
+"""MK Shortcuts: see, change, add and reset every key (Super+/, then More…).
 
   show-shortcuts                      the window
   show-shortcuts --edit ACTION        the window, asking for ACTION's new keys at once. ACTION is what
@@ -48,6 +48,19 @@ CSS = KEY_CSS + b"""
 .mk-off { color: alpha(@window_fg_color, 0.45); }
 .mk-chip { border-radius: 999px; padding: 3px 12px; background: alpha(@window_fg_color, 0.07); }
 """
+
+
+TABS = {"Essentials": (), "Island & Media": ("Media",), "Windows & Workspaces": ("Windows", "Workspaces"),
+        "Screenshots & Clipboard": ("Screenshots",), "Apps": None, "All": ()}
+
+
+def in_tab(tab, sc):
+    if tab == "All":
+        return True
+    if tab == "Essentials":
+        return sc.ident in mk.ESSENTIALS
+    home = next((name for name, groups in TABS.items() if groups and sc.group in groups), "Apps")
+    return tab == ("Screenshots & Clipboard" if "clipboard" in sc.ident else home)
 
 
 def chips(keys):
@@ -141,6 +154,15 @@ class ShortcutsWindow(Adw.ApplicationWindow):
         search_btn.bind_property("active", bar, "search-mode-enabled",
                                  GObject.BindingFlags.BIDIRECTIONAL)
 
+        # the same tabs as Super+/ (a search looks through all of them)
+        self.tab = "Essentials"
+        self.tabs = Gtk.Box(css_classes=["linked"], halign=Gtk.Align.CENTER, margin_top=6)
+        lead = None
+        for name in TABS:
+            pill = Gtk.ToggleButton(label=name, active=name == self.tab, group=lead)
+            lead = lead or pill
+            pill.connect("toggled", lambda b, name=name: b.get_active() and self._show_tab(name))
+            self.tabs.append(pill)
         self.summary = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=6, margin_bottom=6)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                 margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
@@ -149,6 +171,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         body.append(bar)
+        body.append(Gtk.ScrolledWindow(child=self.tabs, vscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True))
         body.append(self.summary)
         body.append(self.scroller)
         self.toasts = Adw.ToastOverlay(child=body)
@@ -182,6 +205,11 @@ class ShortcutsWindow(Adw.ApplicationWindow):
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
+
+    def _show_tab(self, name):
+        self.tab = name
+        self.refresh()
+        self.scroller.get_vadjustment().set_value(0)
 
     # ---------- live data ----------
     def queue_refresh(self, *_):
@@ -265,7 +293,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             state, note = self._status(sc, settings, key, live)
             counts[state] += 1
             text = f"{sc.label} {sc.group} {' '.join(key_label(k) for k in live)}".lower()
-            if query and query not in text:
+            if query not in text if query else not in_tab(self.tab, sc):
                 continue
             groups.setdefault(sc.group, []).append(self._row(sc, live, state, note))
 
@@ -275,7 +303,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
                 group.add(row)
             self.list_box.append(group)
 
-        if self.others:
+        if self.others and (query or self.tab in ("Apps", "All")):
             group = Adw.PreferencesGroup(title="Your other shortcuts",
                                          description="Made in GNOME Settings or another tool")
             shown = 0
@@ -288,9 +316,9 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             if shown:
                 self.list_box.append(group)
 
-        gestures = self._gesture_group(query)
-        if gestures:
-            self.list_box.append(gestures)
+        touchpad = self._gesture_group(query) if query or self.tab in ("Windows & Workspaces", "All") else None
+        if touchpad:
+            self.list_box.append(touchpad)
 
         for child in list(self.summary):
             self.summary.remove(child)
@@ -400,12 +428,7 @@ class ShortcutsWindow(Adw.ApplicationWindow):
             if ident == path:
                 self._edit_other(s)
                 return
-        found = next((s for s in mk.load_shortcuts() if s.ident == ident), None)
-        if found is None and len(ident.split()) == 2:
-            # (one of GNOME's that MK says nothing about: its keys are kept with yours once you change them)
-            schema = Gio.SettingsSchemaSource.get_default().lookup(ident.split()[0], True)
-            if schema and schema.has_key(ident.split()[1]):
-                found = mk.Shortcut("Your shortcuts", schema.get_key(ident.split()[1]).get_summary() or ident.split()[1], ident, [])
+        found = mk.find(ident)
         if found is None:
             self.toast("That one can't be changed here")
             return

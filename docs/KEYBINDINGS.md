@@ -53,7 +53,7 @@ them live and lets you change any of them. Your changes go to
 | Action | Keys |
 | :--- | :--- |
 | Dynamic Island: dial, player, quick actions | Super+I |
-| Next set of quick actions in the island | Super+Alt+I |
+| Next set of quick actions (in the island) | Super+Alt+I |
 | Previous track (one press, one skip) | Previous track key |
 | Next track (one press, one skip) | Next track key |
 

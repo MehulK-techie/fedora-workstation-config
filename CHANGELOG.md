@@ -13,6 +13,11 @@
 - **Clearing up is instant:** Delete goes on to the next entry, with Undo (Ctrl+Z) for 5 seconds; Ctrl+Shift+D removes every pasted screenshot you haven't pinned; Alt+A removes each one as you paste it (off by default).
 - **Editing a text works again.** On GNOME 51 the pencil hid the list and showed nothing. E opens it, Ctrl+Enter saves.
 
+### Super+/, calmer
+- **It opens on fifteen keys**, not on every one there is. Tabs have the rest (Island & Media, Windows & Workspaces, Screenshots & Clipboard, Apps, All), Tab goes through them, and typing searches all of them at once.
+- **Change a key in its row:** click it (or Enter), press the new keys. It says when another action has them, and keeps your change through every sync. "More…" opens the Shortcuts window, which has the same tabs.
+- **Nothing dead is listed:** keys of modules and extensions that are off, and of programs that aren't installed, are left out.
+
 ### Touchpad gestures of your own
 - **3 and 4 fingers do what you choose.** Four swipes and a pinch each way, for either number of fingers, with nineteen actions, a shortcut or a command of your own: MK Settings › Touchpad Gestures. Presets for MK, Windows 11 and macOS; sensitivity and direction too.
 - **The Overview and desktops still follow your fingers**, because those swipes stay GNOME's own.

@@ -74,7 +74,8 @@ class Shell:
             env[key] = str(self.home / sub)
             (self.home / sub).mkdir(parents=True, exist_ok=True)
         (self.home / "run").chmod(0o700)
-        env |= {"HOME": str(self.home), "GSETTINGS_BACKEND": "keyfile", "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_ID": "1", "LC_ALL": "C.UTF-8"}
+        env |= {"HOME": str(self.home), "GSETTINGS_BACKEND": "keyfile", "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_ID": "1", "LC_ALL": "C.UTF-8",
+                "PATH": f"{self.home}/.local/bin:{os.environ['PATH']}"}
         self.env = env
         target = self.home / ".local/share/gnome-shell/extensions"
         for uuid in self.extensions:

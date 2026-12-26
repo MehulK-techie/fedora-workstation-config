@@ -3,6 +3,7 @@
   apply-shortcuts           apply config/shortcuts.conf plus your changes
   fix-shortcuts             leave every key with one action (sync.sh runs it)
   check-shortcuts           list keys that two actions share (exit 1 if any)
+  set-shortcut ACTION [KEYS]  new keys (<Super>x; none: no key) for "schema key" or "custom:id"
   brand                     print the name and short tag
   note TEXT [WHEN]          add a Companion note (first line is the title)
   task TEXT [WHEN]          add a Companion task
@@ -70,6 +71,10 @@ if __name__ == "__main__":
                 print(f"{'    [!] ' if done or command == 'fix-shortcuts' else ''}{mkworkstation.describe_key(accel)}: "
                       + ", ".join(a.label for a in owners))
             sys.exit(1 if left and command == "check-shortcuts" else 0)
+        elif command == "set-shortcut" and args:
+            if not mkworkstation.change_keys(args[0], [k for k in args[1:] if k]):
+                raise ValueError(f"{args[0]} can't be changed here")
+            mkworkstation.Gio.Settings.sync()
         elif command == "brand":
             print("\t".join(mkworkstation.brand()))
         elif command in ("note", "task"):

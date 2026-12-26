@@ -48,7 +48,7 @@ scripts/verify.sh --runtime --sync   # inside your GNOME session, after logging 
 | 3 and 4 fingers did only what GNOME or an extension allowed; a gesture left half done kept the window switcher open | `gestures` (what a touchpad would say, not a real one) | Each swipe in MK Settings › Touchpad Gestures; the Overview and desktops must follow your fingers |
 | Super+Shift+Right kept the window here | `move_to_workspace` | On the last workspace, twice |
 | The Overview's search bar and folders were flat grey | `overview_glass` | Super, type "set", open a folder |
-| The shortcuts list showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, then change a key and look again |
+| The shortcuts list was a wall of 60 rows, and showed keys that weren't set | `shortcuts_list`, `js/shortcuts.test.js` | Super+/, click a row, press new keys, then `mk sync` and look again |
 | `Ctrl+Alt+←/→` taken from Zen | `test_shortcuts.py` | Switch Zen's workspaces with it |
 | A sync switched off your own extensions or erased your shortcuts | `shell/sync.sh` | |
 | `Super+Shift+S` kept the last area | | Take two in a row: the second starts empty |

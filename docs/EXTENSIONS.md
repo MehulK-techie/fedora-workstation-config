@@ -1,6 +1,6 @@
 # Extensions Guide
 
-MK Workstation turns on six GNOME extensions, its own three and three others, **with their saved settings**, beside the ones you already use. It turns five off because they fight MK's own dock, blur and gestures: Dash to Dock, Blur my Shell, Gesturify, Magic Lamp and Burn My Windows. This guide shows what each does and how to change it, whether you prefer clicking or the terminal.
+MK Workstation turns on five GNOME extensions, its own three and two others, **with their saved settings**, beside the ones you already use. It turns five off because they fight MK's own dock, blur and gestures: Dash to Dock, Blur my Shell, Gesturify, Magic Lamp and Burn My Windows. This guide shows what each does and how to change it, whether you prefer clicking or the terminal.
 
 - **Everyone:** [Change an extension in 30 seconds](#change-an-extension-in-30-seconds) · [The extensions](#the-extensions) · [Keep it smooth](#keep-it-smooth)
 - **Tech-savvy:** [How syncing works](#how-syncing-works) · [Command-line tweaking](#command-line-tweaking) · [Add or remove an extension](#add-or-remove-an-extension)
@@ -22,7 +22,6 @@ To switch an extension off, use the toggle next to it in Extension Manager. `mk 
 
 | Extension | What it does | MK settings | Where to change it |
 | :--- | :--- | :--- | :--- |
-| **Touchpad Gesture Customization** | macOS-style touchpad gestures | 4 fingers ←/→ switch workspaces (deliberate: `touchpad-speed-scale=0.85`, one desktop per swipe however fast the flick, settling in at least 300 ms; `sync.sh` patches the extension for that), 3 fingers ←/→ switch windows on every workspace, 3 fingers ↑ overview, 4 fingers ↑/↓ maximize / restore, 3-finger pinch volume, 4-finger pinch show desktop; Alt+Tab takes the swipe from the first moment (`alttab-delay=0`), and `sync.sh` patches it so every window takes the same finger travel however many are open | Extension Manager ⚙ |
 | **Text Extractor** | Select any area of the screen and copy its text (OCR inside GNOME) | **Super+Alt+T**; no top-bar icon | Extension Manager ⚙ |
 | **Caffeine** | A coffee-cup toggle in Quick Settings that keeps the screen awake (like PowerToys Awake or Amphetamine) | GNOME default | Click the toggle in Quick Settings |
 | **MK Workstation Indicator** (`mk-indicator`, made for MK) | The **MK** mark in the top bar, and: the accent colour taken from your wallpaper; the window switcher (a compact card of live windows); the system monitor with an internet speed test; the media tile for Spotify and other players; the welcome light with a different greeting each time and your pinned tasks; dock glow in each app's colour and magnification; the focus-timer countdown; workspace dots that don't collide with the volume pop-up | `config/theme.conf`, `welcome.conf`, `greetings.conf`, `dock.conf`, `monitor.conf`, `media.conf` (`mk accent`, `mk welcome`) | Switch off in Extension Manager to remove it |
@@ -52,6 +51,16 @@ GNOME switches off every extension that isn't made for the lock screen when you 
 
 ---
 
+## Touchpad gestures
+
+3 and 4 fingers are MK Shell Engine's own (`touchpadGestures`): swipes in four directions, and pinching or spreading, each with an action you pick in MK Settings › Touchpad Gestures (`gesture-3-up`, `gesture-4-in` and so on in the engine's settings). Presets: MK Workstation (the default), Windows 11 and macOS, also as `mk gestures windows`. A shortcut or a command of your own works too.
+
+- Up for the Overview, and left and right for desktops, are passed on to GNOME untouched, so they follow your fingers as before. Everything else is kept from GNOME while it happens. Nothing in GNOME is changed or patched: switch the module off and its own gestures are back.
+- Inside the Overview every swipe is GNOME's.
+- **Touchpad Gesture Customization**, which did this before, is switched off once by the first `mk sync` with this version. Switch it on again if you like it better: MK's gestures then leave every swipe to it.
+
+---
+
 ## Split screen and snap layouts
 
 | Do this | Result |
@@ -71,8 +80,8 @@ config/enabled-extensions.txt      which extensions to install and enable
 config/extension-settings/*.dconf  each extension's saved settings (one file per extension)
 ```
 
-- **`mk sync`** (or `./sync.sh`) always refreshes MK's own three extensions and compiles every extension's settings schemas. On a fresh install (the first sync on an account, or `./sync.sh --reset-defaults`) it also installs the three third-party ones from extensions.gnome.org (the build for your GNOME version), adds MK's six to the extensions you have on, and loads the saved settings. After that, your switches and settings are never touched.
-- **`mk export`** writes the six extensions' settings (those that are on and working) back into those files; anything else you have on stays on this machine only. Home-folder paths become `__USER_HOME__`.
+- **`mk sync`** (or `./sync.sh`) always refreshes MK's own three extensions and compiles every extension's settings schemas. On a fresh install (the first sync on an account, or `./sync.sh --reset-defaults`) it also installs the two third-party ones from extensions.gnome.org (the build for your GNOME version), adds MK's five to the extensions you have on, and loads the saved settings. After that, your switches and settings are never touched.
+- **`mk export`** writes the five extensions' settings (those that are on and working) back into those files; anything else you have on stays on this machine only. Home-folder paths become `__USER_HOME__`.
 
 ---
 

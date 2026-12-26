@@ -26,7 +26,7 @@ HP ENVY x360 Convertible 13-ay0xxx  (convertible)
 | GPU (Intel, AMD, NVIDIA) | `lspci` | The matching VA-API driver, so H.264/HEVC video decodes on the GPU | `setup.sh` |
 | Battery | `/sys/class/power_supply/BAT*` | Balanced at login; optional switching on plug/unplug (`power.smartSwitching`); "Plugged In · Conservation" when the charge is held at ~80 % | `sync.sh`, `bin/mk-power`, `mkcommon.hardware` |
 | 2-in-1 / tablet | `hostnamectl chassis` | Installs `iio-sensor-proxy` for auto-rotation and tablet mode | `setup.sh` |
-| Touchpad | input devices | Tap to click, natural scrolling, 3- and 4-finger gestures | `sync.sh` |
+| Touchpad | input devices | Tap to click, natural scrolling, 3- and 4-finger gestures | `sync.sh`, MK Shell Engine |
 | Bluetooth / Airplane mode | `systemd-rfkill` masked | Unmasks it, so each radio's on/off state survives a reboot | `setup.sh` |
 | Your monitors | `~/.config/monitors.xml` | The login screen uses the same resolution and scaling, so logging in doesn't flicker | `setup.sh` |
 

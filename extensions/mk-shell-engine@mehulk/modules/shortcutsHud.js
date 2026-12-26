@@ -22,6 +22,7 @@ import { readText } from './files.js';
 import { addKey, removeKey } from './keys.js';
 import { launchCommand } from './launch.js';
 import { openModal } from './modal.js';
+import { key as swipe, summary } from './gestureRules.js';
 import { GROUPS, brief, catalogue, clashes, fold, groupOf, same, shown } from './shortcutRows.js';
 
 const MEDIA = 'org.gnome.settings-daemon.plugins.media-keys';
@@ -131,6 +132,9 @@ export function rows(engineSettings) {
                         what.charAt(0) + what.slice(1).toLowerCase().replaceAll('_', ' '), [fingers]]);
             }
         } catch {}
+    } else if (Main.panel._mkGestures) {
+        for (const [what, fingers] of summary((n, d) => engineSettings.get_string(swipe(n, d))))
+            extra.push([/^(Volume|Brightness|Play)/.test(what) ? 'Dial & Media' : 'Windows', what, [fingers]]);
     } else {                                         // (GNOME's own, which can't be changed)
         extra.push(['Windows', 'Next or previous workspace', ['3 fingers ← →']], ['Windows', 'Overview, then the app grid', ['3 fingers ↑']]);
     }

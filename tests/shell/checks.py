@@ -1358,6 +1358,134 @@ def check_lock(extensions=UUIDS):
     return None
 
 
+def check_gestures():
+    """3 and 4 fingers: what's set happens, GNOME's own swipes stay GNOME's, and nothing is left behind."""
+    pad = "Main.extensionManager.lookup('" + ENGINE + "').stateObj._gestures"
+    with Shell() as s:
+        # (no touchpad here, and no made-up touchpad event in Clutter: these say what one would, to both listeners in turn)
+        s.run("""
+            const P = Clutter.TouchpadGesturePhase;
+            const gnome = [Main.overview._swipeTracker, Main.wm._workspaceAnimation._swipeTracker].map(t => t._touchpadGesture);
+            globalThis.__taken = 0;
+            globalThis.__send = (phase, n, dx, dy, scale = 0) => {
+                const event = {type: () => scale ? Clutter.EventType.TOUCHPAD_PINCH : Clutter.EventType.TOUCHPAD_SWIPE,
+                    get_gesture_phase: () => phase, get_touchpad_gesture_finger_count: () => n, get_time: () => Math.floor(GLib.get_monotonic_time() / 1000),
+                    get_coords: () => [900, 500], get_gesture_motion_delta_unaccelerated: () => [dx, dy], get_gesture_pinch_scale: () => scale};
+                if (%s && %s._onEvent(event) === Clutter.EVENT_STOP) {
+                    globalThis.__taken++;
+                    return;
+                }
+                gnome.forEach(g => g._handleEvent(global.stage, event));
+            };
+            globalThis.__swipe = async (n, dx, dy, end = P.END) => {
+                globalThis.__taken = 0;
+                __send(P.BEGIN, n, 0, 0);
+                for (let i = 0; i < 12; i++) {
+                    __send(P.UPDATE, n, dx / 12, dy / 12);
+                    await sleep(12);
+                }
+                if (end !== null)
+                    __send(end, n, 0, 0);
+                await sleep(500);
+            };
+            globalThis.__pinch = async (n, to) => {
+                __send(P.BEGIN, n, 0, 0, 1);
+                for (let i = 1; i <= 12; i++) {
+                    __send(P.UPDATE, n, 0, 0, 1 + (to - 1) * i / 12);
+                    await sleep(12);
+                }
+                __send(P.END, n, 0, 0, to);
+                await sleep(500);
+            };
+            globalThis.__pad = %s._settings;
+        """ % (pad, pad, pad))
+        swipe = lambda *a: s.run(f"await __swipe({', '.join(map(str, a))});")
+        focus = "global.display.focus_window?.title"
+        workspace = "global.workspace_manager.get_active_workspace_index()"
+        for name in ("Alpha", "Beta", "Gamma"):
+            s.window(name, name)
+        s.wait(f"{focus} === 'Gamma'")
+        # GNOME's own, under the fingers
+        swipe(3, 0, -300)
+        ok(s.js("Main.overview.visible") and s.js("__taken") == 0, "3 fingers up isn't GNOME's Overview any more")
+        swipe(3, 0, 300)
+        s.wait("!Main.overview.visible")
+        ok(s.js("__taken") == 0, "in the Overview a swipe isn't GNOME's")
+        s.run("global.workspace_manager.append_new_workspace(false, global.get_current_time()); await sleep(100);")
+        swipe(4, -400, 0)
+        ok(s.js(workspace) == 1 and s.js("__taken") == 0, f"4 fingers left: desktop {s.js(workspace)}")
+        swipe(4, 400, 0)
+        ok(s.js(workspace) == 0, "4 fingers right doesn't come back")
+        # the window switcher, and back off again
+        s.wait(f"{focus} === 'Gamma'")
+        swipe(3, 90, 0)
+        s.wait(f"{focus} === 'Alpha'")
+        ok(s.js("__taken") > 0 and s.js("Main.modalCount") == 0, "the switcher left its grab")
+        swipe(3, 60, 0, "Clutter.TouchpadGesturePhase.CANCEL")
+        ok(s.js(focus) == "Alpha" and s.js("Main.modalCount") == 0, "a cancelled swipe switched")
+        swipe(3, 40, 0, "null")
+        ok(s.js(f"!!{pad}._popup") and s.js("Main.modalCount") == 1, "no switcher under the fingers")
+        # a press of the keys of windows: up, down, and up again
+        swipe(4, 0, -90)
+        ok(s.js("Main.modalCount") == 0, "a gesture that never ended kept the switcher open")
+        ok(s.js("global.display.focus_window.is_maximized()"), "4 fingers up doesn't maximize")
+        swipe(4, 0, -90)
+        ok(not s.js("global.display.focus_window.is_maximized()"), "4 fingers up again doesn't restore")
+        swipe(4, 0, 90)
+        s.wait("global.get_window_actors().filter(a => a.meta_window.minimized).length === 1")
+        swipe(3, 0, 90)
+        s.wait("global.get_window_actors().every(a => a.meta_window.minimized)")
+        swipe(3, 0, 90)
+        s.wait("global.get_window_actors().filter(a => a.meta_window.minimized).length === 1")
+        # too short, or with two fingers, or five: nothing
+        swipe(3, 0, 20)
+        swipe(2, 0, 90)
+        swipe(5, 0, 90)
+        ok(s.js("global.get_window_actors().filter(a => a.meta_window.minimized).length") == 1, "a twitch showed the desktop")
+        # changed in the settings, at once
+        s.run("__pad.set_string('gesture-3-down', 'island'); __pad.set_string('gesture-3-up', 'nothing');")
+        swipe(3, 0, -300)
+        ok(not s.js("Main.overview.visible"), "'Nothing' opens the Overview")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run("__pad.set_boolean('gesture-natural-vertical', false);")
+        swipe(3, 0, -90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run("__pad.reset('gesture-natural-vertical'); __pad.set_string('gesture-3-down', 'clipboard');")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        # a shortcut and a command of your own
+        s.run("__pad.set_string('gesture-3-down', 'keys:<Super>i');")
+        swipe(3, 0, 90)
+        s.wait("Main.modalCount === 1")
+        s.key("esc")
+        s.wait("Main.modalCount === 0")
+        s.run(f"__pad.set_string('gesture-3-down', 'command:Mark|touch {s.home}/swiped');")
+        swipe(3, 0, 90)
+        wait(lambda: (s.home / "swiped").exists(), "the command didn't run")
+        # volume or brightness, notch by notch, and back
+        s.run((HERE / "backlight.js").read_text())
+        s.run("Main.brightnessManager.globalScale.value = 0.5; __pad.set_string('gesture-3-out', 'brightnessUp'); __pad.set_string('gesture-3-in', 'brightnessDown');")
+        s.run("await __pinch(3, 1.5);")
+        up = s.js("Main.brightnessManager.globalScale.value")
+        s.run("await __pinch(3, 0.6);")
+        ok(up > 0.6 and s.js("Main.brightnessManager.globalScale.value") < up - 0.1, f"a spread took brightness from 0.5 to {up}")
+        # off, and all of GNOME's gestures are GNOME's
+        s.disable(ENGINE)
+        swipe(4, 0, -300)
+        ok(s.js("Main.overview.visible"), "GNOME's own gestures don't come back")
+        s.run("Main.overview.hide(); await sleep(500);")
+        s.enable(ENGINE)
+        ok(s.js(f"{pad}._settings.get_string('gesture-3-up')") == "nothing", "the settings are forgotten")
+        quiet(s)
+
+
 def check_lock_suite():
     """The same with the lock screen MK ships (the Sonoma suite)."""
     return check_lock((*UUIDS, SUITE))

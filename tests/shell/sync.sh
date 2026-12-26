@@ -44,6 +44,7 @@ BAD=0
 check() { local name=$1; shift; if "$@"; then echo "ok   $name"; else echo "FAIL $name"; BAD=1; fi; }
 SHELL_SCHEMA=org.gnome.shell
 KEYS=org.gnome.settings-daemon.plugins.media-keys
+TGC=touchpad-gesture-customization@coooolapps.com
 MINE=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom-mine/
 has() { [[ "$(gsettings get "$1" "$2")" == *"'$3'"* ]]; }
 hasnt() { ! has "$@"; }
@@ -52,7 +53,7 @@ no_duplicates() { [[ -z "$(gsettings get "$1" "$2" | grep -oE "'[^']+'" | sort |
 files() { find .local .config -type f ! -path '*/backups/*' ! -path '.config/dconf/*' ! -name '*.log' ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum; }
 sync() { repo/sync.sh > "$1" 2>&1 || { tail -n 15 "$1"; return 1; }; }
 
-gsettings set $SHELL_SCHEMA enabled-extensions "['mine@example.org', 'blur-my-shell@aunetx']" || exit 1
+gsettings set $SHELL_SCHEMA enabled-extensions "['mine@example.org', 'blur-my-shell@aunetx', '$TGC']" || exit 1
 gsettings set $KEYS custom-keybindings "['$MINE']"
 gsettings set "$KEYS.custom-keybinding:$MINE" binding '<Super>F12'
 gsettings set "$KEYS.custom-keybinding:$MINE" command 'true'
@@ -64,6 +65,7 @@ for uuid in mk-shell-engine@mehulk mk-indicator@mehulk; do
     check "$uuid is installed, with its schemas" test -f ".local/share/gnome-shell/extensions/$uuid/schemas/gschemas.compiled"
 done
 check "Blur my Shell is off" hasnt $SHELL_SCHEMA enabled-extensions blur-my-shell@aunetx
+check "the old gesture extension hands over" hasnt $SHELL_SCHEMA enabled-extensions "$TGC"
 check "your own shortcut stays" has $KEYS custom-keybindings "$MINE"
 installed() {
     local tool stale=()
@@ -77,6 +79,7 @@ check "every tool in ~/.local/bin is the repo's" installed
 
 gsettings set org.gnome.desktop.interface clock-show-seconds true
 gsettings set $SHELL_SCHEMA favorite-apps "['mine.desktop']"
+gsettings set $SHELL_SCHEMA enabled-extensions "$(gsettings get $SHELL_SCHEMA enabled-extensions | sed "s|]|, '$TGC']|")"      # (switched back on: yours to keep)
 dconf dump / > before.ini
 files > before.sum
 check "a second sync finishes" sync second.log

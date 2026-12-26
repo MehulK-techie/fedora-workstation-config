@@ -19,6 +19,7 @@
 //   modules/commandPalette.js    Super+Space: windows, the shell's actions, math, ? S.P.I.D.E.Y
 //   modules/glassControls.js     the shell's glass: Frost and Glass Tint (set in MK Control Center), Night Light warmth (Quick Settings)
 //   modules/colorPicker.js       the eyedropper in the top bar: a pixel's #hex to the clipboard
+//   modules/gestures.js          3 and 4 fingers on the touchpad (while Touchpad Gesture Customization is off)
 //   modules/showDesktop.js       Super+D, per workspace: the same windows back, the top one focused
 //   modules/focusRing.js         a 1.5 px accent outline around the focused window (focus-ring)
 //   modules/bridge.js            org.mk.ShellEngine on the session bus: Deep Focus, wallpaper hold,
@@ -57,6 +58,7 @@ import { BrightnessSync } from './modules/brightnessSync.js';
 import { DeepFocus } from './modules/deepFocus.js';
 import { Bridge } from './modules/bridge.js';
 import { FocusRing } from './modules/focusRing.js';
+import { Gestures } from './modules/gestures.js';
 import { ShowDesktop } from './modules/showDesktop.js';
 import { ColorPicker } from './modules/colorPicker.js';
 import { GlassControls } from './modules/glassControls.js';
@@ -195,18 +197,20 @@ export default class MKShellEngine extends Extension {
         this._start('workspaceFlow', 'workspace flow', () => new WorkspaceFlow());
         this._start('dynamicIsland', 'dynamic island', () => new Island());
         this._start('nowPlaying', 'now playing', () => new NowPlaying());
-        this._start('controlCard', 'control card', () => new ControlCard(this._settings, {
+        this._start('controlCard', 'control card', () => (this._card = new ControlCard(this._settings, {
             shuffle: () => this._wallpaper?.random(),
             shortcuts: () => this._hud?.open(),
             deepFocus: () => this._deepFocus,
-        }));
+        })));
         this._start('shortcutsHud', 'shortcuts list', () => (this._hud = new ShortcutsHud(this._settings)));
         this._start('brightnessSync', 'brightness sync', () => new BrightnessSync());
         this._start('deepFocus', 'deep focus', () => (this._deepFocus = new DeepFocus(this._settings, () => this._dock)));
         this._start('dbusBridge', 'd-bus bridge', () => new Bridge(() => this._deepFocus, () => this._wallpaper,
             () => ({started: this._started ?? [], failed: this._failed ?? []})));
         this._start('focusRing', 'focus ring', () => new FocusRing(this._settings));
-        this._start('showDesktop', 'show desktop', () => new ShowDesktop());
+        this._start('showDesktop', 'show desktop', () => (this._showDesktop = new ShowDesktop()));
+        this._start('touchpadGestures', 'touchpad gestures', () => (this._gestures = new Gestures(this._settings,
+            {showDesktop: () => this._showDesktop?.toggle(), island: () => this._card?.toggle()})));
         this._start('colorPicker', 'color picker', () => (this._picker = new ColorPicker(this._settings)));
         this._start('glassControls', 'glass controls', () => new GlassControls(this._settings));
         this._start('commandPalette', 'command palette', () => new CommandPalette(this._settings,
@@ -302,7 +306,7 @@ export default class MKShellEngine extends Extension {
         }
         this._parts = [];
         this._dock = null;
-        this._deepFocus = this._wallpaper = this._picker = this._hud = null;
+        this._deepFocus = this._wallpaper = this._picker = this._hud = this._card = this._showDesktop = this._gestures = null;
     }
 
     _start(id, name, make) {

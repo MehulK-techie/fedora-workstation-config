@@ -104,12 +104,12 @@ function windowsHere() {
 
 // Maximized, half-maximized (snapped to an edge) or full screen: such a window
 // has to be let go first.
-function held(win) {
+export function held(win) {
     return win.is_fullscreen() || win.maximized_horizontally || win.maximized_vertically ||
         (win.is_maximized?.() ?? false);
 }
 
-function unmaximize(win) {
+export function unmaximize(win) {
     if (win.is_fullscreen())
         win.unmake_fullscreen();
     try {

@@ -227,6 +227,12 @@ case "${1:-help}" in
         echo "✔ Settings restored. Log out and back in to reload extensions."
         ;;
 
+    gestures)
+        # What 3 and 4 fingers on the touchpad do: mk gestures [mk | windows | mac] (a preset); one by one in MK Settings
+        shift
+        PYTHONPATH="$REPO_DIR/lib:$REPO_DIR/apps/common" python3 -m mkworkstation.gestures "$@"
+        ;;
+
     doctor)
         shift
         "$HOME/.local/bin/mk-doctor" "$@"

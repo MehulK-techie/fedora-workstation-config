@@ -13,6 +13,11 @@
 - **Clearing up is instant:** Delete goes on to the next entry, with Undo (Ctrl+Z) for 5 seconds; Ctrl+Shift+D removes every pasted screenshot you haven't pinned; Alt+A removes each one as you paste it (off by default).
 - **Editing a text works again.** On GNOME 51 the pencil hid the list and showed nothing. E opens it, Ctrl+Enter saves.
 
+### Touchpad gestures of your own
+- **3 and 4 fingers do what you choose.** Four swipes and a pinch each way, for either number of fingers, with nineteen actions, a shortcut or a command of your own: MK Settings › Touchpad Gestures. Presets for MK, Windows 11 and macOS; sensitivity and direction too.
+- **The Overview and desktops still follow your fingers**, because those swipes stay GNOME's own.
+- **One extension less.** Touchpad Gesture Customization is switched off once, by the next sync. The default gestures are the ones MK had set up in it, except: 3 fingers down shows the desktop, 4 fingers down minimizes.
+
 ### Photo Booth and MK Notes
 - **Photo Booth is simpler and faster.** One photo or a 4-photo strip, Auto (2 or 3 s apart) or Pose (each shot when you press), with a countdown ring, Retake Last and Retake All. Five frames, twelve looks, caption and date only if you ask. The face effects, the badges and the footer on saved pictures are gone. The preview works from a small copy on its own threads; only the shot itself is full size.
 - **Pictures in a note never land on each other.** Trailing empty lines were cut off when a note was saved, and every picture anchored to them fell onto the last line. Each picture now keeps its own place and page, is drawn smaller rather than cut off in a narrow window, and exports to the same PDF page. Notes saved before are repaired as they open. A selected picture moves with the arrow keys and goes with Delete.

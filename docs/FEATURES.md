@@ -40,6 +40,7 @@ Credit for everything in the last two groups belongs to its authors; see
 | **MK Notes** | The notes app, laptop and phone: quick capture from anywhere (Super+Ctrl+N); a folder of Markdown notes (`~/Notes`, opens in other Markdown apps too); edit, edit with live preview, or read; folders, pins, colours; a Tasks view of every checkbox; a daily-notes calendar; focus mode; your own theme, font, size, line length and spacing; `[[links]]`, backlinks, outline, graph view; #tags; checklists, callouts, tables; quick switcher and command palette; daily notes and templates; paste or capture screenshots, drop files; pen, highlighter and eraser with pressure (stylus, finger or mouse) on plain, lined, grid or dotted paper; PDF export; publish the vault as a website; version history; phone app with encrypted Wi-Fi sync (browser or Android app); foldable callouts, PDF previews, coloured code | Super+N, `mk notes`, [docs/NOTES.md](NOTES.md) |
 | **Shortcuts window** | Every shortcut and gesture, live from GNOME; marks each working, clashing, unset or broken; change keys, add commands, reset | Click a key in Super+/, or `mk shortcuts` |
 | **Shortcuts list** | Every key that works now, in five groups, with the mouse and touchpad; type to search; a click on one opens it ready to change | Super+/ |
+| **Touchpad gestures** | 3 and 4 fingers, swiped or pinched, each with an action of your choice: the Overview, desktops, the window switcher, maximize, volume, the clipboard, a shortcut or a command of your own. Presets for MK, Windows 11 and macOS | MK Settings › Touchpad Gestures, or `mk gestures` |
 | **The island** | Click the centre capsule. Three tabs: Island (a dial for volume, brightness, the song and the power mode; a round player; six quick actions of your choice), Calendar (the month and each day's tasks) and Notifications (with recent copies). All of it works from the keyboard: Tab between the dial, the player, the actions and the header, arrows inside, Enter to press, 1 to 4 for the dial, [ and ] for the tabs. The actions come in sets (Work, Study, Chill, Custom, or your own): the pill in the header, T or Super+Alt+I goes to the next; MK Settings › Island changes them, a command of your own included | Super+I, click the date, or Super+M |
 | **Window border** | A quiet hairline around the window you work in; style, colour, width and opacity | MK Settings › Shell & Presets |
 | **Companion** | Notes you pin, reorder and fold; tasks with progress; reminders (in N min, at a time, daily/weekly) that fire even when closed; morning brief; welcome greeting editor | Super+Shift+N |
@@ -88,7 +89,7 @@ Outside the shell: **Files** gets matching hover and selection in the accent col
 | :--- | :--- | :--- |
 | WACK Shell | Hundreds of errors per session from `super.vfunc_event()`; dock snapshot errors on every dock move | Patched by `sync.sh` (bundled copy, GPL-3.0) |
 | Magic Lamp | Played its genie even when a gesture already animated the window (stutter) | Patched by `sync.sh` to honour GNOME's skip-effect request |
-| Touchpad Gesture Customization | Finger travel per window in 3-finger Alt+Tab shrank as more windows opened, so small moves skipped windows | Patched by `sync.sh`: the same travel per window, always |
+| Touchpad Gesture Customization (if you use it) | Finger travel per window in 3-finger Alt+Tab shrank as more windows opened, so small moves skipped windows | Patched by `sync.sh`: the same travel per window, always |
 | Six animation and gesture extensions | Rebuilt at every unlock (a hitch, gestures dead for a moment) | `sync.sh` marks them for the lock screen too ([why it's safe](EXTENSIONS.md#smoother-unlock)) |
 
 ---
@@ -115,7 +116,6 @@ Installed for your GNOME version and restored with MK's settings.
 
 | Extension | By | What MK uses it for |
 | :--- | :--- | :--- |
-| [Touchpad Gesture Customization](https://extensions.gnome.org/extension/7850/touchpad-gesture-customization/) | Henry | 3/4-finger gestures for windows, workspaces, overview, volume, desktop |
 | [OCR Text Extractor](https://extensions.gnome.org/extension/8240/text-extractor/) | imshaaz | Copy text from the screen (Super+Alt+T) |
 | [Caffeine](https://extensions.gnome.org/extension/517/caffeine/) | eon | Keep the screen awake |
 | [WACK - Sonoma Lockscreen](https://extensions.gnome.org/extension/9713/wack-sonoma-lockscreen/) | rinzler69 | macOS-style lock screen clock |

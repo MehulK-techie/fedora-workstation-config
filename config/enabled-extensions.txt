@@ -1,7 +1,6 @@
 # The third-party extensions MK uses (sync.sh installs them on a fresh install, from
 # extensions.gnome.org for your GNOME version). MK's own three (mk-shell-engine, mk-indicator,
-# wack-sonoma-lockscreen) come from this repo. A fresh install turns these six on, beside your own.
+# wack-sonoma-lockscreen) come from this repo. A fresh install turns these five on, beside your own.
 # Blur my Shell stays off: the engine draws its own glass, and two blurs on one bar fight.
 caffeine@patapon.info
 text-extractor@imshaaz21.github.com
-touchpad-gesture-customization@coooolapps.com

@@ -196,6 +196,7 @@ APPS=(
     "control-center-dashboard|bin/mk-center|dashboard"
     "control-center-shell|bin/mk-center|shell"
     "control-center-island|bin/mk-center|island"
+    "control-center-gestures|bin/mk-center|gestures"
     "control-center-modules|bin/mk-center|modules"
     "control-center-audio|bin/mk-center|audio"
     "control-center-health|bin/mk-center|health"

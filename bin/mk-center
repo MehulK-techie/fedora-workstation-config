@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MK Control Center: the MK tools in one window (GTK 4 + libadwaita).
 
-  mk-center [dashboard | actions | shell | island | modules | studio | topbar | quick | audio
+  mk-center [dashboard | actions | shell | island | gestures | modules | studio | topbar | quick | audio
              | hardware | health | lock | security]      (old names: home, hub)
         (also: mk-control-center, mk center, the app grid; mk hub opens Actions)
 
@@ -13,6 +13,7 @@ Dashboard: live CPU / dGPU / iGPU / memory tiles, the power mode with its LED co
 profile, the battery with "Plugged In · Conservation" and its switch.
 Shell & Presets: MacGlass / HyprMinimal / FedoraClean as live cards, plus fine-tuning.
 Island: the opened Dynamic Island's quick actions, in sets (lib/mkworkstation/island_page.py).
+Touchpad Gestures: what 3 and 4 fingers do (lib/mkworkstation/gestures_page.py).
 Modules: every shell-engine module and every MK app in the grid, each with a switch
 (written to ~/.config/mk-workstation/config.json, then applied).
 Audio & DSP: the speaker tuning preset and ambient auto-pause.
@@ -66,6 +67,7 @@ if (_common / "mkcommon").is_dir():
     sys.path.insert(0, str(_common))
 from mkworkstation import auth, radios, studio  # noqa: E402
 from mkworkstation import center_pages as pages  # noqa: E402
+from mkworkstation.gestures_page import GesturesPage  # noqa: E402
 from mkworkstation.island_page import IslandPage  # noqa: E402
 from mkcommon import theme, verify  # noqa: E402
 from mkcommon import widgets as W  # noqa: E402
@@ -254,6 +256,7 @@ SIDEBAR = [("section", "Overview"),
            ("section", "Look & Feel"),
            ("shell", "Shell & Presets", "applications-graphics-symbolic"),
            ("island", "Island", "view-grid-symbolic"),
+           ("gestures", "Touchpad Gestures", "input-touchpad-symbolic"),
            ("modules", "Modules", "application-x-addon-symbolic"),
            ("studio", "Wallpaper & Lock Screen", "preferences-desktop-wallpaper-symbolic"),
            ("topbar", "Top Bar & Dock", "view-app-grid-symbolic"),
@@ -311,6 +314,7 @@ class Center(Adw.ApplicationWindow):
                     "actions": self._actions,
                     "shell": lambda: pages.ShellPage(self).widget,
                     "island": lambda: IslandPage(self, pages.engine_settings()).widget,
+                    "gestures": lambda: GesturesPage(self, pages.engine_settings()).widget,
                     "modules": lambda: pages.ModulesPage(self).widget,
                     "studio": lambda: studio.wallpaper_studio(self),
                     "topbar": lambda: studio.topbar_studio(self),
